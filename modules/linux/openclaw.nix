@@ -69,14 +69,6 @@ let
   secretFiles = lib.foldl' (acc: w: acc // (w.secrets or { })) { } workflows;
   secretsDir = "${home}/.openclaw/sandbox-secrets";
 
-  # The sandbox runs as uid 1000 in a private rootless user namespace, where
-  # the host user is container root. A 0400 file owned by the host user is
-  # therefore unreadable inside; chown it (within the namespace) to the
-  # subuid that maps to container uid 1000. Non-fatal if userns is unusable.
-  # newuidmap/newgidmap are the setuid copies in /usr/local/bin (see
-  # scripts/setup-openclaw-userns.sh); activation's PATH does not include it.
-  sandboxOwn = "run env PATH=/usr/local/bin:$PATH ${pkgs.podman}/bin/podman unshare chown 1000:1000";
-
   sandboxImage = pkgs.openclaw-sandbox-image.override {
     extraPackages = wf "sandboxPackages";
   };
@@ -132,6 +124,11 @@ in
   # Workflow secrets: copy each declared file into a private dir that is
   # bind-mounted read-only at /home/sandbox/secrets (exported as env vars by
   # the image's /etc/sandbox-env.sh). Stale entries are removed.
+  #
+  # Ownership: the sandbox binds are idmapped, so host uid 1000 (the owner) is
+  # seen as uid 1000 inside and can read 0400 files. Do NOT chown these through
+  # `podman unshare`: that lands on host uid 999, which the sandbox cannot read
+  # (this silently broke $FIRECRAWL_API_KEY and the git deploy key).
   home.activation.openclawSandboxSecrets =
     lib.hm.dag.entryAfter [ "openclawStatePermissions" ] ''
       run mkdir -p "${secretsDir}"
@@ -142,7 +139,6 @@ in
         lib.mapAttrsToList (name: src: ''
           if [ -r "${src}" ]; then
             run install -m 400 "${src}" "${secretsDir}/${name}"
-            ${sandboxOwn} "${secretsDir}/${name}"
           else
             warnEcho "openclaw: secret ${name} source ${src} missing; skipped"
           fi
@@ -158,7 +154,6 @@ in
         run mkdir -p "${home}/.openclaw/git"
         run rm -f "${home}/.openclaw/git/deploy_key"
         run install -m 400 "${home}/.ssh/id_ed25519" "${home}/.openclaw/git/deploy_key"
-        ${sandboxOwn} "${home}/.openclaw/git/deploy_key"
         if [ -r "${home}/.ssh/known_hosts" ]; then
           run install -m 644 "${home}/.ssh/known_hosts" "${home}/.openclaw/git/known_hosts"
         fi
