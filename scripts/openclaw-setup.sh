@@ -32,11 +32,7 @@ else
 fi
 
 log "Lingering (gateway runs without an active login)"
-if loginctl show-user "$user" -p Linger 2>/dev/null | grep -q 'Linger=yes'; then
-  echo "already enabled"
-else
-  sudo loginctl enable-linger "$user"
-fi
+"$repo/scripts/enable-linger.sh" "$user"
 
 log "Loading the Nix-built sandbox image"
 systemctl --user start openclaw-sandbox-image.service
