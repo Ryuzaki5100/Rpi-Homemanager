@@ -12,8 +12,15 @@
 #   - the repo/skills exposure and the systemd user unit `openclaw-gateway`
 #
 # What stays mutable at runtime (by design):
-#   - WhatsApp auth/session state under ~/.openclaw/ (survives rebuilds)
+#   - the Telegram bot token (~/.config/openclaw/telegram-token, a regular
+#     0600 file; OpenClaw rejects a symlinked tokenFile)
 #   - the model API key file referenced below
+#   - automation run history (the job *definitions* are reconciled from Nix)
+#
+# Adding an ability = dropping a file in ./openclaw/workflows/ (see README there
+# and jobs.nix / ops.nix). Each workflow can contribute a forum topic prompt,
+# skills, a Telegram command, sandbox binds/packages/secrets and scheduled
+# automations; this module folds them all in.
 #   - git working trees / pushed commits
 let
   home = config.home.homeDirectory;
@@ -31,9 +38,78 @@ let
     inherit name;
     source = toString (skillDir + "/${name}");
   }) skillNames;
+
+  # --- Telegram + workflows --------------------------------------------------
+  ids = import ./openclaw/telegram-ids.nix;
+  haveOwner = ids.ownerId != null;
+  haveGroup = ids.groupId != null;
+
+  workflowDir = ./openclaw/workflows;
+  workflows = map (f: import (workflowDir + "/${f}") { inherit home pkgs lib; }) (
+    builtins.filter (f: lib.hasSuffix ".nix" f) (builtins.attrNames (builtins.readDir workflowDir))
+  );
+  wf = attr: lib.concatMap (w: w.${attr} or [ ]) workflows;
+  topicId = w: ids.topics.${w.topic or ""} or null;
+
+  # Per-topic config for every workflow whose topic id is known.
+  topicConfig = lib.listToAttrs (
+    lib.concatMap (
+      w:
+      lib.optional (topicId w != null) {
+        name = toString (topicId w);
+        value = lib.filterAttrs (_: v: v != null) {
+          requireMention = false;
+          systemPrompt = w.systemPrompt or null;
+          skills = w.skills or null;
+        };
+      }
+    ) workflows
+  );
+
+  secretFiles = lib.foldl' (acc: w: acc // (w.secrets or { })) { } workflows;
+  secretsDir = "${home}/.openclaw/sandbox-secrets";
+
+  # The sandbox runs as uid 1000 in a private rootless user namespace, where
+  # the host user is container root. A 0400 file owned by the host user is
+  # therefore unreadable inside; chown it (within the namespace) to the
+  # subuid that maps to container uid 1000. Non-fatal if userns is unusable.
+  # newuidmap/newgidmap are the setuid copies in /usr/local/bin (see
+  # scripts/setup-openclaw-userns.sh); activation's PATH does not include it.
+  sandboxOwn = "run env PATH=/usr/local/bin:$PATH ${pkgs.podman}/bin/podman unshare chown 1000:1000";
+
+  sandboxImage = pkgs.openclaw-sandbox-image.override {
+    extraPackages = wf "sandboxPackages";
+  };
+
+  # Declared automations, flattened for scripts/openclaw-automations-sync.py.
+  automations = lib.concatMap (
+    w:
+    map (
+      a:
+      {
+        workflow = w.name;
+        session = "isolated";
+      }
+      // lib.optionalAttrs haveGroup {
+        channel = "telegram";
+        to = ids.groupId;
+      }
+      // lib.optionalAttrs (haveGroup && topicId w != null) { threadId = topicId w; }
+      // a
+    ) (w.automations or [ ])
+  ) workflows;
+  automationsJson = pkgs.writeText "openclaw-automations.json" (builtins.toJSON automations);
 in
 {
   imports = [ nix-openclaw.homeManagerModules.openclaw ];
+
+  # The generated unit appends to /tmp/openclaw/openclaw-gateway.log, which is
+  # gone after a reboot; systemd then fails the unit with 209/STDOUT before
+  # OpenClaw even starts. Log into the persistent (0700) state dir instead.
+  systemd.user.services.openclaw-gateway.Service.StandardOutput =
+    lib.mkForce "append:${home}/.openclaw/logs/gateway.log";
+  systemd.user.services.openclaw-gateway.Service.StandardError =
+    lib.mkForce "append:${home}/.openclaw/logs/gateway.log";
 
   # Rootless Podman is the sandbox backend; keep it in the Nix profile (not
   # apt) and visible to the user as well as the gateway wrapper.
@@ -48,8 +124,30 @@ in
   # directory lands at 0775; tighten it on activation and before each start.
   home.activation.openclawStatePermissions =
     lib.hm.dag.entryAfter [ "openclawDirs" ] ''
-      run chmod 700 "${home}/.openclaw" "${home}/.openclaw/workspace"
+      run mkdir -p "${home}/.openclaw/logs"
+      run chmod 700 "${home}/.openclaw" "${home}/.openclaw/workspace" "${home}/.openclaw/logs"
       run mkdir -p "${home}/repos"
+    '';
+
+  # Workflow secrets: copy each declared file into a private dir that is
+  # bind-mounted read-only at /home/sandbox/secrets (exported as env vars by
+  # the image's /etc/sandbox-env.sh). Stale entries are removed.
+  home.activation.openclawSandboxSecrets =
+    lib.hm.dag.entryAfter [ "openclawStatePermissions" ] ''
+      run mkdir -p "${secretsDir}"
+      # 755 so sandbox uid 1000 can list it; ~/.openclaw itself stays 0700.
+      run chmod 755 "${secretsDir}"
+      run find "${secretsDir}" -mindepth 1 -maxdepth 1 -type f -delete
+      ${lib.concatStrings (
+        lib.mapAttrsToList (name: src: ''
+          if [ -r "${src}" ]; then
+            run install -m 400 "${src}" "${secretsDir}/${name}"
+            ${sandboxOwn} "${secretsDir}/${name}"
+          else
+            warnEcho "openclaw: secret ${name} source ${src} missing; skipped"
+          fi
+        '') secretFiles
+      )}
     '';
 
   # OpenClaw refuses to bind-mount ~/.ssh (a credential path). Keep a dedicated
@@ -58,7 +156,9 @@ in
     lib.hm.dag.entryAfter [ "openclawStatePermissions" ] ''
       if [ -r "${home}/.ssh/id_ed25519" ]; then
         run mkdir -p "${home}/.openclaw/git"
-        run install -m 600 "${home}/.ssh/id_ed25519" "${home}/.openclaw/git/deploy_key"
+        run rm -f "${home}/.openclaw/git/deploy_key"
+        run install -m 400 "${home}/.ssh/id_ed25519" "${home}/.openclaw/git/deploy_key"
+        ${sandboxOwn} "${home}/.openclaw/git/deploy_key"
         if [ -r "${home}/.ssh/known_hosts" ]; then
           run install -m 644 "${home}/.ssh/known_hosts" "${home}/.openclaw/git/known_hosts"
         fi
@@ -88,7 +188,7 @@ in
       RemainAfterExit = true;
       ExecStart = "${pkgs.writeShellScript "load-openclaw-sandbox-image" ''
         set -euo pipefail
-        image=${pkgs.openclaw-sandbox-image}
+        image=${sandboxImage}
         stamp="''${XDG_CACHE_HOME:-$HOME/.cache}/openclaw/sandbox-image.stamp"
         mkdir -p "$(dirname "$stamp")"
         if [ "$(cat "$stamp" 2>/dev/null || true)" != "$image" ]; then
@@ -105,12 +205,29 @@ in
     After = [ "openclaw-sandbox-image.service" ];
   };
 
+  # Reconcile workflow automations with the gateway's job store after every
+  # start and every rebuild (the unit changes whenever the JSON does).
+  systemd.user.services.openclaw-automations-sync = {
+    Unit = {
+      Description = "Sync Nix-declared OpenClaw automations";
+      After = [ "openclaw-gateway.service" ];
+      Requires = [ "openclaw-gateway.service" ];
+      PartOf = [ "openclaw-gateway.service" ];
+      X-Restart-Triggers = [ "${automationsJson}" ];
+    };
+    Service = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      Restart = "on-failure";
+      RestartSec = "60s";
+      Environment = [ "OPENCLAW_BIN=${home}/.nix-profile/bin/openclaw" ];
+      ExecStart = "${pkgs.python3}/bin/python3 ${../../scripts/openclaw-automations-sync.py} ${automationsJson}";
+    };
+    Install.WantedBy = [ "openclaw-gateway.service" ];
+  };
+
   programs.openclaw = {
     enable = true;
-
-    # WhatsApp (Baileys) ships as a runtime plugin, so it must be loaded here;
-    # the corresponding account is configured under config.channels.whatsapp.
-    runtimePlugins = [ "whatsapp" ];
 
     # Container engine used by the per-agent tool sandbox.
     runtimePackages = [ pkgs.podman ];
@@ -134,8 +251,8 @@ in
     };
 
     config = {
-      # Local gateway (loopback:18789). The WhatsApp channel is the only
-      # ingress; no public listener is opened.
+      # Local gateway (loopback:18789). Telegram (long polling, outbound
+      # only) is the only ingress; no public listener is opened.
       gateway.mode = "local";
 
       agents.defaults = {
@@ -165,7 +282,8 @@ in
               "${home}/.openclaw/git/deploy_key:/home/sandbox/git-identity/deploy_key:ro"
               "${home}/.openclaw/git/known_hosts:/home/sandbox/git-identity/known_hosts:ro"
               "${home}/.gitconfig:/home/sandbox/.gitconfig:ro"
-            ];
+              "${secretsDir}:/home/sandbox/secrets:ro"
+            ] ++ wf "binds";
             env = {
               GIT_SSH_COMMAND = "ssh -i /home/sandbox/git-identity/deploy_key -o UserKnownHostsFile=/home/sandbox/git-identity/known_hosts -o BatchMode=yes -o StrictHostKeyChecking=yes";
             };
@@ -173,18 +291,27 @@ in
         };
       };
 
-      channels.whatsapp = {
+      # Telegram bot (separate identity, so replies notify). Until ownerId is
+      # filled in telegram-ids.nix the bot accepts DM pairing requests only
+      # (approve with `openclaw pairing approve telegram <CODE>`); afterwards
+      # it is allowlist-only. Groups are ignored until groupId is set.
+      channels.telegram = {
         enabled = true;
-        # This account is the owner's own number (dedicated number mode was
-        # not used), so self-chat has to be allowed.
-        selfChatMode = true;
-        dmPolicy = "allowlist";
-        allowFrom = [ "+918939551177" ];
-        # The "Openclaw" group is the primary conversation surface. Only the
-        # owner may drive it; mention is not required so plain messages work.
+        tokenFile = "${home}/.config/openclaw/telegram-token";
+        dmPolicy = if haveOwner then "allowlist" else "pairing";
         groupPolicy = "allowlist";
-        groupAllowFrom = [ "+918939551177" ];
-        groups."*".requireMention = false;
+        streaming.mode = "progress";
+        customCommands = map (w: w.command) (builtins.filter (w: w ? command) workflows);
+      }
+      // lib.optionalAttrs haveOwner {
+        allowFrom = [ ids.ownerId ];
+        groupAllowFrom = [ ids.ownerId ];
+      }
+      // lib.optionalAttrs haveGroup {
+        groups.${ids.groupId} = {
+          requireMention = false;
+          topics = topicConfig;
+        };
       };
     };
   };

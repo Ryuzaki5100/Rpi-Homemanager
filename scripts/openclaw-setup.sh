@@ -59,24 +59,38 @@ log "Sandbox smoke test"
 podman run --rm --network=pasta "$sandbox_image" sh -lc \
   'id && printf "net=" && curl -fsSI https://github.com | head -1' | tail -3
 
-log "WhatsApp"
-"$oc" channels list | tail -4
-if [ -s "${XDG_CONFIG_HOME:-$HOME/.config}/openclaw/whatsapp-group" ]; then
-  printf 'group JID: %s\n' "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/openclaw/whatsapp-group")"
+log "Job-search repo"
+if [ ! -d "$HOME/repos/job-search/my_resumes/.git" ]; then
+  mkdir -p "$HOME/repos/job-search"
+  git clone git@github.com:Ryuzaki5100/my_resumes.git "$HOME/repos/job-search/my_resumes"
 else
-  cat <<'EOF'
-No saved group JID yet.
-  1. Create the WhatsApp group "Openclaw" and add the bot number.
-  2. Send a message in the group.
-  3. Run ./scripts/openclaw-group.sh to discover and save the JID.
-EOF
+  echo "already cloned"
 fi
+
+log "Telegram"
+token="${XDG_CONFIG_HOME:-$HOME/.config}/openclaw/telegram-token"
+if [ ! -s "$token" ] || [ -L "$token" ]; then
+  cat <<'EOF'
+No bot token yet. In Telegram:
+  1. @BotFather -> /newbot, then /setprivacy -> Disable for the new bot.
+  2. Save the token as a regular 0600 file (not a symlink):
+       install -m 600 /dev/stdin ~/.config/openclaw/telegram-token   # paste, then Ctrl-D
+  3. ./scripts/openclaw-service.sh restart
+EOF
+else
+  "$oc" channels status --probe 2>/dev/null | tail -6 || true
+fi
+cat <<'EOF'
+Then: DM the bot, ./scripts/openclaw-telegram.sh --pairing / --approve <CODE>,
+create the forum group "Openclaw" (Topics on), add the bot as admin, post in
+each topic, run ./scripts/openclaw-telegram.sh --ids, fill
+modules/linux/openclaw/telegram-ids.nix and rebuild.
+EOF
 
 cat <<EOF
 
 Done. Useful commands:
   ./scripts/openclaw-status.sh     # service + channel + sandbox + skills
-  ./scripts/openclaw-relink.sh     # re-link WhatsApp (QR)
   ./scripts/openclaw-service.sh    # start|stop|restart|status|logs
-  ./scripts/openclaw-group.sh      # discover/save the Openclaw group JID
+  ./scripts/openclaw-telegram.sh   # ids, pairing, send to a topic
 EOF

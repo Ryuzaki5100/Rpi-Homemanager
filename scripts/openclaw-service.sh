@@ -34,10 +34,10 @@ case "$action" in
     ;;
   status)
     systemctl --user --no-pager status openclaw-gateway.service openclaw-sandbox-image.service | sed -n '1,40p'
-    "$oc" channels list | tail -4
+    "$oc" channels status --probe 2>/dev/null | tail -6 || true
     ;;
   logs)
-    exec tail -n 200 -f /tmp/openclaw/openclaw-gateway.log
+    exec tail -n 200 -f $HOME/.openclaw/logs/gateway.log
     ;;
   *)
     echo "usage: $0 [start|stop|restart|status|logs]" >&2

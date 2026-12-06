@@ -5,7 +5,7 @@
 set -euo pipefail
 
 oc="${OPENCLAW_BIN:-$HOME/.nix-profile/bin/openclaw}"
-log=/tmp/openclaw/openclaw-gateway.log
+log=$HOME/.openclaw/logs/gateway.log
 
 echo "==> Units"
 systemctl --user --no-pager status openclaw-gateway.service openclaw-sandbox-image.service 2>&1 | grep -E '^●|Active:|Main PID:' || true
@@ -23,12 +23,12 @@ echo "==> Skills"
 "$oc" skills list 2>/dev/null | sed -n '1,45p' || true
 
 echo
-echo "==> Group JID"
-if [ -s "${XDG_CONFIG_HOME:-$HOME/.config}/openclaw/whatsapp-group" ]; then
-  cat "${XDG_CONFIG_HOME:-$HOME/.config}/openclaw/whatsapp-group"
-else
-  echo "not saved yet — send a message in the Openclaw group, then run ./scripts/openclaw-group.sh"
-fi
+echo "==> Telegram"
+"$oc" channels status --probe 2>/dev/null | sed -n '1,20p' || true
+
+echo
+echo "==> Automations"
+"$oc" cron list --all 2>/dev/null | sed -n '1,30p' || true
 
 echo
 echo "==> Recent gateway log"

@@ -1,9 +1,14 @@
-{ pkgs }:
+{ pkgs, extraPackages ? [ ] }:
 
 # Nix-built stand-in for OpenClaw's `openclaw-sandbox:bookworm-slim` image.
 # Keeps the Pi setup free of Docker Hub / apt dependencies: the rootfs is a
 # buildEnv from the pinned nixpkgs and the tarball is loaded into rootless
 # Podman by a systemd user oneshot service.
+#
+# extraPackages: added by OpenClaw workflows (modules/linux/openclaw/workflows),
+# e.g. TeX for resume builds. Secrets are not baked in: files bind-mounted at
+# /home/sandbox/secrets/<NAME> are exported as $NAME by /etc/sandbox-env.sh,
+# which bash reads through BASH_ENV (non-interactive) and /etc/profile (login).
 pkgs.dockerTools.buildImage {
   name = "openclaw-sandbox";
   tag = "nix";
@@ -25,7 +30,7 @@ pkgs.dockerTools.buildImage {
       findutils
       gnused
       gnugrep
-    ];
+    ] ++ extraPackages;
     pathsToLink = [ "/bin" ];
   };
 
@@ -52,7 +57,16 @@ Host github.com
   StrictHostKeyChecking yes
   BatchMode yes
 EOF
-    chmod 0755 home/sandbox/.ssh home/sandbox/git-identity
+    mkdir -p home/sandbox/secrets
+    cat > etc/sandbox-env.sh <<'EOF'
+for f in /home/sandbox/secrets/*; do
+  [ -f "$f" ] && [ -r "$f" ] && export "$(basename "$f")=$(cat "$f")"
+done
+unset f
+EOF
+    printf '. /etc/sandbox-env.sh\n' > etc/profile
+    chmod 0644 etc/sandbox-env.sh etc/profile
+    chmod 0755 home/sandbox/.ssh home/sandbox/git-identity home/sandbox/secrets
     chmod 0644 home/sandbox/.ssh/config
     chmod 0777 home/sandbox
     chmod 1777 tmp var/tmp
@@ -65,6 +79,7 @@ EOF
     Env = [
       "PATH=/bin"
       "HOME=/home/sandbox"
+      "BASH_ENV=/etc/sandbox-env.sh"
       "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"
       "NIX_SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"
       "GIT_SSL_CAINFO=/etc/ssl/certs/ca-bundle.crt"

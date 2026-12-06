@@ -297,13 +297,10 @@ immich-ip:
 
 # --- OpenClaw ---------------------------------------------------------------
 
-.PHONY: openclaw-setup openclaw-relink openclaw-service openclaw-status openclaw-group openclaw-logs
+.PHONY: openclaw-setup openclaw-service openclaw-status openclaw-telegram openclaw-sync openclaw-logs
 
 openclaw-setup:
 	./scripts/openclaw-setup.sh
-
-openclaw-relink:
-	./scripts/openclaw-relink.sh
 
 openclaw-service:
 	./scripts/openclaw-service.sh $(ACTION)
@@ -311,8 +308,11 @@ openclaw-service:
 openclaw-status:
 	./scripts/openclaw-status.sh
 
-openclaw-group:
-	./scripts/openclaw-group.sh $(ARGS)
+openclaw-telegram:
+	./scripts/openclaw-telegram.sh $(ARGS)
+
+openclaw-sync:
+	python3 scripts/openclaw-automations-sync.py $$(systemctl --user cat openclaw-automations-sync.service | grep -o '/nix/store/[^ ]*openclaw-automations.json')
 
 openclaw-logs:
 	./scripts/openclaw-service.sh logs
