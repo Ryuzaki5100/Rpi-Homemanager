@@ -294,3 +294,25 @@ immich-prune:
 
 immich-ip:
 	@echo "http://$$($(IP_CMD)):2283"
+
+# --- OpenClaw ---------------------------------------------------------------
+
+.PHONY: openclaw-setup openclaw-relink openclaw-service openclaw-status openclaw-group openclaw-logs
+
+openclaw-setup:
+	./scripts/openclaw-setup.sh
+
+openclaw-relink:
+	./scripts/openclaw-relink.sh
+
+openclaw-service:
+	./scripts/openclaw-service.sh $(ACTION)
+
+openclaw-status:
+	./scripts/openclaw-status.sh
+
+openclaw-group:
+	./scripts/openclaw-group.sh $(ARGS)
+
+openclaw-logs:
+	./scripts/openclaw-service.sh logs

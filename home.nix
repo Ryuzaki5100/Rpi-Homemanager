@@ -7,8 +7,5 @@
 
   nixpkgs.config = {
     allowUnfree = true;
-    permittedInsecurePackages = [
-      "openclaw-2026.6.11"
-    ];
   };
 }

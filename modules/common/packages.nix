@@ -20,6 +20,7 @@
     rtk
     lazygit
     gh
+    git-lfs
     tmux
     zellij
     fzf
@@ -103,9 +104,6 @@
 
     # Diagram generation
     archify
-
-    # Automation tools
-    # openclaw
   ];
 
   # Expose Archify's bundled authoring contract (SKILL.md, schemas, examples)

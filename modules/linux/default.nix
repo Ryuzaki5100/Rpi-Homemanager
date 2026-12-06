@@ -8,5 +8,6 @@
     ./immich.nix
     ./filebrowser.nix
     ./learnharness.nix
+    ./openclaw.nix
   ];
 }

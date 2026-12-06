@@ -19,6 +19,11 @@
       url = "github:Ryuzaki5100/learnharness-tui";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # First-party declarative OpenClaw (gateway + plugins + systemd unit).
+    # Deliberately does NOT follow our nixpkgs: its prebuilt Node fallback only
+    # covers x86_64-linux and aarch64-darwin, so on the Pi we borrow its newer
+    # nixpkgs Node 24.22+ (a source build with aarch64-linux support) below.
+    nix-openclaw.url = "github:openclaw/nix-openclaw";
   };
 
   outputs =
@@ -28,6 +33,7 @@
       dripfetch,
       pebble,
       learnharness-tui,
+      nix-openclaw,
       ...
     }:
     let
@@ -50,6 +56,62 @@
       # both `packages.<system>` and the Home Manager configuration see them.
       mkPkgs =
         system:
+        let
+          # nix-openclaw only declares x86_64-linux and aarch64-darwin. Two
+          # gaps block the Pi:
+          #   1. nodejs-24.nix falls back to an official prebuilt Node that
+          #      only exists for those two systems;
+          #   2. pnpm-12.nix downloads a prebuilt @pnpm/exe binary and only
+          #      lists darwin-arm64 / linux-x64.
+          # (1) is fixed by a nodejs_24 override scoped to the OpenClaw
+          # package set (below). (2) needs a one-line addition to its platform
+          # table; @pnpm/exe.linux-arm64 does exist, so patch a copy of the
+          # overlay's nix/ tree and import that.
+          openclawOverlayBase =
+            if system == "aarch64-linux" then
+              let
+                base = nixpkgs.legacyPackages.${system};
+                patchedNixOpenclaw = base.runCommandLocal "nix-openclaw-aarch64-pnpm" { } ''
+                  cp -r ${nix-openclaw.outPath}/nix/. $out
+                  chmod -R u+w $out
+                  substituteInPlace $out/packages/pnpm-12.nix --replace-fail \
+                    '      x86_64-linux = {' \
+                    '      aarch64-linux = {
+                             package = "exe.linux-arm64";
+                             hash = "sha512-qML/8aCXslh8td/w4U+HJNqUcZ2+m6EfTbWScIzZRmyPsRFN+xB4LP1U/hymxc1iSJiKtG56HJx2fvUErWFIGw==";
+                           };
+                           x86_64-linux = {'
+                '';
+              in
+              import (patchedNixOpenclaw + "/overlay.nix") {
+                openclawToolPkgs = { };
+                qmdPkgs = { };
+              }
+            else
+              nix-openclaw.overlays.default;
+
+          # Scope the Node override to the OpenClaw fixpoint only. Applying it
+          # to the whole package set changed unrelated derivations (e.g.
+          # webkitgtk, via foliate) and forced a from-source WebKit rebuild.
+          # Build OpenClaw's packages in their own pkgs instance, then inject
+          # the resulting attributes into the main fixpoint.
+          openclawBasePkgs =
+            if system == "aarch64-linux" then
+              (import nixpkgs {
+                inherit system;
+                config.allowUnfree = true;
+              }).extend (_final: _prev: {
+                nodejs_24 =
+                  nix-openclaw.inputs.nixpkgs.legacyPackages.${system}.nodejs_24;
+              })
+            else
+              import nixpkgs {
+                inherit system;
+                config.allowUnfree = true;
+              };
+
+          openclawPackages = openclawOverlayBase openclawBasePkgs openclawBasePkgs;
+        in
         import nixpkgs {
           inherit system;
           # Mirrors home.nix's nixpkgs.config: passing `pkgs` explicitly to
@@ -57,6 +119,7 @@
           # real import needs it (claude-code is unfree).
           config.allowUnfree = true;
           overlays = [
+            (_final: _prev: openclawPackages)
             (final: prev:
               let
                 pebblePython = prev.python3.override {
@@ -87,6 +150,9 @@
                 gmail-mcp-auth = prev.callPackage ./pkgs/gmail-mcp-auth.nix { };
                 bitchat-cli = prev.callPackage ./pkgs/bitchat-cli.nix { };
                 archify = prev.callPackage ./pkgs/archify.nix { };
+                openclaw-sandbox-image = prev.callPackage ./pkgs/openclaw-sandbox-image.nix {
+                  pkgs = prev;
+                };
                 prodev = prev.callPackage ./pkgs/prodev.nix { };
                 learnharness = prev.callPackage ./pkgs/learnharness.nix { };
                 lhtui = learnharness-tui.packages.${system}.default;
@@ -135,7 +201,7 @@
             # `imports` evaluation (module args from _module.args would recurse).
             pkgs = pkgs';
             inherit (pkgs') obsitui nixvim-editor;
-            inherit pebble;
+            inherit pebble nix-openclaw;
           };
         };
 
@@ -173,6 +239,7 @@
             gmail-mcp-auth
             bitchat-cli
             archify
+            openclaw-sandbox-image
             prodev
             learnharness
             lhtui
