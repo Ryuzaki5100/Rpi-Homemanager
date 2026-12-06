@@ -258,6 +258,14 @@ in
       agents.defaults = {
         model = "opencode-go/deepseek-v4-pro";
 
+        # Models selectable from chat with the native /model command
+        # ("/model flash", "/model pro"; "/model" alone shows the current one).
+        # The choice is per conversation; /new or /reset returns to the default.
+        models = {
+          "opencode-go/deepseek-v4-pro".alias = "pro";
+          "opencode-go/deepseek-v4.1-flash".alias = "flash";
+        };
+
         # Every tool call (including DMs and groups) runs in a rootless Podman
         # container. The container gets network egress for git/curl and three
         # host mounts: the dotfiles repo, a general repo directory, and the
@@ -295,6 +303,9 @@ in
       # filled in telegram-ids.nix the bot accepts DM pairing requests only
       # (approve with `openclaw pairing approve telegram <CODE>`); afterwards
       # it is allowlist-only. Groups are ignored until groupId is set.
+      # Owner-only native commands (/model, /new, /status, ...).
+      commands.ownerAllowFrom = lib.optional haveOwner "telegram:${ids.ownerId}";
+
       channels.telegram = {
         enabled = true;
         tokenFile = "${home}/.config/openclaw/telegram-token";
@@ -307,10 +318,18 @@ in
         allowFrom = [ ids.ownerId ];
         groupAllowFrom = [ ids.ownerId ];
       }
-      // lib.optionalAttrs haveGroup {
-        groups.${ids.groupId} = {
-          requireMention = false;
-          topics = topicConfig;
+      // lib.optionalAttrs haveOwner {
+        # Any group the bot is added to is admitted, but groupAllowFrom keeps
+        # it owner-only. "*" survives Telegram changing the chat id when a
+        # group is upgraded (e.g. turning Topics on makes it a -100… supergroup).
+        groups = {
+          "*".requireMention = false;
+        }
+        // lib.optionalAttrs haveGroup {
+          ${ids.groupId} = {
+            requireMention = false;
+            topics = topicConfig;
+          };
         };
       };
     };

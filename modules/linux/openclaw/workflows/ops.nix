@@ -14,7 +14,7 @@
   '';
 
   command = {
-    command = "status";
+    command = "pistatus";
     description = "Pi + gateway health check";
   };
 

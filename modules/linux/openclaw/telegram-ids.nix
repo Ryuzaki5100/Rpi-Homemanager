@@ -13,8 +13,10 @@
 #              entry. A workflow whose topic is missing here falls back to
 #              General for delivery and gets no topic-specific prompt.
 {
-  ownerId = null; # e.g. "123456789"
-  groupId = null; # e.g. "-1001234567890"
+  ownerId = "8762215668";
+  # Basic group for now. If you turn Topics on, Telegram upgrades it to a
+  # supergroup with a new -100… id: update this (and `topics`) and rebuild.
+  groupId = "-5328733783";
   topics = {
     # jobs = 3;
     # ops = 4;
