@@ -299,8 +299,11 @@ in
             binds = [
               "${home}/dotfiles:/repos/dotfiles:rw"
               "${home}/repos:/repos/projects:rw"
-              "${home}/.openclaw/git/deploy_key:/home/sandbox/git-identity/deploy_key:ro"
-              "${home}/.openclaw/git/known_hosts:/home/sandbox/git-identity/known_hosts:ro"
+              # Mount the directory, not the individual files: a file bind
+              # pins the inode, so a running sandbox keeps seeing the old key
+              # after activation replaces it. A directory mount picks up the
+              # new files immediately (same as the secrets mount).
+              "${home}/.openclaw/git:/home/sandbox/git-identity:ro"
               "${home}/.gitconfig:/home/sandbox/.gitconfig:ro"
               "${secretsDir}:/home/sandbox/secrets:ro"
             ] ++ wf "binds";
