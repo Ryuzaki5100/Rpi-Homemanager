@@ -9,6 +9,7 @@
     ./env.nix
     ./fish.nix
     ./packages.nix
+    ./tmux.nix
     ./opencode.nix
     ./claude-code.nix
     ./ai-agents.nix
