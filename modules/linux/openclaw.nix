@@ -150,13 +150,30 @@ in
   # copy under the private state dir and expose that to the sandbox instead.
   home.activation.openclawGitIdentity =
     lib.hm.dag.entryAfter [ "openclawStatePermissions" ] ''
-      if [ -r "${home}/.ssh/id_ed25519" ]; then
-        run mkdir -p "${home}/.openclaw/git"
-        run rm -f "${home}/.openclaw/git/deploy_key"
-        run install -m 400 "${home}/.ssh/id_ed25519" "${home}/.openclaw/git/deploy_key"
-        if [ -r "${home}/.ssh/known_hosts" ]; then
-          run install -m 644 "${home}/.ssh/known_hosts" "${home}/.openclaw/git/known_hosts"
-        fi
+      run mkdir -p "${home}/.openclaw/git"
+      # The mounted path must exist for the sandbox bind, so it is always
+      # (re)created. Always rm first: a copy left at the wrong owner (e.g. the
+      # host uid written by the retired `podman unshare chown`) stays
+      # unreadable inside the sandbox even after a fresh install over it.
+      gitKey=""
+      for cand in \
+        "${home}/.ssh/id_ed25519" \
+        "${home}/.ssh/id_ed25519_github" \
+        "${home}/.ssh/github_ed25519" \
+        "${home}/.ssh/id_ecdsa" \
+        "${home}/.ssh/id_rsa"; do
+        if [ -r "$cand" ]; then gitKey="$cand"; break; fi
+      done
+      run rm -f "${home}/.openclaw/git/deploy_key"
+      if [ -n "$gitKey" ]; then
+        run install -m 400 "$gitKey" "${home}/.openclaw/git/deploy_key"
+      else
+        warnEcho "openclaw: no readable SSH key in ~/.ssh (checked id_ed25519, id_ed25519_github, github_ed25519, id_ecdsa, id_rsa); sandbox git push will fail"
+        run touch "${home}/.openclaw/git/deploy_key"
+        run chmod 400 "${home}/.openclaw/git/deploy_key"
+      fi
+      if [ -r "${home}/.ssh/known_hosts" ]; then
+        run install -m 644 "${home}/.ssh/known_hosts" "${home}/.openclaw/git/known_hosts"
       fi
     '';
 
