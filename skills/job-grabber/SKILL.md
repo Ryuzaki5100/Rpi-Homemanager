@@ -109,8 +109,8 @@ whichever reference the routing table calls for.
 
 ## Output location / deployment
 
-Skill source: `~/dotfiles/skills/job-grabber/`. Deploy with `home-manager switch` in `~/dotfiles/`
-to publish to `~/.config/opencode/skills/job-grabber/`.
+Skill source: `~/dotfiles/skills/job-grabber/`. Deploy with `home-manager switch` in `~/dotfiles/`;
+the common tree is published to every harness (OpenCode and Claude Code).
 
 Persistent store: `~/job-search/my_resumes/job-intel/` (committed to the repo).
 Resumes and audits: `job-intel/fits/<company>_<role>/{jd.md,fit.md}`; tailored artifacts are written

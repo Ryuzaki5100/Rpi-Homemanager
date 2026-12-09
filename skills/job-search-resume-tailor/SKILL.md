@@ -113,7 +113,7 @@ routing table calls for.
 ## Deployment
 
 Source of truth is `~/dotfiles/skills/job-search-resume-tailor/`. Run `home-manager switch` in
-`~/dotfiles/` to publish it to `~/.config/opencode/skills/`.
+`~/dotfiles/` to publish it to every harness (OpenCode and Claude Code).
 
 ## Tools
 

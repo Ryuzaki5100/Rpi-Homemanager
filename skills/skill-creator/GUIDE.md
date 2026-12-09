@@ -16,6 +16,7 @@ the detail. Read a section only when the corresponding step in the workflow need
 - §6 Non-Markdown assets
 - §7 Validation checklist
 - §8 Worked example
+- §9 Portability across harnesses
 
 ---
 
@@ -68,9 +69,13 @@ description: <triggers + behavior, 1–1024 chars>
 
 - `name` must match the containing directory exactly.
 - `description` is the selection signal — include synonyms and the concrete nouns a user/agent
-  would say ("TUI", "terminal app", "bubbletea") plus what the skill does.
-- Optional OpenCode keys belong under `metadata` (e.g. `opencode/slash: "true"`,
-  `opencode/autoinvoke: "false"`), not as custom top-level fields.
+  would say ("TUI", "terminal app", "bubbletea") plus what the skill does. Write it for the
+  skill, not for one harness: it is the only text shown before the skill is loaded, everywhere.
+- Only `name` and `description` are portable. Everything else is optional and
+  harness-specific, so it belongs under `metadata`, never as a custom top-level field (e.g.
+  `metadata: { opencode/slash: "true" }`). A harness that doesn't know a key must be able to
+  ignore the skill's frontmatter and still load it.
+- Do not encode a harness in the skill name or the paths inside `SKILL.md` (§9).
 
 ### `SKILL.md` body template (router)
 
@@ -227,12 +232,44 @@ Produce an ATS-friendly, one-page LaTeX resume matched to a job description.
 5. Validate one page and unique verbs.
 
 ## Output location / deployment
-Write to `~/my_resumes/<company>/<role>.tex`. Deploy the skill with `home-manager switch`.
+Write to `~/my_resumes/<company>/<role>.tex`. The skill itself lives in `~/dotfiles/skills/`
+and `home-manager switch` deploys it to every harness.
 
 ## Tools
-`read`, `write`, `edit`, `bash` (compile with `pdflatex`), `question`.
+read, write, edit, shell (compile with `pdflatex`), ask the user.
 ```
 
 Note how the router never restates the parsing schema or the keyword algorithm — it only tells the
 agent *when* to read each file. That is the pattern: **small always-loaded router, precise routing,
 deep files on demand.**
+
+---
+
+## §9 Portability across harnesses
+
+The same `SKILL.md` is loaded by OpenCode and by Claude Code. Both read `name` +
+`description`, then the body. They differ in tool names, config paths, and a few frontmatter
+keys — so the rules are about what *not* to bake in.
+
+| Concern | Portable form |
+|---|---|
+| Frontmatter | `name`, `description` only. Anything else under `metadata` |
+| Tool names | Name the capability ("ask the user", "run a shell command"), not `question` / `Bash` |
+| Paths | Paths to the skill's own files, relative to its base dir. Never `~/.config/opencode/...` |
+| Deployment | Say "deployed by `home-manager switch`", not "available at `~/.config/opencode/skills/...`" |
+| Harness features | If a step needs one (a slash command, a plugin API), put it in a reference and say which harness it applies to |
+
+**Where skills live.** One source tree, symlinked into each harness:
+
+```
+~/dotfiles/skills/<name>/   →  ~/.config/opencode/skills/<name>/   (OpenCode)
+                            →  ~/.claude/skills/<name>/            (Claude Code)
+```
+
+Never write into either target: they point into the Nix store, so the edit is lost on the next
+switch. Default new skills to the common tree; only specialise when the user names a harness.
+
+**Structural portability.** Anything the agent must read must be *reachable from the deployed
+directory*. Both harnesses deploy the whole folder, so `references/`, `templates/` and `scripts/`
+work — but only if `SKILL.md` routes to them by relative path. A skill that expects files to be
+copied somewhere else at install time is not portable.

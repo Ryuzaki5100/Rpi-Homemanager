@@ -101,8 +101,8 @@ every agent would see a different queue.
 ## Output location / deployment
 
 Write into the user's game repository (default `~/roblox/<repo>`). The skill lives
-in `~/dotfiles/skills/roblox-git-bridge/` and is deployed by `home-manager switch`
-to `~/.config/opencode/skills/roblox-git-bridge/`.
+in `~/dotfiles/skills/roblox-git-bridge/`; `home-manager switch` deploys that one tree
+to every agent harness (OpenCode and Claude Code).
 
 ## Tools
 

@@ -195,5 +195,5 @@ rm -rf ~/interviews/2026-10-03-rate-limit
   run.
 - **Generated scenario won't verify** — the agent falls back to a curated scenario
   automatically.
-- **Want the guide again** — this file is also deployed at
-  `~/.config/opencode/skills/ai-era-mock-interview/GUIDE.md`.
+- **Want the guide again** — it is deployed next to `SKILL.md` in every harness
+  (`~/.claude/skills/ai-era-mock-interview/GUIDE.md`, same under `~/.config/opencode/skills/`).

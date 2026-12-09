@@ -1,0 +1,31 @@
+# Four contexts, one action name per key. This file is embedded into the binary; a user file
+# of the same shape in the data dir patches it, and "none" removes a default binding.
+main:
+    'Ctrl+k': search
+    'Ctrl+n': next
+    'Ctrl+p': prev
+    'Ctrl+q': quit
+    'F1': help
+    'Tab': next_pane
+
+room:
+    'Escape': clear
+    'Enter': send
+    'Ctrl+u': half_page_up
+    'Ctrl+d': half_page_down
+    'Up': line_up
+    'Down': line_down
+
+visual:
+    'Escape': cancel
+    'j': next
+    'k': prev
+    'Enter': confirm
+
+modal:
+    'Escape': cancel
+    'Enter': confirm
+    'Tab': select_next
+    'Backtab': select_prev
+    'Up': select_prev
+    'Down': select_next

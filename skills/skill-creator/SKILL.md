@@ -1,11 +1,11 @@
 ---
 name: skill-creator
-description: Interactive wizard that creates new opencode skills. Gathers the skill name, description, and behavior, chooses a file topology (single-file, router+guide, or router+references), then generates a context-efficient SKILL.md router with on-demand supporting Markdown files and validates the result. Use when the user asks to create, scaffold, or design a new opencode skill, or to convert an existing prompt/checklist into a skill.
+description: Interactive wizard that creates portable agent skills — the kind loaded by OpenCode, Claude Code, or any harness that reads SKILL.md. Gathers the skill name, description, and behavior, chooses a file topology (single-file, router+guide, or router+references), then generates a context-efficient SKILL.md router with on-demand supporting Markdown files and validates the result. Use when the user asks to create, scaffold, or design a new skill, or to convert an existing prompt/checklist into a skill.
 ---
 
 # skill-creator
 
-Create opencode skills that are **lean at load time and deep on demand**. Every skill you
+Create portable agent skills that are **lean at load time and deep on demand**. Every skill you
 generate is a *router*: a short `SKILL.md` that is always loaded, plus supporting Markdown and
 assets that the agent reads only when the task needs them. This keeps context small while
 keeping the agent's understanding of *what to read, and when* high.
@@ -46,6 +46,12 @@ so a skipped reference degrades gracefully — but the templates and examples ar
    `scripts/run.sh`). Never hardcode absolute paths. Use lower-kebab filenames.
 7. **Non-Markdown assets** go in named subdirectories: `scripts/`, `templates/`, `assets/`.
 8. **`SKILL.md` must be spelled in all caps** and live at `<skill-dir>/SKILL.md`.
+9. **One common tree, every harness.** Skills live in `~/dotfiles/skills/<name>/` and are
+   deployed to OpenCode (`~/.config/opencode/skills/`) *and* Claude Code (`~/.claude/skills/`)
+   from that single source. Default to the common tree; write into a harness-specific location
+   only when the user explicitly names one. Keep `SKILL.md` harness-neutral: no
+   `~/.config/opencode` paths in the body, no harness-only tool names as hard requirements
+   (say "ask the user", not `question`). Harness-specific keys go under `metadata`.
 
 ## Files & routing
 
@@ -68,7 +74,10 @@ Ask (using the `question` tool when interactive, otherwise infer and propose def
 - **What it accomplishes** — the core behavior, in one or two sentences.
 - **Inputs and outputs** — what the user provides, what the skill produces.
 - **Mode** — plan-first (ask questions) vs. autonomous execution.
-- **Tools** — which of `read`/`write`/`edit`/`bash`/`glob`/`grep`/`websearch`/`question` it needs.
+- **Tools** — which capabilities it needs (read / write / edit / shell / glob / grep / web /
+  ask-the-user). Name capabilities, not harness tool IDs.
+- **Harness** — default **common** (`~/dotfiles/skills/<name>/`, deployed everywhere). Only ask
+  if the user hinted at one harness; otherwise take common.
 
 If the request is vague, ask 2–3 clarifying questions before proceeding.
 
@@ -95,15 +104,28 @@ relative paths only, and `SKILL.md` within its line budget.
 
 ## Output location and deployment
 
-- Write the skill to `~/dotfiles/skills/<skill-name>/` (create the directory first).
-- Create supporting files and subdirectories in the same folder.
-- To deploy globally, run `home-manager switch` in `~/dotfiles/`. After that the skill is
-  available at `~/.config/opencode/skills/<skill-name>/` — the whole directory is deployed, so
-  `GUIDE.md`, `references/`, `scripts/`, and `templates/` ship alongside `SKILL.md`.
+Skills are **shared, not per-harness**. One tree, two (or more) deployments:
+
+```
+~/dotfiles/skills/<skill-name>/          ← the only source of truth; edit here
+        │
+        ├── home-manager  →  ~/.config/opencode/skills/<skill-name>/   (OpenCode)
+        └────────────────→  ~/.claude/skills/<skill-name>/            (Claude Code)
+```
+
+- Write to `~/dotfiles/skills/<skill-name>/` (create the directory first). This is the default;
+  only write elsewhere if the user names a specific harness or location.
+- The whole directory is deployed recursively, so `GUIDE.md`, `references/`, `scripts/` and
+  `templates/` ship alongside `SKILL.md`. Scripts keep their executable bit.
+- Deploy with `home-manager switch` in `~/dotfiles/`. There is no per-harness copy step and no
+  second edit: never write into `~/.config/opencode/skills/` or `~/.claude/skills/` directly —
+  those are symlinks into the Nix store and your edits will vanish.
+- Keep the body harness-neutral (rule 9). If a step truly needs one harness, say so in a
+  reference, not in the router.
 - Tell the user the created path and the deploy command when done.
 
 ## Tools
 
-`question` (interactive intake), `read` (this `GUIDE.md` + existing skills for reference),
-`write`/`edit` (author files), `bash` (create directories), `glob`/`grep` (inspect existing
-skills to match conventions).
+Ask the user (interactive intake), read (this `GUIDE.md` + existing skills for reference),
+write/edit (author files), shell (create directories, run validation), glob/grep (inspect
+existing skills to match conventions).

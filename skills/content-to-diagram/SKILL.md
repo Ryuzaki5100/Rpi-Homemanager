@@ -90,7 +90,7 @@ read <skill-base-dir>/GUIDE.md
 ## Output location and deployment
 
 The skill lives at `~/dotfiles/skills/content-to-diagram/` and is deployed by home-manager to
-`~/.config/opencode/skills/content-to-diagram/`. The `archify` CLI and its `$ARCHIFY_ROOT`
+every harness (OpenCode and Claude Code). The `archify` CLI and its `$ARCHIFY_ROOT`
 come from `~/dotfiles/pkgs/archify.nix`. Deploy with:
 
 ```bash
