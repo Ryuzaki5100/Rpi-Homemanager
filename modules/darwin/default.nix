@@ -6,6 +6,7 @@
     ./packages.nix
     ./filebrowser.nix
     ./ghostty.nix
+    ./zed.nix
     ./opencode-lmstudio.nix
     ./roblox.nix
     ./roblox-agents.nix
