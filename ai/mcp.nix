@@ -103,6 +103,20 @@ in
           args = [ ];
         };
       };
+
+      # Blender's MCP bridge is Python; uvx pulls it on first run. Registered
+      # user-wide so headless workers see it without a project .mcp.json.
+      blender = {
+        opencode = {
+          type = "local";
+          command = [ "uvx" "mcp-for-blender" ];
+        };
+        claude = {
+          type = "stdio";
+          command = "uvx";
+          args = [ "mcp-for-blender" ];
+        };
+      };
     }
   else
     { }
