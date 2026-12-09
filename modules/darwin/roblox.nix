@@ -55,4 +55,16 @@ in {
       extensions = [ ".luau" ".lua" ];
     };
   };
+
+  # Open Cloud key for asset uploads and publish. The secret stays in the
+  # macOS Keychain; only the lookup is in the Nix store.
+  programs.fish.shellInit = ''
+    set -gx ROBLOX_API_KEY (security find-generic-password -s ROBLOX_API_KEY -w 2>/dev/null)
+    set -gx ROBLOX_CREATOR_USER_ID 169894418
+  '';
+
+  home.file.".zshenv".text = ''
+    export ROBLOX_API_KEY="$(security find-generic-password -s ROBLOX_API_KEY -w 2>/dev/null)"
+    export ROBLOX_CREATOR_USER_ID=169894418
+  '';
 }
