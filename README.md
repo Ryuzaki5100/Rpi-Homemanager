@@ -139,7 +139,7 @@ dotfiles/
 ├── flake.lock             # Locked dependency revisions
 ├── home.nix               # Top-level Home Manager module
 ├── ai/                    # Shared agent tooling, rendered for OpenCode and Claude Code
-│   ├── roles.nix           # pro-dev / pro-worker / pro-worker-lite metadata
+│   ├── roles.nix           # pro-dev / pro-architect / pro-worker* metadata
 │   ├── roles/              # Prompt bodies, used verbatim by both tools
 │   ├── lib.nix             # Renderers: OpenCode agent md, Claude agent md
 │   ├── mcp.nix             # One MCP definition per server, both shapes
@@ -149,7 +149,7 @@ dotfiles/
 │   ├── default.nix         # Platform aggregator (common + host layer)
 │   ├── common/             # Builds on every platform
 │   │   ├── ai-agents.nix       # Renders ai/ roles into both tools + OpenCode pro profile
-│   │   ├── claude-code.nix     # Claude Code TUI, shared skills, pro overlay & hooks
+│   │   ├── claude-code.nix     # Claude Code settings, shared skills, pro overlay & hooks
 │   │   ├── mcp.nix             # Renders ai/mcp.nix for OpenCode and Claude Code
 │   │   ├── core.nix            # User identity, $HOME-driven home dir, state version
 │   │   ├── env.nix            # Session environment variables
@@ -366,15 +366,15 @@ Configures [OpenCode](https://opencode.ai) — an AI coding assistant — via `p
 
 ### claude-code.nix
 
-Wires Anthropic's Claude Code CLI through `programs.claude-code`. Only the **TUI** is configured; the desktop app and VS Code extension are left alone.
+Wires Anthropic's Claude Code through `programs.claude-code`. The desktop app reads the same `~/.claude/` settings, agents and skills; pro-dev is turned on there per repository with `prodev gui on` (see [Pro-dev mode](#pro-dev-mode)).
 
 Two settings layers, on purpose:
 
 | File | Loaded by | Holds |
 |---|---|---|
 | `~/.claude/settings.json` | every session | theme, model, `effortLevel`, shared skills, statusline, account-skill sync off |
-| `~/.claude/prodev/settings.json` | `ccp` only | `agent = "pro-dev"`, `effortLevel = "high"`, `PRODEV_MODE=1`, pro permissions, hooks |
-| `~/.claude/prodev/worker.settings.json` | headless `work` workers | `pro-worker`, `effortLevel = "high"`, `acceptEdits`, `PRODEV_WORKER=1` |
+| `~/.claude/prodev/settings.json` | `ccp`, and repos with `prodev gui on` | `agent = "pro-dev"`, `effortLevel = "medium"`, `PRODEV_MODE=1`, pro permissions, hooks |
+| `~/.claude/prodev/worker.settings.json` | headless `work` workers | `pro-worker`, `effortLevel = "medium"`, `acceptEdits`, `PRODEV_WORKER=1`, `guard-bash` hook |
 | `~/.claude/prodev/worker-lite.settings.json` | headless `lite` workers | `pro-worker-lite`, `effortLevel = "medium"` |
 | `~/.claude/prodev/worker-deep.settings.json` | headless `high`-effort workers | `pro-worker-deep`, `effortLevel = "high"` |
 
@@ -382,11 +382,11 @@ Two settings layers, on purpose:
 - `effortLevel` is the settings key the **main thread** honours; an agent's `effort` frontmatter only governs the subagents it spawns
 - `syncClaudeAiSkills = false`: the only personal skills are the Nix-deployed ones from `skills/`
 - `statusLine` runs `prodev status --line`, which reads Claude's session JSON and shows agent, model and effort (`[pro] · pro-dev · Opus 5.5 · high · repo · vault:… · workers 0/2`)
-- Hooks live in the pro overlay only, so plain `claude` pays no pro-dev startup cost:
+- Hooks live in the pro overlays only, so plain `claude` pays no pro-dev startup cost (worker overlays carry just `guard-bash`):
   - `SessionStart` (`startup|resume|clear|compact`) runs `prodev hook session-start`, which injects the vault brief, knowledge map, active plans, leases and issue list as context — this is what survives a compaction
   - `PostCompact` writes a compaction marker into the orchestrator log
   - `PreToolUse(Agent)` runs `prodev hook guard-spawn` and denies the third concurrent worker
-  - `PreToolUse(Bash)` runs `prodev hook guard-bash`: destructive commands (hard reset, `git clean -fdx`, recursive force-delete) are blocked for **every** role, `git pull`/`commit`/`push` are allowed for workers (`agent_type` `pro-worker*`, or `PRODEV_WORKER=1` for headless runs), and the orchestrator is denied commit/push so it delegates them
+  - `PreToolUse(Bash)` runs `prodev hook guard-bash`: destructive commands (hard reset, `git clean -fdx`, recursive force-delete) are blocked for **every** role, `git pull`/`commit`/`push` are allowed for workers (`agent_type` `pro-worker`, `pro-worker-deep` or `pro-worker-lite`, or `PRODEV_WORKER=1` for headless runs), and the orchestrator is denied commit/push so it delegates them
 - `home.activation.claudeLegacySettings` moves a pre-existing hand-written `settings.json` to `settings.json.pre-hm` before linking, because activation refuses to clobber a regular file
 
 ### ai-agents.nix
@@ -399,12 +399,13 @@ Renders the shared role definitions into both tools from one source:
 
 | Role | OpenCode | Claude Code |
 |---|---|---|
-| `pro-dev` | `deepseek-v4-pro#high` | `opus`, effort `high`, `Agent(pro-worker, pro-worker-lite)` allowlist, no write tools |
+| `pro-dev` | `deepseek-v4-pro#high` | `opus`, effort `medium`, `Agent(pro-worker*, pro-architect)` allowlist, no write tools |
+| `pro-architect` | `deepseek-v4-pro#high` | `opus`, effort `high`, read-only; only for `escalate` and `risk: high` |
 | `pro-worker` | `deepseek-v4.1-flash#medium` | `sonnet`, effort `medium`, `isolation: worktree` |
 | `pro-worker-deep` | `deepseek-v4.1-flash#high` | `sonnet`, effort `high`, `isolation: worktree` — escalation only |
 | `pro-worker-lite` | `deepseek-v4.1-flash#low` | `haiku`, effort `medium` (runs in the main checkout, so it can drive Studio) |
 
-**MCP tools in agent sessions.** Home Manager wires the MCP servers through a generated plugin named `hm`, so Claude Code scopes their tools as `mcp__plugin_hm_<server>__<tool>` — not `mcp__<server>__*`. The role `tools:` allowlists therefore include both the scoped form and the unscoped fallback for Roblox Studio and Firecrawl, which is what makes Studio usable from `ccp` and from dispatched workers. Gmail is deliberately left out of agent sessions; add `mcp__plugin_hm_gmail__*` to a role if you want it there.
+**MCP tools in agent sessions.** Home Manager wires the MCP servers through a generated plugin named `hm`, so Claude Code scopes their tools as `mcp__plugin_hm_<server>__<tool>` — not `mcp__<server>__*`. The role `tools:` allowlists therefore include both the scoped form and the unscoped fallback: Roblox Studio for `pro-dev` and the workers, Firecrawl for the workers only (the orchestrator delegates web research). Gmail is deliberately left out of agent sessions; add `mcp__plugin_hm_gmail__*` to a role if you want it there.
 
 It also generates the **pro profile** at `~/.config/opencode-pro/opencode/` (`default_agent = "pro-dev"`, pro model, same MCP/LSP/skills) and mirrors the agent files there, because OpenCode only discovers agents from its own config directory. `opp` launches it with `opencode --standalone`: a shared background service keeps whatever config it started with, which would silently ignore the profile.
 
@@ -861,10 +862,20 @@ An optional working mode where a planner/orchestrator delegates to at most two w
 
 | Launch | Tool | Mode |
 |---|---|---|
-| `ccp` | Claude Code TUI | pro-dev: `opus`, effort high, orchestrator prompt, vault hooks |
+| `ccp` | Claude Code TUI | pro-dev: `opus`, effort medium, orchestrator prompt, vault hooks |
+| `prodev gui on`, then a new session | Claude desktop app | the same pro-dev overlay, for that repository only |
 | `claude` | Claude Code TUI | normal: no pro-dev code path at all |
 | `opp` | OpenCode | pro-dev: second config profile, `default_agent = pro-dev`, `deepseek-v4-pro#high` |
 | `op` / `opn` | OpenCode | normal |
+
+### Desktop app
+
+The app takes no `--settings`/`--agent` flags, so `prodev gui on` merges the `ccp` overlay into the repository's gitignored `.claude/settings.local.json`.
+
+1. `home-manager switch`
+2. In the repository: `prodev init` (once), set `check=` in `.prodev`, then `prodev gui on`
+3. Start a **new** session on that folder with Opus selected and the worktree option off
+4. `prodev gui off` restores the previous settings (permissions you approved meanwhile are kept)
 
 ### The vault
 
@@ -874,25 +885,30 @@ Each project names its own vault; there is no global default.
 # <repo>/.prodev  (committed)
 vault=.prodev-vault
 slots=2
+check=make test   # must pass on every worker branch
 
 # <repo>/.prodev.local  (gitignored)
 vault=/Volumes/ssd/vaults/<project>
 ```
 
-- Relative paths resolve from the **main checkout root** (`git rev-parse --git-common-dir`), so workers in `.prodev/worktrees/*` still find it
+- Relative paths resolve from the **main checkout root** (`git rev-parse --git-common-dir`), so workers in `.prodev-worktrees/*` still find it
 - `prodev init` writes the pointer, adds the ignore entries, scaffolds `00-brief/ 10-knowledge/ 20-plans/ 40-tasks/ 50-log/ 90-decisions/` and git-inits the vault
-- `prodev context` prints the brief, knowledge map, active plans, leases and open issues — the rehydration pack for a fresh or compacted session
+- `prodev context` prints the task queue, leases and open plans first, then the brief, knowledge map, issues and last log, capped at 5000 characters
+- Knowledge notes (`10-knowledge/`, `90-decisions/`) carry `summary`, `files`, `tags` and `verified: <sha>` frontmatter. `prodev kb search` returns at most 8 one-line hits, `kb check` lists notes whose files changed since `verified`, and `dispatch` adds up to 5 matching notes to a worker's prompt. Keep notes to non-obvious facts: [context files that restate the repository can raise cost without improving results](https://arxiv.org/abs/2602.11988)
 
 ### The loop
 
-1. `prodev issue new --type feature --title "…"` — every plan, feature, bug fix and chore gets a detailed issue (context, plan, files, acceptance, verification) before code
-2. `prodev task new --title "…" --tier work|lite --files a.ts,b.ts` — the `files:` list is what keeps two workers apart; `tier lite` routes GitHub chores and trivial fixes to Haiku / flash-low. Sonnet starts at medium effort; add `--effort high` only for work that needs the deep tier. Add `--push` when the task is allowed to push its branch; without it a worker only commits
-3. `prodev dispatch [--tool opencode|claude] [--slots 2]` — refuses tasks without an issue, refuses overlapping file sets, gives each worker a worktree and branch `prodev/<id>`, tees logs to `50-log/workers/`, releases the lease
-4. `prodev merge <id>` merges the branch only when the worker left a report and the tree is clean (aborts on conflict), then the orchestrator closes the issue with what changed and how it was verified, and marks the task done. `--push` is only for an explicit user request
+1. `prodev task new --title "…" --tier work|lite --files a.ts,b.ts` — the `files:` list keeps two workers apart; an empty list makes a read-only investigation. `--effort high` starts on the deep tier, `--risk high` requires an architect review, `--push` lets the worker push its branch
+2. `prodev plan new <id> --body-file -`, then `prodev issue new --type feature --title "…" --task <id>` — no task is dispatched without an issue
+3. `prodev dispatch [--tool opencode|claude] [--slots 2]` — one worktree (`.prodev-worktrees/`) and branch `prodev/<id>` per task, with the model pinned (Sonnet or Haiku). The default tool is `claude` inside Claude Code and `opencode` elsewhere; OpenCode workers run outside the Claude quota. A branch is `ok` only with a report, a commit and a passing `check=`
+4. A failed `work` task is retried once on `pro-worker-deep`; a second failure reports `escalate`, which goes to `pro-architect`, then `prodev task requeue <id>`. `lite` tasks and CLI or auth errors are never retried
+5. `prodev merge <id>`, then close the issue and `prodev task done <id>`. A `risk: high` task also needs `prodev task review <id> --verdict pass` on the current commit. `--push` is only for an explicit user request
+
+**Token use.** The orchestrator stays at `medium` effort. Escalation is driven by failures and the task's risk, not by raising the session. Dispatch prints only the outcome, diff stat and a capped report; each worker log records `models used` and `usage`.
 
 ### Safety rails
 
-- `pro-dev` has no write tools (OpenCode: `edit ** deny`; Claude: no `Write`/`Edit`, plus `Agent(pro-worker, pro-worker-lite)` so it cannot spawn anything else)
+- `pro-dev` has no write tools (OpenCode: `edit ** deny`; Claude: no `Write`/`Edit`, plus an `Agent(...)` allowlist of the workers and `pro-architect` so it cannot spawn anything else)
 - `prodev hook guard-spawn` denies the third concurrent worker; `prodev hook guard-bash` blocks destructive commands and force-push for everyone, lets workers commit/push, and keeps commit/push away from the orchestrator
 - Push is deliberately **not** a settings-level deny: Claude settings apply to the whole session (workers included) and cannot be scoped by agent type, so role policy lives in the hook, which sees `agent_type`
 - `prodev merge <id>` refuses a blocked task, a missing worker report, a missing
@@ -1030,8 +1046,11 @@ Used as the system `EDITOR` and referenced by Basalt keybindings for opening not
 | `init` / `vault link` | write `.prodev`, scaffold and git-init the vault |
 | `status [--line]` | vault, task counts, live leases (also the Claude statusline) |
 | `context` | rehydration pack after a fresh session or a compaction |
-| `task new\|claim\|done` | queue with leases; one note per task; `--push` marks it pushable |
-| `dispatch` | claim up to 2 disjoint tasks, worktree per task, tee logs |
+| `gui on\|off\|status` | pro-dev for desktop-app sessions in this repository |
+| `task new\|claim\|done\|review\|requeue` | queue with leases; one note per task; `--push` marks it pushable |
+| `plan new` | write `20-plans/<id>.md` for the read-only orchestrator |
+| `kb search\|show\|add\|check` | searchable knowledge notes with staleness flags |
+| `dispatch` | claim up to 2 disjoint tasks, worktree per task, verify, retry once, tee logs |
 | `merge` | merge `prodev/<id>` after a verified report; refuses dirty/blocked/no-report, aborts on conflict, `--push` on request |
 | `issue new\|close\|check` | the issue-first workflow, from `ai/templates/issue.md` |
 | `log` | append an orchestrator/worker log note |

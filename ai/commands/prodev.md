@@ -9,6 +9,10 @@ Run these, in this order, and act on the output:
    open issues and recent orchestrator log.
 3. `prodev doctor` — checks the repo pointer, vault, `gh` auth and tools.
 
+In the Claude desktop app, also run `prodev gui status`. If it says `gui: off`,
+tell the user to run `prodev gui on` and start a new session on this repository;
+do not act as the orchestrator in the current one.
+
 Rules that apply whenever this command is used:
 
 - The vault is the memory. Write plans, decisions and logs to it, never only to

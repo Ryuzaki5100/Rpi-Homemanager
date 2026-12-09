@@ -5,6 +5,7 @@
 # model, effort and policy. ai/lib.nix renders the two agent files.
 #
 #   pro-dev         planner + orchestrator, never edits code
+#   pro-architect   read-only escalation reviewer, consulted on failures and risk
 #   pro-worker      implementation worker (one instance class)
 #   pro-worker-lite the same worker on a cheap model, for chores and easy fixes
 #
@@ -44,6 +45,11 @@ in
         {
           action = "subagent";
           resource = "pro-worker-deep";
+          effect = "allow";
+        }
+        {
+          action = "subagent";
+          resource = "pro-architect";
           effect = "allow";
         }
         {
@@ -105,10 +111,56 @@ in
     };
     claude = {
       model = "opus";
-      effort = "high";
-      tools = "Agent(pro-worker, pro-worker-lite, pro-worker-deep), Read, Grep, Glob, Bash, TodoWrite, WebFetch, WebSearch, ${mcpTools "roblox"}, ${mcpTools "firecrawl"}";
+      effort = "medium";
+      # No web or Firecrawl tools: research is delegated. Roblox Studio stays
+      # so the orchestrator can inspect and verify the game.
+      tools = "Agent(pro-worker, pro-worker-lite, pro-worker-deep, pro-architect), Read, Grep, Glob, Bash, TodoWrite, ${mcpTools "roblox"}";
       disallowedTools = "Write, Edit, NotebookEdit";
       maxTurns = 60;
+    };
+  };
+
+  pro-architect = {
+    description = "Read-only senior reviewer. Consult only when dispatch reports escalate, or to review a risk: high task before merge. Give it the task note path and branch name.";
+    body = ./roles/pro-architect.md;
+    opencode = {
+      mode = "subagent";
+      model = "opencode-go/deepseek-v4-pro#high";
+      color = "#c48a6a";
+      permissions = [
+        {
+          action = "edit";
+          resource = "**";
+          effect = "deny";
+        }
+        {
+          action = "shell";
+          resource = "*";
+          effect = "ask";
+        }
+        {
+          action = "shell";
+          resource = "git diff*";
+          effect = "allow";
+        }
+        {
+          action = "shell";
+          resource = "git log*";
+          effect = "allow";
+        }
+        {
+          action = "shell";
+          resource = "prodev kb *";
+          effect = "allow";
+        }
+      ];
+    };
+    claude = {
+      model = "opus";
+      effort = "high";
+      tools = "Read, Grep, Glob, Bash";
+      disallowedTools = "Write, Edit, NotebookEdit";
+      maxTurns = 20;
     };
   };
 
@@ -155,7 +207,7 @@ in
     claude = {
       model = "sonnet";
       effort = "medium";
-      tools = "Read, Write, Edit, Bash, Grep, Glob, TodoWrite, ${mcpTools "roblox"}, ${mcpTools "firecrawl"}";
+      tools = "Read, Write, Edit, Bash, Grep, Glob, TodoWrite, ${mcpTools "roblox"}, ${mcpTools "firecrawl"}, ${mcpTools "blender"}";
       isolation = "worktree";
       maxTurns = 80;
     };
@@ -204,7 +256,7 @@ in
     claude = {
       model = "sonnet";
       effort = "high";
-      tools = "Read, Write, Edit, Bash, Grep, Glob, TodoWrite, ${mcpTools "roblox"}, ${mcpTools "firecrawl"}";
+      tools = "Read, Write, Edit, Bash, Grep, Glob, TodoWrite, ${mcpTools "roblox"}, ${mcpTools "firecrawl"}, ${mcpTools "blender"}";
       isolation = "worktree";
       maxTurns = 80;
     };
@@ -253,7 +305,7 @@ in
     claude = {
       model = "haiku";
       effort = "medium";
-      tools = "Read, Write, Edit, Bash, Grep, Glob, TodoWrite, ${mcpTools "roblox"}, ${mcpTools "firecrawl"}";
+      tools = "Read, Write, Edit, Bash, Grep, Glob, TodoWrite, ${mcpTools "roblox"}, ${mcpTools "firecrawl"}, ${mcpTools "blender"}";
       maxTurns = 60;
     };
   };

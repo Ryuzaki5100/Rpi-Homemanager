@@ -1,16 +1,17 @@
-# Claude Code (TUI only).
+# Claude Code (TUI, plus the desktop app through `prodev gui on`).
 #
 # Three layers, deliberately:
 #
 #   ~/.claude/settings.json          real file (installed at activation), always
 #                                    loaded: theme, model, effort, shared skills,
 #                                    statusline, account-skill sync off
-#   ~/.claude/prodev/settings.json   loaded only by `ccp` (via `prodev claude`):
+#   ~/.claude/prodev/settings.json   loaded by `ccp` (via `prodev claude`), or
+#                                    merged into one repo by `prodev gui on`:
 #                                    agent, effort, PRODEV_MODE, hooks
 #   ~/.claude/prodev/worker*.json    headless workers launched by `prodev dispatch`
 #
-# Plain `claude` never sees the pro layer, so nothing pro-dev starts, runs or
-# costs tokens unless the session was launched with `ccp`.
+# Outside those two opt-ins, sessions never see the pro layer, so nothing
+# pro-dev starts, runs or costs tokens.
 #
 # settings.json is installed as a *real* file rather than a Nix symlink: Claude
 # persists `/effort`, `/model` and `/config` by writing an atomic temp file next
@@ -57,10 +58,26 @@ let
 
   settingsFile = jsonFormat.generate "claude-code-settings.json" baseSettings;
 
-  # Pro-dev orchestrator session.
+  # Role policy for git and destructive commands, shared by the orchestrator
+  # overlay and the worker overlays. No `if` filter: it must also see `rm`.
+  guardBashHook = {
+    matcher = "Bash";
+    hooks = [
+      {
+        type = "command";
+        command = "${prodev} hook guard-bash";
+        timeout = 10;
+      }
+    ];
+  };
+
+  # Pro-dev orchestrator session: loaded by `ccp`, and merged into a repo's
+  # .claude/settings.local.json by `prodev gui on` for the desktop app.
   proSettings = {
     agent = "pro-dev";
-    effortLevel = "high";
+    # Fixed at medium: hard work escalates to pro-worker-deep and pro-architect
+    # instead of raising the whole session.
+    effortLevel = "medium";
     env = {
       PRODEV_MODE = "1";
     };
@@ -117,17 +134,7 @@ let
             }
           ];
         }
-        {
-          matcher = "Bash";
-          "if" = "Bash(git *)";
-          hooks = [
-            {
-              type = "command";
-              command = "${prodev} hook guard-bash";
-              timeout = 10;
-            }
-          ];
-        }
+        guardBashHook
       ];
     };
   };
@@ -147,10 +154,18 @@ let
       };
       permissions = {
         defaultMode = "acceptEdits";
-        allow = [ "Bash" "Read" "Write" "Edit" "Grep" "Glob" "TodoWrite" ];
+        allow = [
+          "Bash" "Read" "Write" "Edit" "Grep" "Glob" "TodoWrite"
+          # Studio and web research for workers (pro-worker tools list them;
+          # headless sessions deny any MCP tool that is not allowed here).
+          "mcp__roblox" "mcp__plugin_hm_roblox"
+          "mcp__firecrawl" "mcp__plugin_hm_firecrawl"
+          "mcp__blender" "mcp__plugin_hm_blender"
+        ];
         # No deny list: `prodev hook guard-bash` blocks force-push and the
         # destructive commands for workers too, and it has the agent type.
       };
+      hooks.PreToolUse = [ guardBashHook ];
     };
 in
 {
@@ -162,7 +177,7 @@ in
     # generated settings as a normal writable file instead.
     settings = { };
 
-    # Same 29 skills as OpenCode, deployed from the shared skills/ tree.
+    # Same skills as OpenCode, deployed from the shared skills/ tree.
     skills = ../../skills;
 
     context = ./claude/CLAUDE.md;
