@@ -19,7 +19,7 @@ DAEMON_STOP := sudo systemctl stop docker
 IP_CMD := hostname -I | awk '{print $$1}'
 endif
 
-.PHONY: help require-linux rpi-usb-gadget rpi-usb-gadget-legacy rpi-usb-gadget-status rpi-usb-gadget-verify rpi-usb-gadget-dry-run rpi-usb-gadget-diagnose rpi-usb-gadget-restore wifitui-sudo immich-setup immich-teardown immich-start immich-stop immich-shutdown immich-restart immich-pull immich-update immich-logs immich-logs-server immich-logs-ml immich-logs-postgres immich-logs-redis immich-status immich-exec immich-db-shell immich-sync immich-backup immich-restore immich-clean immich-prune immich-ip immich-check-hdd immich-hdd-mount immich-hdd-unmount immich-hdd-status immich-link-library immich-hdd-undo immich-ssd-undo immich-hdd-backup immich-ssd-backup
+.PHONY: help require-linux require-darwin mac-server mac-server-status tailscale pi-subnet-router rpi-usb-gadget rpi-usb-gadget-legacy rpi-usb-gadget-status rpi-usb-gadget-verify rpi-usb-gadget-dry-run rpi-usb-gadget-diagnose rpi-usb-gadget-restore wifitui-sudo immich-setup immich-teardown immich-start immich-stop immich-shutdown immich-restart immich-pull immich-update immich-logs immich-logs-server immich-logs-ml immich-logs-postgres immich-logs-redis immich-status immich-exec immich-db-shell immich-sync immich-backup immich-restore immich-clean immich-prune immich-ip immich-check-hdd immich-hdd-mount immich-hdd-unmount immich-hdd-status immich-link-library immich-hdd-undo immich-ssd-undo immich-hdd-backup immich-ssd-backup
 
 # Fail fast on targets that only make sense on Linux (HDD/Samba/backups).
 require-linux:
@@ -52,8 +52,33 @@ rpi-usb-gadget-restore: require-linux
 wifitui-sudo: require-linux
 	sudo bash $(HOME)/dotfiles/scripts/setup-wifitui-sudo.sh
 
+require-darwin:
+	@[ "$(UNAME)" = "Darwin" ] || { echo "This target is macOS-only."; exit 1; }
+
+# --- Headless Mac home server (power, SSH, Screen Sharing, Tailscale daemon) ---
+mac-server: require-darwin
+	bash $(HOME)/dotfiles/scripts/setup-mac-server.sh
+
+mac-server-status: require-darwin
+	bash $(HOME)/dotfiles/scripts/setup-mac-server.sh --status
+
+# --- Tailscale (systemd on Linux, launchd system daemon on macOS) ---
+tailscale:
+	bash $(HOME)/dotfiles/scripts/setup-tailscale.sh
+
+# Pi: also advertise its own LAN (auto-detected) so a FileVault Mac can be
+# SSH-unlocked from anywhere on the tailnet.
+pi-subnet-router: require-linux
+	bash $(HOME)/dotfiles/scripts/setup-tailscale.sh --subnet-router
+
 help:
 	@echo "Usage: make immich-<target>"
+	@echo ""
+	@echo "Home server:"
+	@echo "  mac-server              - macOS: auto power-on, no sleep, SSH, Screen Sharing, Tailscale daemon"
+	@echo "  mac-server-status       - macOS: report those settings (changes nothing)"
+	@echo "  tailscale               - Install/connect Tailscale (systemd / launchd daemon)"
+	@echo "  pi-subnet-router        - Linux: Tailscale + advertise this LAN (auto-detected)"
 	@echo ""
 	@echo "Setup:"
 	@echo "  immich-setup            - First-time setup (start daemon, create dirs, pull, start Immich)"

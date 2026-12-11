@@ -1209,7 +1209,7 @@ The configuration is layered so Home Manager builds only the modules the host ca
    chsh -s "$(command -v fish)"
    ```
 
-**What works on macOS:** all `common/` modules — `neovim`, `opencode` (+ skills and MCP servers), `glow`, `obsidian`/`basalt`, `epub` tooling, `mangal`, the resume/interview skills, plus `docker` (Docker Desktop), `tailscale` (CLI; the app provides the daemon), `fastfetch`, media/dev tools, and Filebrowser via a **launchd** agent.
+**What works on macOS:** all `common/` modules — `neovim`, `opencode` (+ skills and MCP servers), `glow`, `obsidian`/`basalt`, `epub` tooling, `mangal`, the resume/interview skills, plus `docker` (Docker Desktop), `tailscale` (CLI + `tailscaled` as a launchd system daemon), `fastfetch`, media/dev tools, and Filebrowser via a **launchd** agent.
 
 **Platform differences:**
 
@@ -1217,7 +1217,7 @@ The configuration is layered so Home Manager builds only the modules the host ca
 |---|---|---|
 | Filebrowser service | `systemd` user unit | `launchd` agent |
 | Immich | Docker + `/etc/localtime`; Pi 5 gets `/dev/video19` + HW transcode | Docker Desktop; no device passthrough/HW accel |
-| Tailscale | `tailscaled` + systemd unit (via `scripts/setup-tailscale.sh`) | Tailscale app (`brew install --cask tailscale`) |
+| Tailscale | `tailscaled` + systemd unit (via `scripts/setup-tailscale.sh`) | Nix `tailscaled` as a launchd system daemon, runs before login (via `scripts/setup-tailscale.sh`); no GUI app |
 | `nitch`, `code-server`, `foliate`, `bluetuith`, `wifitui`, `exfatprogs` | installed | not built (use `fastfetch`, native Bluetooth/Wi-Fi/exFAT) |
 | HDD `/mnt/hdd`, Samba shares, drive backups, RPi USB-gadget, WayVNC | available (`make rpi-usb-gadget`, `make immich-*`, scripts) | **Linux-only** — scripts/targets exit with a clear message |
 
@@ -1454,6 +1454,24 @@ The script will:
 
 Get your key from <https://www.firecrawl.dev/app/api-keys>. Restart OpenCode after setup so the MCP server picks up the key.
 
+### Headless Mac Server (macOS)
+
+Turns a Mac (mini) into a home server that powers itself back on after an outage and is reachable from an iPad over Tailscale. Idempotent, so re-run it on a new machine or after changes:
+
+```bash
+make -C ~/dotfiles mac-server          # apply
+make -C ~/dotfiles mac-server-status   # check only
+```
+
+It sets `pmset autorestart 1 sleep 0 disksleep 0 womp 1`, turns on Remote Login (SSH) and Screen Sharing, installs Tailscale as a launchd system daemon (via `setup-tailscale.sh`, below), then prints the steps that can't be scripted. Those steps use the Mac's LAN address and subnet, detected at run time:
+
+1. Limit Remote Login / Screen Sharing to your user (System Settings → General → Sharing).
+2. Reserve the Mac's LAN IP in the router.
+3. Disable key expiry for the Mac in the Tailscale admin console.
+4. On the Pi: `make -C ~/dotfiles pi-subnet-router`, then approve the route (see below).
+5. iPad: Tailscale, a VNC app (`vnc://<mac-tailscale-name>`) and an SSH app. An HDMI dummy plug helps a headless Mac's resolution.
+6. Test: pull the plug, plug it back in, SSH-unlock FileVault from the iPad on mobile data, then connect with VNC.
+
 ### Tailscale Setup
 
 One-time setup to authenticate and enable Tailscale for auto-start on boot:
@@ -1470,7 +1488,27 @@ The script will:
 4. Create and enable a systemd `tailscaled.service` unit for auto-start on boot
 5. Write a `sudoers.d` file ensuring Nix binaries are on `secure_path` for sudo commands
 
-> **macOS:** install the app (`brew install --cask tailscale`); the same script launches it and runs `tailscale up`. The app manages the daemon and auto-starts it at login — no systemd unit or `sudoers` file is created.
+> **macOS:** the script copies the Nix `tailscaled` to `/usr/local/bin/tailscaled` (outside `/nix`, which may not be mounted yet at boot), writes `/Library/LaunchDaemons/com.tailscale.tailscaled.plist` (state in `/Library/Tailscale`) and loads it with `launchctl bootstrap`, so Tailscale comes up at boot before anyone logs in (for headless/server use). It then runs `tailscale up` if not already connected. No systemd unit or `sudoers` file is created.
+>
+> - The Tailscale GUI apps (standalone or App Store) only run after login and conflict with this daemon. The script refuses to continue while `/Applications/Tailscale.app` exists: log out and quit the app, delete it (`brew uninstall --cask tailscale-app` if brew installed it, otherwise move it to the Trash), remove any leftover Tailscale entry in System Settings → VPN, empty the Trash and reboot first.
+> - The installed copy does not follow Nix updates. After a Tailscale bump and `home-manager switch`, re-run the script; it reinstalls the daemon when the versions differ.
+> - Disable key expiry for the machine in the admin console. To remove the daemon: `sudo launchctl bootout system/com.tailscale.tailscaled && sudo rm /Library/LaunchDaemons/com.tailscale.tailscaled.plist /usr/local/bin/tailscaled`.
+> - With FileVault on, nothing (Tailscale included) runs until the disk is unlocked after a power-on. To unlock remotely, use a subnet router (below).
+
+#### Subnet router (Pi): unlock a FileVault Mac from anywhere
+
+After a power cut the Mac boots to the FileVault unlock screen, where it has only its LAN IP and no Tailscale. An always-on Linux box on the same LAN (the Pi) can advertise the home subnet so tailnet devices reach that LAN IP:
+
+```bash
+# on the Pi; enables IP forwarding and advertises its LAN, detected at run time
+make -C ~/dotfiles pi-subnet-router
+# same as: bash ~/dotfiles/scripts/setup-tailscale.sh --subnet-router
+# explicit routes instead: TS_ADVERTISE_ROUTES=<cidr>[,<cidr>] bash ~/dotfiles/scripts/setup-tailscale.sh
+```
+
+Then approve the route in the admin console (Pi → Edit route settings) and disable key expiry on the Pi. Give the Mac a DHCP reservation so its LAN IP is fixed.
+
+Unlock flow when away: iPad with Tailscale on → `ssh <user>@<mac-LAN-IP>` → enter the password at the FileVault prompt → once macOS is up, connect Screen Sharing/VNC to the Mac's Tailscale name. Requires Remote Login on the Mac.
 
 ### LearnHarness Setup
 
@@ -1644,7 +1682,8 @@ It produces one EPUB per directory that directly contains markdown (mirroring th
 | `bash ~/dotfiles/scripts/install-nix.sh` | Install the official multi-user Nix on Linux and macOS (`--daemon`) |
 | `bash ~/dotfiles/scripts/init-home-manager.sh` | Apply the flake and set Fish as the login shell (no reboot on macOS) |
 | `bash ~/dotfiles/scripts/download-vid.sh` | Download a 4K video from a URL using yt-dlp + ffmpeg |
-| `bash ~/dotfiles/scripts/setup-tailscale.sh` | Authenticate Tailscale (systemd unit on Linux, app on macOS) |
+| `bash ~/dotfiles/scripts/setup-tailscale.sh` | Authenticate Tailscale (systemd unit on Linux, launchd system daemon on macOS); `--subnet-router` on Linux also advertises the detected LAN |
+| `bash ~/dotfiles/scripts/setup-mac-server.sh` | Headless Mac server: power-on after outage, no sleep, SSH, Screen Sharing, Tailscale daemon; `--status` to check |
 | `bash ~/dotfiles/scripts/opencode-serve.sh` | Expose OpenCode on the tailnet |
 | `make -C ~/dotfiles immich-setup` | First-time Immich setup (start daemon, link library, pull, start) — *Linux* |
 | `bash ~/dotfiles/scripts/setup-immich.sh` | Bootstrap the Docker daemon and start Immich (Debian/macOS) |
