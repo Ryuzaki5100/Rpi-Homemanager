@@ -55,7 +55,7 @@ wifitui-sudo: require-linux
 require-darwin:
 	@[ "$(UNAME)" = "Darwin" ] || { echo "This target is macOS-only."; exit 1; }
 
-# --- Headless Mac home server (power, SSH, Screen Sharing, Tailscale daemon) ---
+# --- Headless Mac home server (power, fixed IP, SSH only, Tailscale daemon) ---
 mac-server: require-darwin
 	bash $(HOME)/dotfiles/scripts/setup-mac-server.sh
 
@@ -75,7 +75,7 @@ help:
 	@echo "Usage: make immich-<target>"
 	@echo ""
 	@echo "Home server:"
-	@echo "  mac-server              - macOS: auto power-on, no sleep, SSH, Screen Sharing, Tailscale daemon"
+	@echo "  mac-server              - macOS: stays off after outage, no sleep, fixed IP, SSH only, Tailscale daemon"
 	@echo "  mac-server-status       - macOS: report those settings (changes nothing)"
 	@echo "  tailscale               - Install/connect Tailscale (systemd / launchd daemon)"
 	@echo "  pi-subnet-router        - Linux: Tailscale + advertise this LAN (auto-detected)"

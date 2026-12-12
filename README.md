@@ -1477,21 +1477,35 @@ Get your key from <https://www.firecrawl.dev/app/api-keys>. Restart OpenCode aft
 
 ### Headless Mac Server (macOS)
 
-Turns a Mac (mini) into a home server that powers itself back on after an outage and is reachable from an iPad over Tailscale. Idempotent, so re-run it on a new machine or after changes:
+Turns a Mac (mini) into a home server that is reachable over SSH from an iPad (or anything on the tailnet). Idempotent, so re-run it on a new machine or after changes:
 
 ```bash
 make -C ~/dotfiles mac-server          # apply
 make -C ~/dotfiles mac-server-status   # check only
 ```
 
-It sets `pmset autorestart 1 sleep 0 disksleep 0 womp 1`, turns on Remote Login (SSH) and Screen Sharing, installs Tailscale as a launchd system daemon (via `setup-tailscale.sh`, below), then prints the steps that can't be scripted. Those steps use the Mac's LAN address and subnet, detected at run time:
+It sets `pmset autorestart 0 sleep 0 disksleep 0 womp 1` (the Mac stays off after a power cut until you press the button; `--auto-power-on` sets `autorestart 1` instead), fixes the Mac's LAN address, turns on Remote Login (SSH), turns Screen Sharing off (and clears any legacy VNC password), installs Tailscale as a launchd system daemon (via `setup-tailscale.sh`, below), then prints the steps that can't be scripted. Addresses and subnets are detected at run time.
 
-1. Limit Remote Login / Screen Sharing to your user (System Settings → General → Sharing).
-2. Reserve the Mac's LAN IP in the router.
+Fixed LAN address: the network service on the default route (e.g. Wi-Fi) is switched to "Using DHCP with manual address" with the address the router gave it, so the FileVault unlock target never moves and no router admin access is needed. Router and DNS stay automatic. Options:
+
+```bash
+bash ~/dotfiles/scripts/setup-mac-server.sh --ip=192.168.88.200   # pin a different address (refused if it answers ping)
+bash ~/dotfiles/scripts/setup-mac-server.sh --no-pin-ip           # skip this step
+bash ~/dotfiles/scripts/setup-mac-server.sh --unpin-ip            # back to plain DHCP
+```
+
+A router reservation for the same address is still a good extra if you can log in to the router, since it stops DHCP handing that address to another device.
+
+Manual steps:
+
+1. Limit Remote Login to your user (System Settings → General → Sharing → ⓘ → Only these users).
+2. Remove any leftover Tailscale app VPN entry (System Settings → VPN); `mac-server-status` flags it.
 3. Disable key expiry for the Mac in the Tailscale admin console.
 4. On the Pi: `make -C ~/dotfiles pi-subnet-router`, then approve the route (see below).
-5. iPad: Tailscale, a VNC app (`vnc://<mac-tailscale-name>`) and an SSH app. An HDMI dummy plug helps a headless Mac's resolution.
-6. Test: pull the plug, plug it back in, SSH-unlock FileVault from the iPad on mobile data, then connect with VNC.
+5. iPad: Tailscale and an SSH app (Termius, Blink).
+6. Test: restart the Mac (or power it on after an outage), SSH-unlock FileVault from the iPad on mobile data (`ssh <user>@<mac-LAN-IP>`), then SSH to the Mac's Tailscale name.
+
+Why no Screen Sharing: macOS's built-in VNC server speaks Apple's RFB 3.889 variant. Third-party viewers (e.g. RealVNC Viewer) either fail the protocol check or, with the legacy VNC password, get a blank virtual login session instead of the desktop. So this setup is SSH-only; use Apple Screen Sharing from another Mac or a client with Apple auth if a GUI is ever needed.
 
 ### Tailscale Setup
 
@@ -1518,7 +1532,7 @@ The script will:
 
 #### Subnet router (Pi): unlock a FileVault Mac from anywhere
 
-After a power cut the Mac boots to the FileVault unlock screen, where it has only its LAN IP and no Tailscale. An always-on Linux box on the same LAN (the Pi) can advertise the home subnet so tailnet devices reach that LAN IP:
+After any boot the Mac stops at the FileVault unlock screen, where it has only its LAN IP and no Tailscale. An always-on Linux box on the same LAN (the Pi) can advertise the home subnet so tailnet devices reach that LAN IP:
 
 ```bash
 # on the Pi; enables IP forwarding and advertises its LAN, detected at run time
@@ -1529,7 +1543,7 @@ make -C ~/dotfiles pi-subnet-router
 
 Then approve the route in the admin console (Pi → Edit route settings) and disable key expiry on the Pi. Give the Mac a DHCP reservation so its LAN IP is fixed.
 
-Unlock flow when away: iPad with Tailscale on → `ssh <user>@<mac-LAN-IP>` → enter the password at the FileVault prompt → once macOS is up, connect Screen Sharing/VNC to the Mac's Tailscale name. Requires Remote Login on the Mac.
+Unlock flow when away: iPad with Tailscale on → `ssh <user>@<mac-LAN-IP>` → enter the password at the FileVault prompt → once macOS is up, SSH to the Mac's Tailscale name. Requires Remote Login on the Mac.
 
 ### LearnHarness Setup
 
@@ -1704,7 +1718,7 @@ It produces one EPUB per directory that directly contains markdown (mirroring th
 | `bash ~/dotfiles/scripts/init-home-manager.sh` | Apply the flake and set Fish as the login shell (no reboot on macOS) |
 | `bash ~/dotfiles/scripts/download-vid.sh` | Download a 4K video from a URL using yt-dlp + ffmpeg |
 | `bash ~/dotfiles/scripts/setup-tailscale.sh` | Authenticate Tailscale (systemd unit on Linux, launchd system daemon on macOS); `--subnet-router` on Linux also advertises the detected LAN |
-| `bash ~/dotfiles/scripts/setup-mac-server.sh` | Headless Mac server: power-on after outage, no sleep, SSH, Screen Sharing, Tailscale daemon; `--status` to check |
+| `bash ~/dotfiles/scripts/setup-mac-server.sh` | Headless Mac server: stays off after outage (`--auto-power-on` to change), no sleep, fixed LAN IP, SSH only (Screen Sharing off), Tailscale daemon; `--status` to check |
 | `bash ~/dotfiles/scripts/opencode-serve.sh` | Expose OpenCode on the tailnet |
 | `make -C ~/dotfiles immich-setup` | First-time Immich setup (start daemon, link library, pull, start) — *Linux* |
 | `bash ~/dotfiles/scripts/setup-immich.sh` | Bootstrap the Docker daemon and start Immich (Debian/macOS) |
