@@ -81,6 +81,7 @@ flake.nix  ──►  home.nix  ──►  modules/default.nix
                             ├── batch-resume-tailor/SKILL.md
                             ├── content-to-diagram/SKILL.md
                             ├── daily-prep-questions/SKILL.md
+                            ├── env-art-dossier/SKILL.md
                             ├── glow-theme-creator/SKILL.md
                             ├── hld-problems-generator/SKILL.md
                             ├── job-grabber/SKILL.md
