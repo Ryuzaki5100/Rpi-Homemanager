@@ -225,6 +225,12 @@ dotfiles/
 │   └── sync-to-ssd.sh         # Sync Immich albums to an external drive
 └── skills/
     ├── ai-era-mock-interview/ # OpenCode skill: AI-era mock interview on a buggy Java/Maven codebase
+    ├── backrooms-level-art/ # OpenCode skill: baked Blender materials, renders and look targets
+    ├── backrooms-level-bible/ # OpenCode skill: level lore/references -> config/art/<slug>/bible.json
+    ├── backrooms-level-feel/ # OpenCode skill: tune procedural generation to the bible's feel bands
+    ├── backrooms-new-level/ # OpenCode skill: orchestrate one Backrooms level end to end
+    ├── backrooms-prop-studio/ # OpenCode skill: realistic props, PBR textures, Roblox upload
+    ├── backrooms-weird-architect/ # OpenCode skill: direct the procedural architecture generator
     ├── batch-resume-tailor/ # OpenCode skill: batch tailor resumes from job posting URLs
     ├── content-to-diagram/ # OpenCode skill: turn content into one Archify HTML diagram
     ├── daily-prep-questions/ # OpenCode skill: daily no-repeat interview-prep set (LC/SD/behavioral/SQL/LLD)
@@ -845,7 +851,7 @@ The wobble/displacement, bloom, grain and lens stages run per pixel and dominate
 - **Workflows** — each file in [`modules/linux/openclaw/workflows/`](modules/linux/openclaw/workflows/) is one ability. It can declare a forum `topic` with its own `systemPrompt` and `skills`, a Telegram `command`, sandbox `binds`, `sandboxPackages` (added to the Nix image) and `secrets` (copied to `~/.openclaw/sandbox-secrets/` and exported as env vars in the sandbox), plus `automations`. OpenClaw stores automations in SQLite, so `openclaw-automations-sync.service` reconciles them after every gateway start/rebuild via [`scripts/openclaw-automations-sync.py`](scripts/openclaw-automations-sync.py): jobs are named `nix:<name>`, recreated when their spec hash changes and removed when undeclared; jobs made from chat are untouched. Shipped: `ops` (`/status`, daily 08:00 check) and `jobs` (`/jobs`, Sunday 09:00 IST job-grabber sweep; `my_resumes` cloned at `~/repos/job-search/my_resumes` and mounted at `/home/sandbox/job-search`; Firecrawl key and the resume TeX set in the sandbox).
 - **Logs** — the gateway logs to `~/.openclaw/logs/gateway.log`. The upstream unit wrote to `/tmp/openclaw/…`, which disappears on reboot and made systemd fail the unit with `209/STDOUT`.
 - **Sandbox** — tool calls run in rootless Podman (`agents.defaults.sandbox`): read-only root, network `pasta` (git/curl need egress), workspace rw at `/workspace`, and three host mounts: `~/dotfiles` → `/repos/dotfiles` (rw), `~/repos` → `/repos/projects` (rw), and the GitHub SSH key/known-hosts/gitconfig (ro). The image is built by Nix ([`pkgs/openclaw-sandbox-image.nix`](pkgs/openclaw-sandbox-image.nix)) with `git`, `git-lfs`, `gh`, `openssh`, `curl`, `jq`, `python3`, and `ripgrep`; no Docker Hub or apt image is involved. The bot can therefore edit repos, commit, and `git push` over SSH.
-- **Skills** — every `skills/*/SKILL.md` is passed to `programs.openclaw.skills`, so the gateway exposes all 29 repo skills through `skills.load.extraDirs`; `openclaw skills list` shows them.
+- **Skills** — every `skills/*/SKILL.md` is passed to `programs.openclaw.skills`, so the gateway exposes all 36 repo skills through `skills.load.extraDirs`; `openclaw skills list` shows them.
 - **Scripts** — [`scripts/openclaw-setup.sh`](scripts/openclaw-setup.sh) (switch + setuid helpers + linger + image + job-search clone + Telegram next steps), `openclaw-service.sh` (start/stop/restart/status/logs), `openclaw-status.sh` (units + Telegram + automations + sandbox + skills), and `openclaw-telegram.sh` (ids, pairing, send to a topic). Make targets: `make openclaw-setup`, `openclaw-status`, `openclaw-telegram ARGS=...`, `openclaw-sync`, `openclaw-logs`.
 - **Nix-only rootless** — `podman` comes from Nix. Rootless containers still need `newuidmap`/`newgidmap` with the setuid bit, which the Nix store cannot carry, so [`scripts/setup-openclaw-userns.sh`](scripts/setup-openclaw-userns.sh) copies the Nix-built `shadow` helpers to `/usr/local/bin` with `sudo install -m 4755` once. `enable-linger` (on PATH via [`modules/linux/packages.nix`](modules/linux/packages.nix), source [`scripts/enable-linger.sh`](scripts/enable-linger.sh); idempotent, `--status`/`--disable`, optional user arg) runs `sudo loginctl enable-linger` once per machine so user units start at boot without a login; Home Manager cannot set this root-owned flag itself. Those are the only privileged steps; no apt packages are used.
 - **Security note** — the sandbox now has network egress and a read-only view of the GitHub SSH key; prompt-injected content could use it. Keep the allowlist at one number, review pushes, and avoid force-pushes. The repo mounts are limited to `~/dotfiles` and `~/repos`.
@@ -943,6 +949,20 @@ Interactive wizard for creating new OpenCode skills. It gathers the name, descri
 ### Pebble suite
 
 `pebble-app` is the orchestrator for a 10-skill suite that builds Pebble watchfaces and watchapps end to end: classify the request, scaffold metadata, design a pixel-accurate layout, implement in C or Alloy, add PebbleKit JS/Clay phone code, build and verify on the emery emulator, then generate release assets. The Pebble SDK core, ARM/Moddable toolchain, QEMU, Python and Node environments are all Nix-packaged; `pebble sdk install` is not used. Supporting skills are `pebble-core`, `pebble-sdk-setup`, `pebble-project-scaffold`, `pebble-ui-design`, `pebble-c-dev`, `pebble-alloy-dev`, `pebble-phone`, `pebble-build-test`, and `pebble-release`.
+
+### Backrooms suite
+
+`backrooms-new-level` runs one Backrooms level from start to finish, in order, with a gate and a review for the user at each stage: lore pack, Level Bible, generation feel, then baked materials and renders, with props and architecture as optional deeper steps.
+
+| Skill | Role |
+|---|---|
+| `backrooms-level-bible` | Turns a Wikidot page, references and lore into the level contract `config/art/<slug>/bible.json` — feel bands, materials, lighting, objects, scenarios, camera shots |
+| `backrooms-level-feel` | Tunes procedural generation until each `feel.*` metric sits inside the bible's band (stupidity vs. liminality), flags first, level config last |
+| `backrooms-level-art` | Bakes PBR materials and renders a Cycles look target of the game's own generated geometry into `build/art/<slug>/` |
+| `backrooms-prop-studio` | Models props by script in Blender, builds procedural PBR materials, bakes, critiques against references, and uploads to Roblox with the user's consent |
+| `backrooms-weird-architect` | Acts as the architect and directs coding sub-agents that write the generator: regular architecture plus uncanny spaces (sunken courts, mezzanines, stairs to nowhere, rooms in rooms), with weirdness growing by distance |
+
+Shared project facts (root, vault, branch rules, evidence classes) live in `backrooms-level-bible/project.md`; the Blender guardrails are in `backrooms-level-art/blender-rules.md`.
 
 ### content-to-diagram
 
