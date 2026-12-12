@@ -78,6 +78,7 @@ flake.nix  ──►  home.nix  ──►  modules/default.nix
                       │
                       └── skills/
                             ├── ai-era-mock-interview/SKILL.md
+                            ├── ascii-screensaver/SKILL.md
                             ├── batch-resume-tailor/SKILL.md
                             ├── content-to-diagram/SKILL.md
                             ├── daily-prep-questions/SKILL.md
@@ -225,6 +226,7 @@ dotfiles/
 │   └── sync-to-ssd.sh         # Sync Immich albums to an external drive
 └── skills/
     ├── ai-era-mock-interview/ # OpenCode skill: AI-era mock interview on a buggy Java/Maven codebase
+    ├── ascii-screensaver/ # OpenCode skill: describe a scene, get an animated braille or truecolor screensaver for nixvim
     ├── backrooms-level-art/ # OpenCode skill: baked Blender materials, renders and look targets
     ├── backrooms-level-bible/ # OpenCode skill: level lore/references -> config/art/<slug>/bible.json
     ├── backrooms-level-feel/ # OpenCode skill: tune procedural generation to the bible's feel bands
@@ -963,6 +965,10 @@ Interactive wizard for creating new OpenCode skills. It gathers the name, descri
 | `backrooms-weird-architect` | Acts as the architect and directs coding sub-agents that write the generator: regular architecture plus uncanny spaces (sunken courts, mezzanines, stairs to nowhere, rooms in rooms), with weirdness growing by distance |
 
 Shared project facts (root, vault, branch rules, evidence classes) live in `backrooms-level-bible/project.md`; the Blender guardrails are in `backrooms-level-art/blender-rules.md`.
+
+### ascii-screensaver
+
+Turns a written description of an image or scene into an animated scene for the [nixvim](https://github.com/Ryuzaki5100/nixvim) idle screensaver. It first picks the medium: **braille** dots in the active colorscheme's tones for stylised, line-art or iconic subjects, or **truecolor pixels** (two per cell, own palette) for anything that should look real. It writes a scene spec (subject silhouette, depth layers, light, tone map, motion, loop period), then a procedural Lua scene in `~/nixvim/plugins/ide-lua/lua/retro/scenes/<name>.lua` that scales to any terminal size. `scripts/bake.lua` renders frames headless through nixvim's real retro canvas (`nvim --headless -l`), as text or as a PNG (`--png`, via `scripts/preview_png.py`), so the agent looks at its own output at 80×24, 120×36 and 200×55 against a 7-point acceptance list and iterates; `--bench` checks it holds 15 fps on a Raspberry Pi 5. The same script bakes a fixed-size JSON scene on request. `references/techniques.md` collects the drawing recipes: shading ramps, silhouettes and occlusion, perspective floors, flicker, water, particles, fog, VHS overlays and glyph art. Preview a scene in nixvim with `:Screensaver <path>`; no rebuild needed.
 
 ### content-to-diagram
 
