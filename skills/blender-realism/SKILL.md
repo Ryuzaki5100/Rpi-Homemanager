@@ -11,7 +11,7 @@ it does not copy the templates. Read the kit's `prompts/00-conventions.md` first
 
 ## Core rules
 
-1. **State is files**, in `<project>/build/realism/<element>/`. Commit after each passing gate.
+1. **State is files**, in the kit repo, committed: `~/blender-realism-kit/projects/<project-name>/elements/<element-id>/` (`{dir}`; intermediates in its git-ignored `work/`). Shipping maps and FBX go to the game project's `paths.textures` / `paths.exports`, hashes recorded in the kit. Commit after each passing gate.
    Anything that exists only in an open Blender session does not exist.
 2. **Every number traces to `spec.json`** (value, unit, source, read level, or null with a reason).
    Never type a dimension, albedo, roughness or lumen figure into a script.
@@ -67,7 +67,7 @@ Spawn with the Agent tool. Pass **file paths**, not summaries. Details in `roles
 1. Find the project file: `$REALISM_PROJECT` or walk up for `realism.project.json`. No file: copy
    `~/blender-realism-kit/examples/realism.project.json` and ask the owner for `metresPerUnit` and the
    engine. Never guess the unit.
-2. Make `<project>/build/realism/<element>/` and `progress.md` (one dated line per decision).
+2. Make `{dir}` (`projects/<name>/` where `<name>` is the project file's `name`; read `projects/README.md`) and `progress.md` (one dated line per decision).
 3. Check the kit: `~/blender-realism-kit/bin/rk describe` lists builders; `bin/rk test` must pass.
 4. Run stage 1. Do not start building before `spec.json` passes its gate.
 
