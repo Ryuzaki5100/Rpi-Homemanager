@@ -36,6 +36,7 @@ Read the stage file when you reach the stage, not before. All paths are in `~/bl
 |---|---|---|
 | Conventions, gate table, roles | `prompts/00-conventions.md` | read first |
 | Faults to avoid (paste as `{do_not}`) | `prompts/do-not.md` | grows with each review |
+| 0 Research how the best make it (web, both Blender and engine) | `prompts/00-research.md` | playbook in `research/` with sources, numbers, checklist |
 | 1 Reference study | `prompts/01-reference-study.md` | provenance complete, parts observed |
 | 2 Spec and hidden rubric | `prompts/02-spec.md` | `spec.json` valid and sourced |
 | 3 Geometry | `prompts/03-geometry.md` | size, mesh and junction checks |
