@@ -156,6 +156,26 @@
         "type": "github"
       }
     },
+    "job-autopilot": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797277713,
+        "narHash": "sha256-w46Y5d0OtgN4k1DpjGWwpoIRmAQl2Q2oCc78MUyeQDM=",
+        "ref": "refs/heads/main",
+        "rev": "ddc5ea32b46e9672346a9a20d492db7e0f0ba788",
+        "revCount": 1,
+        "type": "git",
+        "url": "ssh://git@github.com/Ryuzaki5100/job-autopilot"
+      },
+      "original": {
+        "type": "git",
+        "url": "ssh://git@github.com/Ryuzaki5100/job-autopilot"
+      }
+    },
     "learnharness-tui": {
       "inputs": {
         "nixpkgs": [
@@ -316,6 +336,7 @@
       "inputs": {
         "dripfetch": "dripfetch",
         "home-manager": "home-manager",
+        "job-autopilot": "job-autopilot",
         "learnharness-tui": "learnharness-tui",
         "nix-openclaw": "nix-openclaw",
         "nixpkgs": "nixpkgs_3",

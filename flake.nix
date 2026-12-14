@@ -19,6 +19,11 @@
       url = "github:Ryuzaki5100/learnharness-tui";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Job application engine (private repo, fetched over SSH).
+    job-autopilot = {
+      url = "git+ssh://git@github.com/Ryuzaki5100/job-autopilot";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     # First-party declarative OpenClaw (gateway + plugins + systemd unit).
     # Deliberately does NOT follow our nixpkgs: its prebuilt Node fallback only
     # covers x86_64-linux and aarch64-darwin, so on the Pi we borrow its newer
@@ -33,6 +38,7 @@
       dripfetch,
       pebble,
       learnharness-tui,
+      job-autopilot,
       nix-openclaw,
       ...
     }:
@@ -201,7 +207,7 @@
             # `imports` evaluation (module args from _module.args would recurse).
             pkgs = pkgs';
             inherit (pkgs') obsitui nixvim-editor;
-            inherit pebble nix-openclaw;
+            inherit pebble nix-openclaw job-autopilot;
           };
         };
 

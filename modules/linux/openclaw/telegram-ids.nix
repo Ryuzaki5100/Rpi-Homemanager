@@ -20,5 +20,6 @@
   topics = {
     # jobs = 3;
     # ops = 4;
+    # apply = 5;  # job-autopilot: questions, approvals, /apply
   };
 }

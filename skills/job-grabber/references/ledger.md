@@ -80,6 +80,13 @@ Field rules:
   `pdfs/<company>/<company>_<role>.pdf`. A record with a `resume_path` but no `resume_pdf_path`
   must carry the compile failure in `notes`.
 - `posted_date` — ISO date from the ATS when available, else null. Never inferred.
+- `application` — absent until `job-autopilot` (the apply engine in `~/job-search/job-autopilot`)
+  acts on the posting. Shape: `{status, updated, applied_at?, portal?, resume_pdf?, resume_tex?,
+  screenshot?, job_id?, history: [{at, status, note, job_id}]}` with `status` one of
+  `in_progress | applied | skipped | failed | cancelled | deferred`. Written only through
+  `ledger.py mark-applied`. job-grabber never sets it; in the weekly report a posting whose
+  `application.status` is `applied` is listed as **Applied (date)**, never as new or still-open
+  work for the user.
 
 ## 3. sources.json
 
@@ -219,6 +226,13 @@ entry — do not bypass it with a manual edit.
 
 ```
 python3 scripts/ledger.py mark-closed --store <store> --id <id> --reason "requisition 404"
+```
+
+**Application outcome** (job-autopilot only):
+
+```
+python3 scripts/ledger.py mark-applied --store <store> --id <id> --status applied \
+  --portal greenhouse --resume-pdf <pdf> --job-id <engine job id> --note "confirmation shown"
 ```
 
 **Coverage** — compute metrics for the run being published:

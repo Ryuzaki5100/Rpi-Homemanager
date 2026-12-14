@@ -8,6 +8,8 @@ Commands:
     lookup      --store DIR --company C --title T [--url U] [--requisition R]
     upsert      --store DIR --json FILE
     mark-closed --store DIR (--id ID | --url URL) [--reason TEXT]
+    mark-applied --store DIR (--id ID | --url URL) --status S [--portal P] [--resume-pdf F]
+                [--resume-tex F] [--screenshot F] [--job-id J] [--note TEXT]
     stats       --store DIR
     coverage    --store DIR --run YYYY-MM-DD
     skills-gap  --store DIR --json FILE
@@ -322,6 +324,51 @@ def cmd_mark_closed(args):
     print(json.dumps({"action": "closed", "record": target}, indent=2, ensure_ascii=False))
 
 
+APPLICATION_STATUS = {"in_progress", "applied", "skipped", "failed", "cancelled", "deferred"}
+
+
+def cmd_mark_applied(args):
+    """Record an application outcome (written by job-autopilot)."""
+    store = Path(args.store).expanduser()
+    ledger = load_ledger(store)
+    target = None
+    if args.id:
+        target = next((r for r in ledger["postings"] if r.get("id") == args.id), None)
+    elif args.url:
+        wanted = normalize_url(args.url)
+        target = next(
+            (r for r in ledger["postings"] if normalize_url(r.get("apply_url", "")) == wanted),
+            None,
+        )
+    if target is None:
+        die("no matching posting; upsert it first", code=4)
+    if args.status not in APPLICATION_STATUS:
+        die(f"--status must be one of {sorted(APPLICATION_STATUS)}")
+
+    app = target.get("application") or {"history": []}
+    now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    app["status"] = args.status
+    app["updated"] = now
+    if args.status == "applied":
+        app["applied_at"] = now
+    for field, value in (("portal", args.portal), ("resume_pdf", args.resume_pdf),
+                         ("resume_tex", args.resume_tex), ("screenshot", args.screenshot),
+                         ("job_id", args.job_id)):
+        if value:
+            app[field] = value
+    app.setdefault("history", []).append(
+        {"at": now, "status": args.status, "note": args.note or "", "job_id": args.job_id or ""}
+    )
+    target["application"] = app
+    if args.resume_pdf and not target.get("resume_pdf_path"):
+        target["resume_pdf_path"] = args.resume_pdf
+    if args.resume_tex and not target.get("resume_path"):
+        target["resume_path"] = args.resume_tex
+    ledger["last_updated"] = today()
+    write_json(store_paths(store)["ledger"], ledger)
+    print(json.dumps({"action": "application", "record": target}, indent=2, ensure_ascii=False))
+
+
 def cmd_stats(args):
     store = Path(args.store).expanduser()
     ledger = load_ledger(store)
@@ -351,6 +398,7 @@ def cmd_stats(args):
         "runs_recorded": len(runs),
         "last_run": runs[-1].get("date") if runs else None,
         "tailored": sum(1 for r in postings if r.get("resume_path")),
+        "applied": sum(1 for r in postings if (r.get("application") or {}).get("status") == "applied"),
         "with_fit_report": sum(1 for r in postings if r.get("fit_report_path")),
     }
     print(json.dumps(out, indent=2, ensure_ascii=False))
@@ -499,6 +547,17 @@ def build_parser():
     p.add_argument("--url", default="")
     p.add_argument("--reason", default="")
 
+    p = add("mark-applied", "record an application outcome (job-autopilot)")
+    p.add_argument("--id", default="")
+    p.add_argument("--url", default="")
+    p.add_argument("--status", required=True)
+    p.add_argument("--portal", default="")
+    p.add_argument("--resume-pdf", default="")
+    p.add_argument("--resume-tex", default="")
+    p.add_argument("--screenshot", default="")
+    p.add_argument("--job-id", default="")
+    p.add_argument("--note", default="")
+
     add("stats", "summarise the store")
 
     p = add("coverage", "compute both coverage metrics for a run")
@@ -517,6 +576,7 @@ def main(argv=None):
         "lookup": cmd_lookup,
         "upsert": cmd_upsert,
         "mark-closed": cmd_mark_closed,
+        "mark-applied": cmd_mark_applied,
         "stats": cmd_stats,
         "coverage": cmd_coverage,
         "skills-gap": cmd_skills_gap,

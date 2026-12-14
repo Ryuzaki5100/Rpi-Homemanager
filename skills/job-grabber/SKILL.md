@@ -55,6 +55,9 @@ whichever reference the routing table calls for.
     paths. Do not build a second tailoring pipeline here.
 12. **Research only.** Never apply, contact recruiters, send messages, or touch the LinkedIn
     profile. Writing resumes is the one permitted side effect, and only as specified in rule 11.
+    Applying is a separate system (`job-autopilot`, see the `job-autopilot` skill); postings it
+    has applied to carry `application.status = applied` in the ledger and are reported as
+    *Applied*, not re-proposed.
 
 ## Files & routing
 

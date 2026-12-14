@@ -25,5 +25,6 @@
     ./filebrowser.nix
     ./mangal.nix
     ./learnharness.nix
+    ./job-autopilot.nix
   ];
 }

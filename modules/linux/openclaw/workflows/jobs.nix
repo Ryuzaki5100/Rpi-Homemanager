@@ -25,7 +25,8 @@ in
     REST API with $FIRECRAWL_API_KEY (curl https://api.firecrawl.dev/v2/...);
     there is no Node or MCP in the sandbox. If you cannot spawn a sub-agent for
     tailoring, tailor inline, at most 3 roles per run. Never apply to jobs or
-    contact anyone. When a resume PDF is produced, attach it in this topic.
+    contact anyone; applying happens only in the "apply" topic (/apply), so end a
+    sweep by suggesting "/apply top 3" there. When a resume PDF is produced, attach it in this topic.
     Keep the chat summary short: top roles with score, company, title, link.
   '';
 
