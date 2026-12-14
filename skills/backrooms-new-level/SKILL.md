@@ -1,11 +1,11 @@
 ---
 name: backrooms-new-level
-description: Use when the user gives a Backrooms level (a Wikidot slug, URL, or description plus media) and wants the whole pipeline - lore, bible, generation feel, materials, props and renders. Runs backrooms-level-bible, backrooms-level-feel and backrooms-level-art in order, with backrooms-prop-studio and backrooms-weird-architect as optional deeper steps, and a gate and a review for the user at each step.
+description: Use when the user gives a Backrooms level (a Wikidot slug, URL, or description plus media) and wants the whole pipeline - lore, bible, generation feel, materials, props, renders and sound. Runs backrooms-level-bible, backrooms-level-feel, backrooms-level-art and realistic-sfx (footsteps per floor, ambience) in order, with backrooms-prop-studio and backrooms-weird-architect as optional deeper steps, and a gate and a review for the user at each step.
 ---
 
 # backrooms-new-level
 
-One level, start to finish: lore pack, Level Bible, generation feel, materials, props, renders.
+One level, start to finish: lore pack, Level Bible, generation feel, materials, props, renders, sound.
 The three stage skills hold the commands. This skill sets the order, the gates, and what you show
 the user. Shared facts (root, vault, branch rules, evidence classes) are in
 `../backrooms-level-bible/project.md`.
@@ -104,6 +104,30 @@ sweeps and a Studio Play check. Props from step 3a join the forms through `compo
 
 GATE: its own gates. Show the user captures of at least 6 different forms with seed and position.
 
+## Step 3c: sound (footsteps per floor, ambience)
+
+Sound is a stage, not an afterthought. Follow `../realistic-sfx/SKILL.md`, which drives
+`~/sound-realism-kit` through the repo's `sound.project.json`.
+
+1. The bible drives it.
+   - `sound.footsteps` holds one surface per floor state, for example `carpet` and `carpet_wet`
+     on `l0.floor`. `BibleCheck` fails while any floor material has none.
+   - `sound.ambience` holds the hum, spikes and distant sounds the lore names.
+   - Fill both in step 1 (see `../backrooms-level-bible/sections.md` → sound).
+2. Each footstep surface gets a bank entry in `sound.project.json` with its recipe and criteria
+   (`tools/audio/`). Reuse an existing surface when the physics match; a new floor kind gets new
+   criteria first.
+3. Render, critique blind (at most 3 changes × 3 rounds), then `sk ship` to
+   `assets/audio/<slug>/`.
+4. Make the runtime pick the surface:
+   - a `noclipSurface` attribute, a MaterialVariant keyword or a Material, in
+     `src/client/player/Surface.luau`;
+   - the sets go in `SoundConfig.luau`;
+   - the doc goes in `docs/audio/`.
+
+GATE: stop unless the criteria pass, the verifier reports no regression, and `sk ship` passes.
+Show the user the sheets, the open critic items and the upload list. **Ask before any upload.**
+
 ## Step 4: smoke and tests
 
 ```sh
@@ -131,5 +155,7 @@ maps, Studio templates).
   in `.cache/art/<slug>/` passes (the stand-in rule applies to a stand-in). A stand-in pass is
   reported as "materials, light and props are ready", not as done.
 - Any waived gaps are listed in `.cache/art/<slug>/gaps-waived.md`.
+- Every floor material in the bible has a `sound.footsteps` surface and a shipped (or
+  approval-pending) bank, with a playtest plan in `docs/audio/`.
 - Nothing has been uploaded unless the user said yes.
 - The branch `art/<slug>` holds the work; the user reviews and merges it.

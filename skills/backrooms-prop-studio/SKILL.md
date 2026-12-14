@@ -145,6 +145,11 @@ selene src && stylua --check src
 GATE: stop unless all four pass. Run the suite again after the last change to any dims or tris
 recorded in the catalogue.
 
+Sound: if the prop is touched, moved, opened or walked on (a door, a bin knocked over, a
+grating), note the sound events it needs in its catalogue entry. Make them with
+`../realistic-sfx/SKILL.md`: impacts and scrapes use the same modal and friction layers as the
+footsteps, with the prop's material modes. The same upload rule applies.
+
 ### Stage 6: show the user, then ask
 
 Send the contact sheets (and per-prop previews for anything you are unsure about). Say plainly

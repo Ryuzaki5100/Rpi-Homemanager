@@ -98,6 +98,15 @@ their lore, bible, catalogue and upload rules. For realism work they hand off he
   space. Run the element through this loop before putting it into a level render.
 - A fault found by a level critic that is really an element fault goes back here as a review item.
 
+## Matching sound
+
+A realistic material that is walked on or struck needs a matching sound, or it reads wrong.
+- Carpet and wet carpet, tile, concrete, wet concrete, wood planks and metal: hand the element's
+  physical description (covering, underlay, wetness, hardness) to `../realistic-sfx/SKILL.md`
+  (`~/sound-realism-kit`).
+- Hand it the same spec numbers, so the look and the sound come from one description.
+- A wet variant of a material, such as `realism_kit.wetness`, is also a separate sound surface.
+
 ## Grow it
 
 Every new kind of fault found by a critic is appended to `prompts/do-not.md` in the same commit.

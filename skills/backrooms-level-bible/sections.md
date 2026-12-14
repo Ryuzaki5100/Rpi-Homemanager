@@ -102,7 +102,22 @@ separate norm; the materials describe the signature sector only.
 
 ## sound
 
-Optional. `hum` (text), `description`, `evidence`, `cite`. Write only what the lore says.
+`hum` (text), `description`, `evidence` and `cite` are required once there is a `sound` section.
+Write only what the lore says. Two lists drive the sound stage (`../realistic-sfx/SKILL.md`):
+
+- `footsteps`: one entry per floor state, each
+  `{surface, materials, state, physics, bank, evidence, cite}`.
+  - `surface` is the runtime key (`carpet`, `carpet_wet`, `tile`, `concrete_wet`).
+  - `materials` lists the bible's material ids.
+  - `physics` says what makes the sound: covering, underlay, wetness, hardness.
+  - Once the list exists, `BibleCheck` fails for any `floor` material that no entry covers, and
+    for an unknown material id or a duplicate surface.
+  - A wet or damaged floor is its own surface, not a pitch shift.
+  - Level 0: `carpet` and `carpet_wet` on `l0.floor` (rev 51: always-damp Berber, water stains,
+    the Arches' deeper, wetter carpet).
+- `ambience`: `{id, description, evidence, cite}` per bed or one-shot the lore names.
+  - Level 0: `fluorescent_hum` (constant buzz with loud spikes, silent in blackouts) and
+    `sourceless_voices`.
 
 ## objects
 

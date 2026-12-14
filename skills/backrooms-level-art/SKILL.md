@@ -41,6 +41,11 @@ Writes `build/plans/<slug>/1.json`. To render a tuned variant, add `--fields '<j
 GATE: stop unless `build/plans/<slug>/1.json` exists. If the level declares fields, the plan has a
 top-level `fields` object.
 
+Sound: every floor material you make or change needs a matching footstep surface in the bible's
+`sound.footsteps`. A new wet or worn variant is a new surface. Hand that to
+`../realistic-sfx/SKILL.md` in the same branch, so the floor never ships silent or with the
+wrong sound.
+
 ## Stage 2: bake and render
 
 ```sh
