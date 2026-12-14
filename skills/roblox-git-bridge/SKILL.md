@@ -47,6 +47,7 @@ the router.
 | Place scripts correctly / retrofit an existing game | `references/rojo-mapping.md` | Service mapping, file suffixes, sourcemap, package layout |
 | Drive Studio safely, sync both directions | `references/studio-sync.md` | MCP handshake, `save_place`, `syncback`, divergence table |
 | Set up Actions or publish the place | `references/ci-and-publish.md` | Workflow, pinned tools, Open Cloud secrets, tag gating |
+| Add the second Studio MCP (playtests, runtime eval, window control) | `references/robloxstudio-mcp.md` | Pinned robloxstudio-mcp via `~/roblox/roblox-devenv`; adopt and update |
 | Avoid repeating known failures | `references/gotchas.md` | Ten failures that cost real debugging time, with evidence |
 | Run several agent roles at once | `references/agent-workflow.md` | vault topology, seven roles, studio lock, `noclip` |
 | Start a new project's identity file | `templates/roblox.json` | `repo`, `placeFile`, `game`, `sentinel` |
@@ -55,7 +56,7 @@ the router.
 | Add CI | `templates/ci.yml` | lint, format check, build, artifact |
 | Give future agents the contract | `templates/AGENTS.md` | Repo-local operating rules |
 | Scaffold or repair a repository | `scripts/bootstrap.sh` | `--dry-run` plan, then idempotent apply |
-| Copy the working helper scripts into a new repo | `scripts/repo/` | `status`, `sync`, `preflight`, `studio-open`, `studio-mcp`, `publish` |
+| Copy the working helper scripts into a new repo | `scripts/repo/` | `status`, `sync`, `preflight`, `studio-open`, `studio-mcp`, `robloxstudio-mcp`, `publish` |
 
 ## Role split (when the project goes multi-agent)
 
@@ -88,7 +89,8 @@ every agent would see a different queue.
 3. Write `roblox.json`, then `default.project.json` and `src/` layout
    (`templates/roblox.json`, `templates/default.project.json`, `references/rojo-mapping.md`).
 4. Add `devenv.nix`/`devenv.yaml`, project `.opencode/opencode.json` and `.mcp.json`
-   so any MCP client finds the Studio server by name (`templates/devenv.nix`).
+   so any MCP client finds the Studio server by name (`templates/devenv.nix`). With the user's
+   yes, also wire the pinned second Studio MCP (`references/robloxstudio-mcp.md`).
 5. Decide single- vs multi-agent (`GUIDE.md` §4b). Multi-agent: `noclip init`,
    then queue the `qa` canary task from `references/agent-workflow.md` §6.
 6. Build and open the local place; prove the sentinel reaches Studio
