@@ -27,6 +27,11 @@ it does not copy the templates. Read the kit's `prompts/00-conventions.md` first
    `~/blender-realism-kit/docs/licences.md`.
 9. **Uploads, publishing and paid generation need the owner's explicit yes** for the batch.
 10. **Writes go headless** (`bin/rk`, `blender -b`); under an MCP bridge only build and look.
+11. **Quality over quantity, always.** One element made incredibly realistic beats several made
+    adequately. Spend the render time, samples, resolution, geometry segments and critique rounds the
+    look needs; never cut them to finish more elements or to finish sooner. Preview and look renders
+    use enough samples to be noise-free (denoise as a finish, not a crutch) at full shot resolution.
+    Cheap draft renders are for framing only and are never shown as the result. (Owner, 2026-12-14.)
 
 ## Stage router
 
