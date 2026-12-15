@@ -22,6 +22,32 @@ let
   prodev = "${config.home.profileDirectory}/bin/prodev";
   jsonFormat = pkgs.formats.json { };
 
+  # Status line: prodev's vault line plus the work-ledger segment when the current
+  # repository has a ledger attached (node tools/work/work.mjs status-line).
+  statusLineScript = pkgs.writeShellScript "claude-work-status-line" ''
+    set -u
+    out=""
+    prodev_out=$(${prodev} status --line 2>/dev/null || true)
+    [ -n "$prodev_out" ] && out="$prodev_out"
+    work_out=""
+    if command -v node >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
+      root=$(git rev-parse --show-toplevel 2>/dev/null || true)
+      cli=""
+      [ -n "$root" ] && cli="$root/tools/work/work.mjs"
+      if [ ! -f "$cli" ]; then
+        common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+        [ -n "$common" ] && cli="$(dirname "$common")/tools/work/work.mjs"
+      fi
+      if [ -f "$cli" ]; then
+        work_out=$(node "$cli" status-line 2>/dev/null || true)
+      fi
+    fi
+    if [ -n "$work_out" ]; then
+      if [ -n "$out" ]; then out="$out · $work_out"; else out="$work_out"; fi
+    fi
+    printf '%s' "$out"
+  '';
+
   baseSettings = {
     "$schema" = "https://json.schemastore.org/claude-code-settings.json";
     theme = "auto";
@@ -37,7 +63,7 @@ let
 
     statusLine = {
       type = "command";
-      command = "${prodev} status --line";
+      command = "${statusLineScript}";
     };
 
     # Settings permissions are session-wide: they cannot express "workers may

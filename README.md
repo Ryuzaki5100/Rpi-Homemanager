@@ -260,6 +260,7 @@ dotfiles/
     ├── system-design-tutor/ # OpenCode skill: answer keys, grading, and reasoning for SD tests
     ├── tui-bubble-tea-creator/ # OpenCode skill: generate a Go Bubble Tea TUI from a spec
     ├── update-docs/       # OpenCode skill: auto-update docs from git changes
+    ├── work-ledger/       # Cross-harness work ledger: task queue, session resume, handoffs, dispatch, usage
     └── yt-summarizer/     # OpenCode skill: summarize YouTube videos, export to markdown/EPUB
 ```
 
@@ -864,6 +865,26 @@ The wobble/displacement, bloom, grain and lens stages run per pixel and dominate
 OpenCode skills are stored in `skills/` and auto-deployed to `~/.config/opencode/skills/<name>/` by the [`opencode.nix`](#opencodenix) module — every file in a skill directory is symlinked recursively, so a lean router `SKILL.md` can route to on-demand companions (`GUIDE.md`, `references/*.md`, `templates/`, `scripts/`) without bloating the always-loaded context.
 
 The same tree is deployed to `~/.claude/skills/` by [`claude-code.nix`](#claude-codenix). `SKILL.md` is the agentskills.io format both tools implement, so nothing is duplicated: run `/update-docs`, `/job-grabber`, … in Claude Code, or ask for the skill by name in OpenCode.
+
+### Naming convention
+
+| Pattern | Kind | Examples |
+|---|---|---|
+| `work-*` skill, `/work-*` command | Cross-repo **session/workflow infrastructure** (harness-agnostic, attaches to any repo) | skill `work-ledger`; commands `/work-next`, `/work-wrap`, `/work-later`, `/work-queue`, `/work-interrupt`, `/work-usage`, `/work-attach` |
+| `<project>-*` | Project/domain skill | `backrooms-*`, `pebble-*` |
+| bare noun | One-off tool | `skill-creator`, `update-docs`, `content-to-diagram` |
+
+Only `skills/work-ledger/commands/*.md` are deployed as slash commands; `modules/common/work-ledger.nix` maps them to `programs.opencode.commands` and `programs.claude-code.commands` for both harnesses. The status line in `claude-code.nix` wraps `prodev status --line` and appends `work status-line` when the current repo has a ledger.
+
+### work-ledger
+
+Repo-tracked task queue, session continuity and cross-harness handoffs. State lives on the orphan branch `work/state` (control worktree outside the checkout), driven by `skills/work-ledger/scripts/work.mjs` — zero-dependency Node, vendored into each repo as `tools/work/work.mjs` by `scripts/attach.mjs`.
+
+- **Daily session:** `/work-next` starts/resumes the top task; `/work-wrap` checkpoints and ends it. Interrupts use `/work-interrupt <thing>` (current task is paused with a resume block); `/work-later <thing>` adds backlog; `/work-queue` shows state; `/work-usage [today|24h|7d|all]` shows Claude Code and OpenCode Go usage side by side.
+- **One skill, thin commands:** the protocol (state machine, capture rules, gates, merge/PR policy) lives in `SKILL.md` + `references/`; commands only expand to short prompts that call the CLI, so they work in both harnesses and cost no context until invoked.
+- **Multi-model handoffs:** briefs name tiers (`scout`, `chore`, `code`, `review`, `critic`, `diagnose`, `plan`); `ledger.json` routes each tier to models each harness actually has (OpenCode Go DeepSeek for scout/chore/code; Claude Code Anthropic for review/critic/diagnose). `handoff` queues work for another harness; `dispatch` runs a step in the background via `opencode run` (or `claude -p`) and records its usage (`opencode session export` / Claude JSON result).
+- **Hooks:** Claude Code `SessionStart` + `Stop` hooks and an OpenCode V2 plugin inject the brief and warn on uncheckpointed work; `.claude/settings.json`, `.opencode/plugins/work-ledger.ts` and commands are installed per repo by `attach.mjs` (idempotent, `--dry-run` first).
+- **Attach to any repo:** `node ~/dotfiles/skills/work-ledger/scripts/attach.mjs --repo <path> --dry-run`. It vendors the CLI, copies the skill to `.claude/skills/work-ledger/` (both harnesses read it), installs commands/plugin/hooks and creates `work/state`. Tests: `node --test ~/dotfiles/skills/work-ledger/scripts/tests/work.test.mjs`.
 
 ## Pro-dev mode
 

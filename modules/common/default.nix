@@ -13,6 +13,7 @@
     ./opencode.nix
     ./claude-code.nix
     ./ai-agents.nix
+    ./work-ledger.nix
     ./mcp.nix
     ./pebble.nix
     ./gmail-mcp.nix

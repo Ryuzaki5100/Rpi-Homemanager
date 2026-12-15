@@ -1,0 +1,30 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "CLI=\"$CLAUDE_PROJECT_DIR/tools/work/work.mjs\"; [ -f \"$CLI\" ] || CLI=\"$(dirname \"$(git -C \"$CLAUDE_PROJECT_DIR\" rev-parse --path-format=absolute --git-common-dir)\")/tools/work/work.mjs\"; [ -f \"$CLI\" ] && node \"$CLI\" hook claude session-start || true",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "CLI=\"$CLAUDE_PROJECT_DIR/tools/work/work.mjs\"; [ -f \"$CLI\" ] || CLI=\"$(dirname \"$(git -C \"$CLAUDE_PROJECT_DIR\" rev-parse --path-format=absolute --git-common-dir)\")/tools/work/work.mjs\"; [ -f \"$CLI\" ] && node \"$CLI\" hook claude stop || true",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": ["Bash(node tools/work/work.mjs:*)"]
+  }
+}
