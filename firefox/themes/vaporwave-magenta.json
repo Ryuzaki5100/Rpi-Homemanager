@@ -1,0 +1,21 @@
+{
+  "name": "vaporwave-magenta",
+  "label": "Vaporwave Magenta",
+  "bg": "#0c0512",
+  "bg_alt": "#170a24",
+  "bg_float": "#221033",
+  "fg": "#ff7ae6",
+  "fg_bright": "#ffd1f7",
+  "fg_dim": "#b64bb0",
+  "fg_muted": "#7c357d",
+  "accent": "#ff5fd8",
+  "accent_alt": "#8b6bff",
+  "warn": "#ffe36b",
+  "error": "#ff4f8a",
+  "border": "#7c357d",
+  "selection_bg": "#3c1555",
+  "selection_fg": "#ffe6fb",
+  "glow": "rgba(255, 122, 230, 0.50)",
+  "scanline": "rgba(0, 0, 0, 0.55)",
+  "tint": "rgba(255, 122, 230, 0.045)"
+}

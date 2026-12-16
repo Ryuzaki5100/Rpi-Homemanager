@@ -1,0 +1,21 @@
+{
+  "name": "green-phosphor",
+  "label": "Green Phosphor",
+  "bg": "#040a05",
+  "bg_alt": "#08150b",
+  "bg_float": "#0d2012",
+  "fg": "#4dff7a",
+  "fg_bright": "#9dffb8",
+  "fg_dim": "#2f9e4f",
+  "fg_muted": "#1f6e38",
+  "accent": "#3dff6e",
+  "accent_alt": "#00cc55",
+  "warn": "#b6ff66",
+  "error": "#ff6b5e",
+  "border": "#1f6e38",
+  "selection_bg": "#0d3a1c",
+  "selection_fg": "#c8ffd8",
+  "glow": "rgba(77, 255, 122, 0.50)",
+  "scanline": "rgba(0, 0, 0, 0.55)",
+  "tint": "rgba(77, 255, 122, 0.045)"
+}

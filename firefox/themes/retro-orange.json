@@ -1,0 +1,21 @@
+{
+  "name": "retro-orange",
+  "label": "Retro Orange",
+  "bg": "#0a0a08",
+  "bg_alt": "#12100c",
+  "bg_float": "#1a1612",
+  "fg": "#ffb000",
+  "fg_bright": "#ffcc00",
+  "fg_dim": "#996600",
+  "fg_muted": "#805500",
+  "accent": "#ffbb00",
+  "accent_alt": "#ff8800",
+  "warn": "#ffd700",
+  "error": "#ff8800",
+  "border": "#805500",
+  "selection_bg": "#2a1f00",
+  "selection_fg": "#ffdd00",
+  "glow": "rgba(255, 176, 0, 0.55)",
+  "scanline": "rgba(0, 0, 0, 0.55)",
+  "tint": "rgba(255, 176, 0, 0.045)"
+}

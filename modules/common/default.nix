@@ -22,6 +22,7 @@
     ./glow.nix
     ./epub.nix
     ./retrocrt.nix
+    ./firefox.nix
     ./immich.nix
     ./filebrowser.nix
     ./mangal.nix

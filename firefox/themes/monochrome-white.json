@@ -1,0 +1,21 @@
+{
+  "name": "monochrome-white",
+  "label": "Monochrome White",
+  "bg": "#080808",
+  "bg_alt": "#111111",
+  "bg_float": "#1a1a1a",
+  "fg": "#e8e8e0",
+  "fg_bright": "#ffffff",
+  "fg_dim": "#a6a6a0",
+  "fg_muted": "#777772",
+  "accent": "#f2f2ea",
+  "accent_alt": "#c9c9c1",
+  "warn": "#fff2b0",
+  "error": "#ff8a8a",
+  "border": "#777772",
+  "selection_bg": "#33332f",
+  "selection_fg": "#ffffff",
+  "glow": "rgba(232, 232, 224, 0.40)",
+  "scanline": "rgba(0, 0, 0, 0.55)",
+  "tint": "rgba(232, 232, 224, 0.035)"
+}

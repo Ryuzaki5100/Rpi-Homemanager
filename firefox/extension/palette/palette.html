@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NIXFOX // Palette</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: var(--nf-bg, #0a0a08);
+        color: var(--nf-fg, #ffb000);
+        font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, monospace;
+        overflow: hidden;
+      }
+      body::after {
+        content: "";
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 1;
+        background: repeating-linear-gradient(
+          to bottom,
+          rgba(0, 0, 0, 0) 0px,
+          rgba(0, 0, 0, 0) 1px,
+          var(--nf-scanline, rgba(0, 0, 0, 0.55)) 2px,
+          rgba(0, 0, 0, 0) 3px
+        );
+        opacity: calc(var(--nf-scanlines, 0.45) * 0.5);
+      }
+      .boot-note {
+        position: fixed;
+        left: 50%;
+        top: 4vh;
+        transform: translateX(-50%);
+        font-size: 12px;
+        color: var(--nf-fg-muted, #805500);
+        letter-spacing: 0.1em;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="boot-note">[ NIXFOX PALETTE ]</div>
+    <script src="../shared/themes.js"></script>
+    <script src="../shared/common.js"></script>
+    <script src="../shared/keymap.js"></script>
+    <script src="../shared/overlay.js"></script>
+    <script src="palette.js"></script>
+  </body>
+</html>

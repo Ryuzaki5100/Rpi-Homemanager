@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NIXFOX Tabs</title>
+    <link rel="stylesheet" href="tree.css" />
+  </head>
+  <body>
+    <div class="sb">
+      <header class="sb-head">
+        <div class="sb-brand">
+          <span class="brand-glyph">▚</span><span class="brand-text">NIXFOX</span><span class="brand-cursor">▮</span>
+        </div>
+        <div class="sb-head-right">
+          <span id="throbber" class="sb-throbber" hidden>⠋</span>
+          <span id="window-info" class="sb-window">WIN 1</span>
+        </div>
+      </header>
+
+      <div class="sb-toolbar">
+        <button id="new-tab" type="button" title="New tab (t)">+ new</button>
+        <span id="tab-count" class="sb-count">0 tabs</span>
+      </div>
+
+      <div class="sb-filter">
+        <span class="sb-prompt">/</span>
+        <input
+          id="filter"
+          type="text"
+          placeholder="filter tabs…"
+          spellcheck="false"
+          autocomplete="off"
+          autocapitalize="off"
+        />
+        <button id="filter-clear" type="button" title="Clear filter">×</button>
+      </div>
+
+      <main id="tree" class="sb-tree" tabindex="0" role="tree" aria-label="Tab tree"></main>
+
+      <div id="mru-hud" class="sb-mru-hud" hidden></div>
+
+      <footer class="sb-foot">
+        <span><b>j/k</b> move</span>
+        <span><b>Enter</b> go</span>
+        <span><b>x</b> close</span>
+        <span><b>p</b> pin</span>
+        <span><b>h/l</b> fold</span>
+        <span><b>/</b> filter</span>
+      </footer>
+    </div>
+
+    <script src="../shared/themes.js"></script>
+    <script src="../shared/common.js"></script>
+    <script src="tree.js"></script>
+  </body>
+</html>

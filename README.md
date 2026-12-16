@@ -27,6 +27,7 @@ Personal Home Manager configuration for a terminal-centric workflow, shared acro
   - [filebrowser.nix](#filebrowsernix)
   - [obsidian.nix](#obsidiannix)
   - [ghostty.nix](#ghosttynix)
+  - [firefox.nix](#firefoxnix)
   - [opencode-lmstudio.nix](#opencode-lmstudionix)
   - [roblox.nix](#robloxnix)
   - [glow.nix](#glownix)
@@ -158,6 +159,7 @@ dotfiles/
 │   │   ├── epub.nix           # EPUB build tooling (epubcheck, fonts, python, fontconfig)
 │   │   ├── filebrowser.nix    # Filebrowser options + package + DB bootstrap
 │   │   ├── firecrawl.nix      # Firecrawl MCP server config
+│   │   ├── firefox.nix         # NIXFOX: Nix-managed retro CRT Firefox ESR + palette/theming
 │   │   ├── fish.nix           # Fish shell config & aliases
 │   │   ├── glow.nix           # glow markdown themes & glow-set-theme picker
 │   │   ├── gmail-mcp.nix      # Gmail MCP auth packages
@@ -186,10 +188,22 @@ dotfiles/
 │       ├── opl.py             # RAM-aware model/context selection + LM Studio lifecycle
 │       ├── roblox.nix         # Roblox/Luau toolchain, Studio MCP wiring, luau-lsp wrapper
 │       └── packages.nix       # macOS-only package set
+├── firefox/
+│   ├── themes/            # NIXFOX phosphor palettes (retro-orange default + 6 more)
+│   ├── chrome.css         # CRT terminal skin for Firefox chrome (userChrome)
+│   ├── content.css        # Soft CRT glass overlay for web pages (userContent)
+│   ├── live-chrome-autoconfig.js # AutoConfig bridge: live chrome theme/knob updates
+│   ├── extension/         # NIXFOX WebExtension: start page, tab tree, palette, MRU HUD
+│   ├── nixfox-start.png   # Start page screenshot
+│   └── nixfox-palette.png # Command palette screenshot
 ├── glow/
 │   └── themes/            # glamour v2 theme JSONs (retro-orange, gruvbox, nord, tokyo-night, catppuccin-mocha, dracula, blood-red)
 ├── pkgs/
 │   ├── archify.nix        # Archify CLI + bundled authoring contract (upstream GitHub source)
+│   ├── firefox-addon.nix  # Pinned AMO XPI packager (uBlock, SponsorBlock, Bitwarden)
+│   ├── nixfox-ctl.nix     # NIXFOX runtime state / native-messaging host / sysinfo helper
+│   ├── nixfox-extension.nix # Builds the NIXFOX XPI with generated themes, keymap & gothic-l glyph
+│   ├── tridactyl-nixfox.nix # Tridactyl XPI with the new-tab override removed so NIXFOX owns it
 │   ├── bitchat-cli.nix    # bitchat CLI (PyPI, buildPythonApplication)
 │   ├── dripfetch-kbinterrupt.patch # Local patch: Ctrl+C exits dripfetch cleanly
 │   ├── gmail-mcp-auth.nix # Wrapper around gmail-mcp-auth.py (python + google-auth-oauthlib)
@@ -203,6 +217,8 @@ dotfiles/
 │   ├── backup-drive.sh        # Rotating hardlink snapshot backup of a mount
 │   ├── build-epubs.sh         # Convert the ~/interview-prep markdown tree into EPUB books
 │   ├── gmail-mcp-auth.py      # Headless OAuth helper for Gmail MCP
+│   ├── glyph.py               # Flatten a TrueType glyph to an outline (Lua for nixvim, --js for NIXFOX)
+│   ├── nixfox_ctl.py          # NIXFOX state, override CSS, sysinfo & native-messaging host
 │   ├── init-filebrowser.sh    # One-shot reproducible Filebrowser setup (interactive password)
 │   ├── init-home-manager.sh   # Bootstrap Home Manager on a fresh system
 │   ├── install-nix.sh         # Install Nix with --daemon on a fresh system
@@ -583,6 +599,50 @@ Declarative configuration for the [Ghostty](https://ghostty.org) terminal (macOS
 ghostty-set-theme                     # fzf picker with live color preview
 ghostty-set-theme "TokyoNight Night"  # set directly
 ghostty-set-theme --reset             # back to Catppuccin Mocha
+```
+
+### firefox.nix
+
+**NIXFOX** — a fully Nix-managed, retro-futuristic CRT Firefox ESR, themed from the same philosophy as [`~/nixvim`](../../nixvim): build-time defaults, a set of phosphor palettes, runtime remembered choices outside the repo, and a palette/command ecosystem around the browser itself.
+
+![NIXFOX start page](firefox/nixfox-start.png)
+
+![NIXFOX command palette](firefox/nixfox-palette.png)
+
+- **Firefox ESR** — `pkgs.firefox-esr` via `programs.firefox`. Release refuses unsigned local add-ons, so ESR is deliberate: it allows the Nix-built unsigned NIXFOX XPI and the new-tab-patched Tridactyl XPI with `xpinstall.signatures.required = false`. On macOS the managed profile lives under `~/.config/firefox` (`configPath`) because TCC blocks `~/Library/Application Support/Firefox`.
+- **Profile `nixfox`** — declared in Nix: userChrome/userContent, DuckDuckGo as forced default search, light debloat (telemetry, studies, Pocket, sponsored content off), compact density, JetBrains Mono UI/monospace font, bookmarks toolbar hidden, and policies (`SkipTermsOfUse`, `DontCheckDefaultBrowser`, `DisableTelemetry`, `DisablePocket`, FirefoxHome cleaned up).
+- **Pinned extensions** — uBlock Origin, SponsorBlock, Bitwarden and Tridactyl (`pkgs/firefox-addon.nix` fetches and hashes each AMO XPI). LibRedirect was deliberately dropped because its default YouTube redirect broke normal YouTube usage. Tridactyl is patched by `pkgs/tridactyl-nixfox.nix` to drop its `chrome_url_overrides.newtab` so NIXFOX owns the start page.
+- **CRT skin** — `firefox/chrome.css` restyles the toolbar, terminal-prompt URL bar, menus, find bar, tooltips, status panel and sidebar; the native horizontal tab strip is hidden, every extension/built-in icon button is hidden from the URL bar for a minimal chrome, and the macOS traffic lights are aligned with the URL bar row. It adds scanlines, phosphor bloom, a vignette, a rounded bezel frame and custom monochrome phosphor icons, plus optional flicker and curvature. `firefox/content.css` keeps theme scrollbars/selection, while the content script injects live CRT layers on every `http(s)` page: a `mix-blend-mode: color` accent tint that turns websites/apps monochrome in the active palette while preserving light/dark luminance, plus scanlines and vignette. It reacts instantly when the theme or overlay knobs change.
+- **GLASS true transparency** — `firefox/live-chrome-autoconfig.js` uses `ctypes` + the Objective-C runtime to clear the native `NSWindow` background and opaque flag (`setOpaque:NO`, `NSColor.clearColor`), so the real, unblurred windows and desktop behind Firefox show through the semi-transparent CSS surfaces (URL bar, toolbar, bezel, sidebar, start page). Text and page content stay opaque; only surfaces fade. Toggle it and drag the percentage slider in the retro **GLASS** panel (palette command, `gC`, or the start page's `[ transparency ]` button), or use `firefox-crt transparency on|off|0-100`.
+- **7 phosphor palettes** — `firefox/themes/*.json` is the single source of truth for chrome (CSS vars), the content overlay, the extension UIs, the fish switcher and Tridactyl's theme: `retro-orange` (default; exact Nixvim/glow `#ffb000` on `#0a0a08`), `green-phosphor`, `cyan-tron`, `blood-red`, `ice-blue`, `monochrome-white`, `vaporwave-magenta`.
+- **Build-time + runtime theme** — `nixfox.defaultTheme` (default `retro-orange`) and `nixfox.defaultPreset` (`dim` / `standard` / `overdrive`) are Home Manager options. Runtime choices live in `~/.local/state/firefox/{settings.json,override.css}` (Ghostty/glow pattern) and are read through `nixfox-ctl` (`pkgs/nixfox-ctl.nix` + `scripts/nixfox_ctl.py`), which also serves as the Firefox native-messaging host and fastfetch-style system-info provider.
+  - `firefox-set-theme [name|--reset]` — fzf palette picker.
+  - `firefox-crt …` — `preset dim|standard|overdrive`, `set <knob> <value>`, `toggle <knob>`, `overlay|flicker|curvature|bezel|power-on|transparency [on|off|0-100]`, `reset`. Knobs: scanlines, bloom, vignette, overlay_strength, transparency_level (0-100); bezel, power_on, overlay, flicker, curvature, transparency (on/off).
+  - **Live updates, no restart** — `firefox/live-chrome-autoconfig.js` is injected through the Nixpkgs Firefox wrapper's AutoConfig (`mozilla.cfg`) and mirrors `default-theme.css` + `override.css` into a `<style>` element in every browser window, so URL bar/toolbar/bezel changes (palette, CRT knobs, transparency) apply instantly. The extension background polls the runtime state for fish-CLI changes and broadcasts them; extension pages/sidebar/start page and the website CRT tint/scanline layers update live too. The same bridge consumes `~/.local/state/firefox/chrome-action` for privileged sidebar/focus actions (`nixfox-ctl action toggle-sidebar|focus-sidebar|focus-content`), avoiding the user-gesture restriction on `sidebarAction.toggle()`.
+- **Custom NIXFOX extension** (`firefox/extension/`, built as an XPI by `pkgs/nixfox-extension.nix`) provides:
+  - **Start page** (new-tab override): TUI desktop with slim top status bar and centered terminal panel; an animated braille port of Nixvim's **gothic-l** screensaver scene (Cloister Black L outline generated at build time from the same recipe as `~/nixvim`, rendered live in three phosphor tones), a fastfetch-style readout (`user@host`, OS, CPU, memory, battery, uptime, `NIXFOX <version> / <theme>`), live clock/date, palette swatches, and a short skippable CRT power-on animation on every start page. No wordmark/search prompt/quick links/quotes — just the art, clock and system status.
+  - **Neo-tree tab sidebar** (`sidebar_action` replacing native tabs): opener-hierarchy tree with box-drawing connectors, collapsible branches, pinned section, container sections, other-windows section, live `/` filter, active/favicon/audio/close indicators, drag reorder, and Vim keys (`j/k`, `g/G`, `Enter`, `x`, `p`, `h/l`, `z`, `/`, `t`).
+  - **Command palette** (retro fuzzy overlay): recent tabs MRU, all tabs, search/open URL (DuckDuckGo fallback), bookmarks, history, recently closed tabs, NIXFOX commands & CRT controls (themes, presets, knobs, sidebar, overlay…), and a keybinding cheat sheet generated from the same keymap table as the Tridactyl config. Opened by **`<C-p>`** or **`Space Space`** on web pages (via Tridactyl cross-extension messaging), plus `Alt+Shift+P` / the toolbar button; the start page handles `Space Space`/`<C-p>` itself.
+  - **Recent-tab FLIFO cycling on `Tab`**: `<Tab>`/`<Shift+Tab>` open a retro MRU HUD overlay and walk the recent-tab stack; `Enter` commits, `Esc` cancels, clicking a row jumps to it. Works in normal mode and leaves Tab untouched in inputs.
+  - **GLASS transparency panel**: retro floating panel (title, toggle, percentage slider 0–100%, quick presets, live preview) — opened from the palette, `gC` on web pages, or the start page `[ transparency ]` button / `g c` sequence. Mouse drags and clicks work; changes save to state and apply to chrome live.
+- **Tridactyl & focus** — `~/.config/tridactyl/tridactylrc` is Nix-managed: Vim defaults + CRT tuning, `searchengine duckduckgo`, `tabsort mru`, a `nixfox` colourscheme, and NIXFOX bridges:
+  - `Space Space` / `<C-p>` palette · **`Space e` / `Space h` / `gB` toggle the tab-tree sidebar** (matching Nixvim's `<leader>e`/`<leader>h`, routed through the privileged chrome-action bridge so the sidebar toggle always works) · `gC` GLASS panel · `<Tab>`/`<S-Tab>` MRU HUD.
+  - **`Alt+h`** opens/focuses the tab-tree sidebar, **`Alt+l`** returns focus to page content (mirroring `~/nixvim`'s tmux-navigator `<M-h>`/`<M-l>`); `Esc` in the sidebar also returns focus to the page.
+  - `i` focuses the first input (enters insert mode); normal mode is the default browser mode. `<Esc>` / `<C-[>` leave insert mode and close any open NIXFOX palette / HUD / GLASS panel reliably, even while Tridactyl owns the focused palette input.
+  - `tridactyl-native` is included in the wrapped Firefox package.
+- **First-run polish** — the sidebar open state is seeded via `sidebar.backupState`; the NIXFOX background closes extension onboarding tabs (Tridactyl tutorial, SponsorBlock help) once, and redirects the very first window's `about:newtab` to the start page if the extension loads after the initial tab.
+
+```bash
+firefox-set-theme                    # fzf picker over the 7 palettes (applies live)
+firefox-set-theme cyan-tron          # apply directly, no restart needed
+firefox-set-theme --reset            # back to build-time default
+firefox-crt                          # show current state + usage
+firefox-crt preset overdrive         # dim / standard / overdrive
+firefox-crt set scanlines 70         # 0-100 (also bloom, vignette, overlay_strength, transparency_level)
+firefox-crt toggle flicker           # bezel, power_on, overlay, flicker, curvature, transparency
+firefox-crt transparency 40          # enable glass mode at 40% see-through (or on/off)
+firefox-crt overlay off              # alias for the boolean knobs
+firefox-crt reset                    # clear runtime override
 ```
 
 ### opencode-lmstudio.nix

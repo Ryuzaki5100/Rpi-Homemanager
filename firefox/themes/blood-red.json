@@ -1,0 +1,21 @@
+{
+  "name": "blood-red",
+  "label": "Blood Red",
+  "bg": "#0b0404",
+  "bg_alt": "#150707",
+  "bg_float": "#200b0b",
+  "fg": "#ff5a4f",
+  "fg_bright": "#ffb0a5",
+  "fg_dim": "#b03a33",
+  "fg_muted": "#7a2823",
+  "accent": "#ff4a3d",
+  "accent_alt": "#ff7a1a",
+  "warn": "#ffc14d",
+  "error": "#ff2e2e",
+  "border": "#7a2823",
+  "selection_bg": "#3a1010",
+  "selection_fg": "#ffd0c8",
+  "glow": "rgba(255, 90, 79, 0.50)",
+  "scanline": "rgba(0, 0, 0, 0.58)",
+  "tint": "rgba(255, 90, 79, 0.045)"
+}

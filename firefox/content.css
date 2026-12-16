@@ -1,0 +1,15 @@
+/* NIXFOX content base — page theming (colour-tint blend, vignette, scanlines)
+ * lives in the extension content script (shared/overlay.js) so it can use the
+ * live theme CSS variables and blend with real websites. This sheet only keeps
+ * scrollbars and text selection on-theme. */
+
+@-moz-document url-prefix("http://"), url-prefix("https://") {
+  * {
+    scrollbar-color: var(--nf-fg-muted) var(--nf-bg) !important;
+  }
+
+  ::selection {
+    background: var(--nf-selection-bg) !important;
+    color: var(--nf-selection-fg) !important;
+  }
+}

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NIXFOX // tty0</title>
+    <link rel="stylesheet" href="start.css" />
+  </head>
+  <body>
+    <div id="power-on" class="power-on" aria-hidden="true"></div>
+
+    <div class="desktop">
+      <header class="topbar">
+        <div class="top-left">
+          <span class="dim">[</span> <span class="accent">tty0</span> <span class="dim">]</span>
+          <span class="sep">//</span>
+          <span class="dim">theme:</span> <span id="top-theme" class="fg">retro-orange</span>
+        </div>
+        <div class="top-right">
+          <span id="clock-weekday" class="dim">---</span>
+          <span id="clock-date" class="fg">---- -- --</span>
+          <span class="sep">|</span>
+          <span id="clock-time" class="accent clock">--:--:--</span>
+        </div>
+      </header>
+
+      <main class="stage">
+        <section class="terminal-panel">
+          <span class="corner tl">┌</span>
+          <span class="corner tr">┐</span>
+          <span class="corner bl">└</span>
+          <span class="corner br">┘</span>
+
+          <div class="panel-bar">
+            <span class="dim">──</span>
+            <span class="accent">SYS://FETCH</span>
+            <span class="dim">────────────────────────────────────────────────</span>
+            <span class="bar-right dim">[ <span id="panel-theme">retro-orange</span> ]</span>
+          </div>
+
+          <div class="panel-grid">
+            <div class="art-wrap" id="art-wrap">
+              <pre id="gothic-l" class="gothic-l" aria-label="Animated blackletter L"></pre>
+            </div>
+
+            <aside class="fetch">
+              <div class="fetch-head">
+                <span id="fetch-who" class="accent">user@host</span>
+              </div>
+              <div class="fetch-rule" aria-hidden="true">────────────────────────────</div>
+              <dl class="fetch-rows" id="fetch-rows"></dl>
+              <div class="swatches" id="swatches" aria-label="Active palette swatches"></div>
+            </aside>
+          </div>
+        </section>
+      </main>
+
+      <footer class="bottombar">
+        <div class="bottom-left">
+          <span class="dim">[</span> preset: <span id="bottom-preset" class="fg">standard</span> <span class="dim">]</span>
+          <span class="sep">·</span>
+          <span id="bottom-knobs" class="dim">scanlines 45 / bloom 45 / vignette 58</span>
+          <span class="sep">·</span>
+          <button id="open-glass" class="glass-btn" type="button" title="Open GLASS transparency panel (gC)">[ transparency ]</button>
+        </div>
+        <div class="bottom-right dim">
+          <span class="dim">hint:</span> <span class="fg">Space Space</span> palette
+          <span class="sep">·</span>
+          <span class="fg">Tab</span> recent tabs
+          <span class="sep">·</span>
+          <span class="fg">:</span> ex-command
+        </div>
+      </footer>
+    </div>
+
+    <script src="../shared/themes.js"></script>
+    <script src="../shared/common.js"></script>
+    <script src="../shared/keymap.js"></script>
+    <script src="../shared/glyph-data.js"></script>
+    <script src="../shared/gothic-l.js"></script>
+    <script src="../shared/overlay.js"></script>
+    <script src="start.js"></script>
+  </body>
+</html>

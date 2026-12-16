@@ -1,0 +1,21 @@
+{
+  "name": "ice-blue",
+  "label": "Ice Blue",
+  "bg": "#050810",
+  "bg_alt": "#0a1120",
+  "bg_float": "#101b31",
+  "fg": "#9ccfff",
+  "fg_bright": "#e0f2ff",
+  "fg_dim": "#5d8fc7",
+  "fg_muted": "#3f6797",
+  "accent": "#7fbfff",
+  "accent_alt": "#5f8fff",
+  "warn": "#ffe08a",
+  "error": "#ff7a8a",
+  "border": "#3f6797",
+  "selection_bg": "#16305a",
+  "selection_fg": "#eaf6ff",
+  "glow": "rgba(156, 207, 255, 0.50)",
+  "scanline": "rgba(0, 0, 0, 0.55)",
+  "tint": "rgba(156, 207, 255, 0.045)"
+}

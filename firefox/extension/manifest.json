@@ -1,0 +1,72 @@
+{
+  "manifest_version": 2,
+  "name": "NIXFOX",
+  "version": "0.1.0",
+  "description": "Retro-futuristic CRT browser surfaces for NIXFOX: start page, tab tree, palette and MRU HUD.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "nixfox@ryuzaki.dev",
+      "strict_min_version": "115.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "permissions": [
+    "tabs",
+    "sessions",
+    "bookmarks",
+    "history",
+    "storage",
+    "nativeMessaging",
+    "contextualIdentities"
+  ],
+  "background": {
+    "scripts": [
+      "shared/themes.js",
+      "shared/common.js",
+      "shared/keymap.js",
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "chrome_url_overrides": {
+    "newtab": "start/start.html"
+  },
+  "sidebar_action": {
+    "default_title": "NIXFOX Tabs",
+    "default_panel": "sidebar/tree.html",
+    "default_icon": "icons/nixfox.svg",
+    "open_at_install": true
+  },
+  "browser_action": {
+    "default_title": "NIXFOX Command Palette",
+    "default_icon": "icons/nixfox.svg"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*", "file:///*"],
+      "js": [
+        "shared/themes.js",
+        "shared/common.js",
+        "shared/overlay.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "commands": {
+    "open-palette": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Open the NIXFOX command palette"
+    },
+    "cycle-recent": {
+      "suggested_key": { "default": "Alt+Shift+M" },
+      "description": "Cycle recent tabs (MRU HUD)"
+    }
+  },
+  "icons": {
+    "48": "icons/nixfox.svg",
+    "96": "icons/nixfox.svg"
+  }
+}

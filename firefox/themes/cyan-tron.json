@@ -1,0 +1,21 @@
+{
+  "name": "cyan-tron",
+  "label": "Cyan / TRON",
+  "bg": "#03080c",
+  "bg_alt": "#07131b",
+  "bg_float": "#0b1f2b",
+  "fg": "#6fe7ff",
+  "fg_bright": "#c4f6ff",
+  "fg_dim": "#3a9ec0",
+  "fg_muted": "#26718c",
+  "accent": "#4fe0ff",
+  "accent_alt": "#29a8ff",
+  "warn": "#ffe066",
+  "error": "#ff5c7a",
+  "border": "#26718c",
+  "selection_bg": "#0b3447",
+  "selection_fg": "#d8fbff",
+  "glow": "rgba(111, 231, 255, 0.50)",
+  "scanline": "rgba(0, 0, 0, 0.55)",
+  "tint": "rgba(79, 224, 255, 0.045)"
+}

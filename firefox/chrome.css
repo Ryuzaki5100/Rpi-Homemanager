@@ -1,0 +1,587 @@
+/* NIXFOX chrome — retro-futuristic CRT terminal skin for Firefox ESR.
+ *
+ * Theme palette variables (--nf-bg, --nf-fg, …) come from the imported theme
+ * CSS; CRT knob variables (--nf-scanlines, --nf-bloom, --nf-bezel-w, …) come
+ * from the defaults below and the optional runtime override.css.
+ */
+
+:root {
+  /* CRT defaults; runtime override.css overrides these. */
+  --nf-scanlines: 0.45;
+  --nf-bloom: 0.45;
+  --nf-vignette: 0.58;
+  --nf-overlay-on: 1;
+  --nf-overlay-strength: 0.35;
+  --nf-flicker-on: 0;
+  --nf-curvature-on: 0;
+  --nf-bezel-w: 10px;
+  --nf-bezel-r: 16px;
+
+  --nf-mono: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
+
+  /* Firefox chrome theme variables, mapped onto the phosphor palette. */
+  --lwt-accent-color: var(--nf-bg) !important;
+  --lwt-accent-color-inactive: var(--nf-bg) !important;
+  --lwt-text-color: var(--nf-fg) !important;
+  --lwt-toolbar-field-background-color: var(--nf-bg-alt) !important;
+  --lwt-toolbar-field-color: var(--nf-fg) !important;
+  --lwt-toolbar-field-border-color: var(--nf-border) !important;
+  --lwt-toolbar-field-focus: var(--nf-bg-alt) !important;
+  --lwt-toolbar-field-focus-color: var(--nf-fg-bright) !important;
+  --lwt-toolbar-field-highlight: var(--nf-selection-bg) !important;
+  --lwt-toolbar-field-highlight-text: var(--nf-selection-fg) !important;
+  --lwt-selected-tab-background-color: var(--nf-bg-alt) !important;
+  --lwt-brighttext-url-color: var(--nf-accent) !important;
+  --toolbar-bgcolor: var(--nf-bg) !important;
+  --toolbar-color: var(--nf-fg) !important;
+  --toolbar-field-background-color: var(--nf-bg-alt) !important;
+  --toolbar-field-color: var(--nf-fg) !important;
+  --toolbar-field-border-color: var(--nf-border) !important;
+  --toolbar-field-focus-background-color: var(--nf-bg-alt) !important;
+  --toolbar-field-focus-color: var(--nf-fg-bright) !important;
+  --toolbar-field-focus-border-color: var(--nf-accent) !important;
+  --toolbar-icon-fill-opacity: 1 !important;
+  --toolbar-non-lwt-bgcolor: var(--nf-bg) !important;
+  --toolbar-non-lwt-textcolor: var(--nf-fg) !important;
+  --tab-selected-bgcolor: var(--nf-bg-alt) !important;
+  --tab-selected-textcolor: var(--nf-fg-bright) !important;
+  --tab-text-color: var(--nf-fg-dim) !important;
+  --panel-background: var(--nf-bg-float) !important;
+  --panel-color: var(--nf-fg) !important;
+  --panel-border-color: var(--nf-border) !important;
+  --panel-separator-color: var(--nf-border) !important;
+  --arrowpanel-background: var(--nf-bg-float) !important;
+  --arrowpanel-color: var(--nf-fg) !important;
+  --arrowpanel-border-color: var(--nf-border) !important;
+  --arrowpanel-dimmed: var(--nf-bg-alt) !important;
+  --autocomplete-popup-background: var(--nf-bg-float) !important;
+  --autocomplete-popup-color: var(--nf-fg) !important;
+  --autocomplete-popup-highlight-background: var(--nf-selection-bg) !important;
+  --autocomplete-popup-highlight-color: var(--nf-selection-fg) !important;
+  --sidebar-background-color: var(--nf-bg) !important;
+  --sidebar-text-color: var(--nf-fg) !important;
+  --sidebar-border-color: var(--nf-border) !important;
+  --focus-outline-color: var(--nf-accent) !important;
+}
+
+/* ----------------------------------------------------------------------- */
+/* Window, toolbox and terminal chrome                                      */
+/* ----------------------------------------------------------------------- */
+
+#main-window,
+#navigator-toolbox,
+#browser,
+#browser-bottombox,
+#statuspanel,
+#statuspanel-label {
+  font-family: var(--nf-mono) !important;
+}
+
+/* True window transparency: the AutoConfig bridge clears the native NSWindow
+ * background/opaque flag, and these transparent surfaces + --nf-glass-pct*
+ * variables let the real windows and desktop behind Firefox show through.
+ * Text stays opaque; only the surfaces fade with the transparency slider. */
+:root {
+  background: transparent !important;
+}
+
+html,
+body {
+  background: transparent !important;
+}
+
+#main-window {
+  background: transparent !important;
+  color: var(--nf-fg) !important;
+}
+
+#navigator-toolbox {
+  background: color-mix(in srgb, var(--nf-bg) var(--nf-glass-pct, 100%), transparent) !important;
+  border-bottom: 1px solid var(--nf-border) !important;
+  padding-top: 2px !important;
+}
+
+#nav-bar {
+  background: transparent !important;
+  color: var(--nf-fg) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  min-height: 38px !important;
+  padding: 3px 6px !important;
+}
+
+#PersonalToolbar {
+  background: color-mix(in srgb, var(--nf-bg-alt) var(--nf-glass-pct-strong, 100%), transparent) !important;
+  color: var(--nf-fg-dim) !important;
+  border-top: 1px solid var(--nf-border) !important;
+  font-family: var(--nf-mono) !important;
+  font-size: 12px !important;
+}
+
+toolbarseparator {
+  border-color: var(--nf-border) !important;
+  opacity: 0.7 !important;
+}
+
+/* Monochrome phosphor toolbar icons (reuses Firefox's own SVG icons). */
+#nav-bar toolbarbutton .toolbarbutton-icon,
+#nav-bar toolbarbutton .toolbarbutton-text,
+#PersonalToolbar toolbarbutton .toolbarbutton-icon,
+#sidebar-main toolbarbutton .toolbarbutton-icon,
+toolbarbutton .toolbarbutton-icon {
+  color: var(--nf-fg) !important;
+  fill: var(--nf-fg) !important;
+  -moz-context-properties: fill, fill-opacity, stroke !important;
+  fill-opacity: 1 !important;
+}
+
+toolbarbutton:hover .toolbarbutton-icon,
+toolbarbutton:focus-visible .toolbarbutton-icon {
+  fill: var(--nf-fg-bright) !important;
+  color: var(--nf-fg-bright) !important;
+  filter: drop-shadow(0 0 calc(var(--nf-bloom) * 6px) var(--nf-glow)) !important;
+}
+
+toolbarbutton[disabled="true"] .toolbarbutton-icon {
+  fill: var(--nf-fg-muted) !important;
+  color: var(--nf-fg-muted) !important;
+  opacity: 0.55 !important;
+}
+
+/* Keep the URL bar minimal: hide every extension toolbar button, the
+ * unified-extensions puzzle button and the leftover built-in toolbar icons.
+ * Extensions stay enabled and are reachable from the command palette /
+ * Tridactyl. */
+#nav-bar [id$="-browser-action"],
+#nav-bar toolbarbutton[id$="-browser-action"],
+#nav-bar #unified-extensions-button,
+#nav-bar #unified-extensions-area,
+#nav-bar #downloads-button,
+#nav-bar #fxa-toolbar-menu-button,
+#nav-bar #reset-pbm-toolbar-button,
+toolbarbutton[id$="-browser-action"] {
+  display: none !important;
+}
+
+/* Custom monochrome nav glyphs: replace the default icons with crisp retro
+ * symbols via CSS masks so the toolbar reads as a phosphor terminal. */
+#back-button .toolbarbutton-icon,
+#forward-button .toolbarbutton-icon,
+#reload-button .toolbarbutton-icon,
+#stop-button .toolbarbutton-icon,
+#home-button .toolbarbutton-icon {
+  -moz-context-properties: none !important;
+}
+
+/* Window buttons (macOS traffic lights): align them with the URL bar row. */
+.titlebar-buttonbox-container {
+  margin-inline: 8px !important;
+}
+
+.titlebar-buttonbox {
+  align-items: center !important;
+}
+
+/* Hide the native horizontal tab strip: the NIXFOX sidebar is the tab manager.
+ * Keep the native macOS traffic lights alive by hiding only the tab strip
+ * content (.toolbar-items) and floating #titlebar over the navbar. */
+#TabsToolbar .toolbar-items,
+#tabbrowser-tabs,
+#TabsToolbar-customization-target,
+#new-tab-button,
+#alltabs-button,
+#tabs-newtab-button {
+  display: none !important;
+}
+
+#TabsToolbar {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  height: auto !important;
+}
+
+@media (-moz-platform: macos) {
+  #titlebar {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    z-index: 30 !important;
+    min-height: 0 !important;
+    height: auto !important;
+  }
+
+  /* Center the native traffic lights against the single-row URL bar without
+   * changing the toolbar height. */
+  .titlebar-buttonbox-container {
+    margin-inline: 8px !important;
+    transform: translateY(24px) !important;
+  }
+
+  #nav-bar {
+    padding-top: 1px !important;
+    padding-left: 86px !important;
+  }
+}
+
+/* ----------------------------------------------------------------------- */
+/* URL bar: terminal prompt                                                 */
+/* ----------------------------------------------------------------------- */
+
+#urlbar-container {
+  margin-inline: 4px !important;
+  min-height: 30px !important;
+}
+
+#urlbar,
+#searchbar {
+  font-family: var(--nf-mono) !important;
+  font-size: 14px !important;
+}
+
+#urlbar-background {
+  background: color-mix(in srgb, var(--nf-bg-alt) var(--nf-glass-pct-strong, 100%), transparent) !important;
+  border: 1px solid var(--nf-border) !important;
+  border-radius: 0 !important;
+  box-shadow:
+    inset 0 0 10px rgba(0, 0, 0, 0.75),
+    0 0 calc(var(--nf-bloom) * 8px) var(--nf-glow) !important;
+  transition: border-color 120ms linear, box-shadow 120ms linear !important;
+}
+
+#urlbar[focused="true"] > #urlbar-background,
+#urlbar:focus-within > #urlbar-background {
+  border-color: var(--nf-accent) !important;
+  box-shadow:
+    inset 0 0 10px rgba(0, 0, 0, 0.75),
+    0 0 calc(var(--nf-bloom) * 14px) var(--nf-glow) !important;
+}
+
+#urlbar-input-container {
+  padding-inline: 8px !important;
+}
+
+/* Terminal prompt glyph before the URL. */
+#urlbar-input-container::before {
+  content: ">" !important;
+  color: var(--nf-accent) !important;
+  font-family: var(--nf-mono) !important;
+  font-weight: bold !important;
+  font-size: 14px !important;
+  margin-inline-end: 6px !important;
+  opacity: 0.95 !important;
+  text-shadow: 0 0 calc(var(--nf-bloom) * 6px) var(--nf-glow) !important;
+}
+
+#urlbar-input,
+#searchbar .searchbar-textbox {
+  color: var(--nf-fg) !important;
+  font-family: var(--nf-mono) !important;
+  caret-color: var(--nf-fg-bright) !important;
+  text-shadow: 0 0 calc(var(--nf-bloom) * 5px) var(--nf-glow) !important;
+}
+
+#urlbar-input::placeholder {
+  color: var(--nf-fg-muted) !important;
+  opacity: 0.8 !important;
+}
+
+#urlbar[focused="true"] #urlbar-input {
+  color: var(--nf-fg-bright) !important;
+}
+
+/* URL bar results / awesome bar popup. */
+.urlbarView {
+  background: color-mix(in srgb, var(--nf-bg-float) var(--nf-glass-pct-strong, 100%), transparent) !important;
+  color: var(--nf-fg) !important;
+  font-family: var(--nf-mono) !important;
+  border: 1px solid var(--nf-border) !important;
+  border-top: 0 !important;
+}
+
+.urlbarView-row {
+  color: var(--nf-fg) !important;
+  border-radius: 0 !important;
+}
+
+.urlbarView-row:hover,
+.urlbarView-row[selected] {
+  background: var(--nf-selection-bg) !important;
+  color: var(--nf-selection-fg) !important;
+}
+
+.urlbarView-url {
+  color: var(--nf-fg-dim) !important;
+}
+
+.urlbarView-row[selected] .urlbarView-url,
+.urlbarView-row:hover .urlbarView-url {
+  color: var(--nf-selection-fg) !important;
+}
+
+.urlbarView-title-separator {
+  color: var(--nf-fg-muted) !important;
+}
+
+/* ----------------------------------------------------------------------- */
+/* Menus, panels, tooltips, find bar                                        */
+/* ----------------------------------------------------------------------- */
+
+menupopup,
+panel {
+  background: color-mix(in srgb, var(--nf-bg-float) var(--nf-glass-pct-strong, 100%), transparent) !important;
+  color: var(--nf-fg) !important;
+  border: 1px solid var(--nf-border) !important;
+  border-radius: 0 !important;
+  font-family: var(--nf-mono) !important;
+  font-size: 12.5px !important;
+  --panel-background: var(--nf-bg-float) !important;
+  --panel-color: var(--nf-fg) !important;
+  --panel-border-color: var(--nf-border) !important;
+  --panel-separator-color: var(--nf-border) !important;
+  --panel-shadow: 0 0 18px rgba(0, 0, 0, 0.85) !important;
+}
+
+menupopup {
+  box-shadow: 0 0 18px rgba(0, 0, 0, 0.85), 0 0 2px var(--nf-glow) !important;
+}
+
+menuitem,
+menu {
+  color: var(--nf-fg) !important;
+  font-family: var(--nf-mono) !important;
+  border-radius: 0 !important;
+}
+
+menuitem[_moz-menuactive="true"],
+menu[_moz-menuactive="true"],
+menuitem:hover,
+menu:hover {
+  background: var(--nf-selection-bg) !important;
+  color: var(--nf-selection-fg) !important;
+}
+
+menuitem[disabled="true"],
+menu[disabled="true"] {
+  color: var(--nf-fg-muted) !important;
+}
+
+menuseparator {
+  border-color: var(--nf-border) !important;
+  border-top-width: 1px !important;
+  border-bottom: 0 !important;
+  margin-block: 3px !important;
+}
+
+menuitem[type="checkbox"] {
+  color: var(--nf-fg) !important;
+}
+
+/* Arrow panels (hamburger menu, extensions panel, identity popup). */
+.panel-arrowcontent,
+.panel-subview-body,
+#appMenu-popup,
+#unified-extensions-panel {
+  background: var(--nf-bg-float) !important;
+  color: var(--nf-fg) !important;
+}
+
+.panel-arrow {
+  fill: var(--nf-bg-float) !important;
+  stroke: var(--nf-border) !important;
+}
+
+toolbarbutton.subviewbutton,
+.panel-subview-body toolbarbutton {
+  color: var(--nf-fg) !important;
+  font-family: var(--nf-mono) !important;
+  border-radius: 0 !important;
+}
+
+toolbarbutton.subviewbutton:hover,
+.panel-subview-body toolbarbutton:hover {
+  background: var(--nf-selection-bg) !important;
+  color: var(--nf-selection-fg) !important;
+}
+
+tooltip {
+  appearance: none !important;
+  background: color-mix(in srgb, var(--nf-bg-float) var(--nf-glass-pct-strong, 100%), transparent) !important;
+  color: var(--nf-fg) !important;
+  border: 1px solid var(--nf-border) !important;
+  border-radius: 0 !important;
+  font-family: var(--nf-mono) !important;
+  font-size: 12px !important;
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.8) !important;
+}
+
+findbar {
+  background: color-mix(in srgb, var(--nf-bg-alt) var(--nf-glass-pct-strong, 100%), transparent) !important;
+  color: var(--nf-fg) !important;
+  border-top: 1px solid var(--nf-border) !important;
+  font-family: var(--nf-mono) !important;
+}
+
+.findbar-textbox {
+  background: var(--nf-bg) !important;
+  color: var(--nf-fg) !important;
+  border: 1px solid var(--nf-border) !important;
+  border-radius: 0 !important;
+  font-family: var(--nf-mono) !important;
+}
+
+.findbar-textbox:focus {
+  border-color: var(--nf-accent) !important;
+  box-shadow: 0 0 calc(var(--nf-bloom) * 8px) var(--nf-glow) !important;
+}
+
+/* Status panel (hover link URL) as a bottom terminal status line. */
+#statuspanel {
+  max-width: none !important;
+  padding: 0 !important;
+}
+
+#statuspanel-label {
+  background: color-mix(in srgb, var(--nf-bg-alt) var(--nf-glass-pct-strong, 100%), transparent) !important;
+  color: var(--nf-fg) !important;
+  border: 1px solid var(--nf-border) !important;
+  border-radius: 0 !important;
+  font-family: var(--nf-mono) !important;
+  font-size: 12px !important;
+  padding: 2px 8px !important;
+  margin: 0 6px 6px 6px !important;
+  box-shadow: 0 0 calc(var(--nf-bloom) * 8px) var(--nf-glow) !important;
+}
+
+/* Vertical tab / sidebar shell. The sidebar extension page paints its own
+ * glass background; the chrome containers stay transparent so the window
+ * vibrancy shines through. */
+#sidebar-box {
+  background: transparent !important;
+  color: var(--nf-fg) !important;
+  border-inline-end: 1px solid var(--nf-border) !important;
+  min-width: 250px !important;
+  font-family: var(--nf-mono) !important;
+}
+
+#sidebar-box #sidebar-header {
+  display: none !important;
+}
+
+#sidebar,
+#sidebar-main,
+#sidebar-wrapper {
+  background: transparent !important;
+  color: var(--nf-fg) !important;
+}
+
+#sidebar-splitter {
+  background: transparent !important;
+  border: 0 !important;
+  border-inline-end: 1px solid var(--nf-border) !important;
+  width: 2px !important;
+  min-width: 2px !important;
+  max-width: 2px !important;
+}
+
+/* The browser area below the toolbox: glass tube housing. */
+#browser {
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+#tabbrowser-tabpanels {
+  background: color-mix(in srgb, var(--nf-bg) var(--nf-glass-pct, 100%), transparent) !important;
+  margin: calc(var(--nf-bezel-w) / 2) !important;
+  border: var(--nf-bezel-w) solid color-mix(in srgb, #030303 var(--nf-glass-pct-strong, 100%), transparent) !important;
+  border-radius: var(--nf-bezel-r) !important;
+  overflow: hidden !important;
+  box-shadow:
+    0 0 0 1px var(--nf-border),
+    inset 0 0 calc(var(--nf-vignette) * 60px) rgba(0, 0, 0, 0.85),
+    0 0 calc(var(--nf-bloom) * 16px) var(--nf-glow) !important;
+}
+
+.browserContainer,
+.browserStack,
+browser[type="content-primary"] {
+  background: transparent !important;
+}
+
+/* Optional curvature illusion: a rounder tube and deeper edge vignette. */
+#tabbrowser-tabpanels {
+  border-radius: calc(var(--nf-bezel-r) + var(--nf-curvature-on) * 26px) !important;
+}
+
+/* ----------------------------------------------------------------------- */
+/* CRT glass layers over the entire browser window                          */
+/* ----------------------------------------------------------------------- */
+
+/* Scanlines + flicker. */
+#main-window::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483647;
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0px,
+      rgba(0, 0, 0, 0) 1px,
+      var(--nf-scanline) 2px,
+      rgba(0, 0, 0, 0) 3px
+    );
+  opacity: calc(var(--nf-scanlines) * 0.5);
+  animation: nf-flicker 7s infinite steps(90);
+}
+
+@keyframes nf-flicker {
+  0%, 100% {
+    opacity: calc(var(--nf-scanlines) * 0.5);
+  }
+  48% {
+    opacity: calc(var(--nf-scanlines) * 0.5);
+  }
+  49% {
+    opacity: calc(var(--nf-scanlines) * 0.5 * (1 - 0.35 * var(--nf-flicker-on)));
+  }
+  50% {
+    opacity: calc(var(--nf-scanlines) * 0.5);
+  }
+  73% {
+    opacity: calc(var(--nf-scanlines) * 0.5);
+  }
+  74% {
+    opacity: calc(var(--nf-scanlines) * 0.5 * (1 - 0.22 * var(--nf-flicker-on)));
+  }
+  75% {
+    opacity: calc(var(--nf-scanlines) * 0.5);
+  }
+}
+
+/* Vignette + faint warm phosphor cast. */
+#main-window::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483646;
+  background:
+    radial-gradient(
+      ellipse at center,
+      rgba(0, 0, 0, 0) 52%,
+      rgba(0, 0, 0, calc(var(--nf-vignette) * 0.55 + var(--nf-curvature-on) * 0.25)) 100%
+    ),
+    linear-gradient(var(--nf-tint), var(--nf-tint));
+  opacity: 0.9;
+}
+
+/* Selection, scrollbars in chrome. */
+::selection {
+  background: var(--nf-selection-bg) !important;
+  color: var(--nf-selection-fg) !important;
+}
