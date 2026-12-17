@@ -226,6 +226,12 @@
       const port = browser.runtime.connect({ name: "terminal" });
       port.onMessage.addListener((msg) => {
         if (!msg || typeof msg !== "object") return;
+        // Forward overlay commands (palette, glass, MRU) from the background.
+        if (window.NixfoxOverlay && window.NixfoxOverlay.handlePortMessage) {
+          try {
+            window.NixfoxOverlay.handlePortMessage(msg);
+          } catch (_eO) {}
+        }
         if (
           (msg.type === "stateChanged" || msg.type === "state") &&
           msg.payload &&
@@ -668,6 +674,26 @@
     connectStatePort();
     window.addEventListener("keydown", handleKeydown, true);
     window.addEventListener("resize", () => fitAll());
+    window.addEventListener("nixfox-vim-command-closed", () => {
+      const ov = window.NixfoxOverlay;
+      if (ov && (ov.isPaletteOpen() || ov.isMruOpen() || ov.isGlassOpen())) return;
+      if (activePaneId) focusPane(activePaneId, true);
+    });
+    window.addEventListener("nixfox-overlay-closed", () => {
+      const ov = window.NixfoxOverlay;
+      if (ov && (ov.isPaletteOpen() || ov.isMruOpen() || ov.isGlassOpen())) return;
+      if (!window.NixfoxVim || !window.NixfoxVim.isCommandOpen()) {
+        if (activePaneId) focusPane(activePaneId, true);
+      }
+    });
+    const cmdBtn = document.getElementById("term-open-cmd");
+    if (cmdBtn) {
+      cmdBtn.addEventListener("click", () => {
+        if (window.NixfoxVim && window.NixfoxVim.openCommandBar) {
+          window.NixfoxVim.openCommandBar("");
+        }
+      });
+    }
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) fitAll();
     });

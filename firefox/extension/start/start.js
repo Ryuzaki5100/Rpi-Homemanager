@@ -251,113 +251,20 @@
   // Boot
   // -----------------------------------------------------------------------
 
-  let pendingSpaceAt = 0;
-  let pendingGAt = 0;
-
   function setupStartKeys() {
+    // Keyboard handling lives in shared/vim.js; start-page buttons are local.
     const glassBtn = $("#open-glass");
     if (glassBtn) {
       glassBtn.addEventListener("click", () => {
         if (window.NixfoxOverlay) window.NixfoxOverlay.openGlass();
       });
     }
-    window.addEventListener("keydown", (e) => {
-      const overlay = window.NixfoxOverlay;
-      if (!overlay) return;
-      if (overlay.isPaletteOpen()) return; // palette input handles its own keys
-      const target = e.target;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      const key = e.key;
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && key.toLowerCase() === "p") {
-        e.preventDefault();
-        overlay.openPalette();
-        return;
-      }
-      if (e.altKey && !e.ctrlKey && !e.metaKey) {
-        if (key === "h" || key === "H" || key === "ArrowLeft" || e.code === "KeyH") {
-          e.preventDefault();
-          sendBackground({ type: "focusSidebar" });
-          return;
-        }
-        if (key === "l" || key === "L" || key === "ArrowRight" || e.code === "KeyL") {
-          e.preventDefault();
-          sendBackground({ type: "focusContent" });
-          return;
-        }
-        return;
-      }
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-
-      if (key === "g") {
-        pendingGAt = Date.now();
-        return;
-      }
-      if (pendingGAt) {
-        const elapsed = Date.now() - pendingGAt;
-        pendingGAt = 0;
-        if (elapsed < 700) {
-          const k = key.toLowerCase();
-          if (k === "c") {
-            e.preventDefault();
-            overlay.openGlass();
-            return;
-          }
-          if (k === "b") {
-            e.preventDefault();
-            sendBackground({ type: "toggleSidebar" });
-            return;
-          }
-        }
-      }
-
-      // Space is the leader key (matching ~/nixvim): Space Space palette,
-      // Space e / Space h toggle the tab-tree sidebar.
-      if (key === " ") {
-        e.preventDefault();
-        const now = Date.now();
-        if (now - pendingSpaceAt < 650) {
-          pendingSpaceAt = 0;
-          overlay.openPalette();
-        } else {
-          pendingSpaceAt = now;
-        }
-        return;
-      }
-      if (pendingSpaceAt) {
-        const elapsed = Date.now() - pendingSpaceAt;
-        pendingSpaceAt = 0;
-        if (elapsed < 800) {
-          const k = key.toLowerCase();
-          if (k === "e" || k === "h") {
-            e.preventDefault();
-            sendBackground({ type: "toggleSidebar" });
-            return;
-          }
-        }
-      }
-
-      if (key === "Tab") {
-        e.preventDefault();
-        sendBackground({ type: "mruStep", dir: e.shiftKey ? -1 : 1 });
-        return;
-      }
-      if (key === "Enter" && overlay.isMruOpen()) {
-        e.preventDefault();
-        sendBackground({ type: "mruCommit" });
-        return;
-      }
-      if (key === "Escape" && overlay.isMruOpen()) {
-        e.preventDefault();
-        sendBackground({ type: "mruCancel" });
-      }
-    });
+    const terminalBtn = $("#open-terminal");
+    if (terminalBtn) {
+      terminalBtn.addEventListener("click", () => {
+        sendBackground({ type: "vimCommand", line: "terminal" });
+      });
+    }
   }
 
   function initOverlay() {

@@ -1,9 +1,9 @@
 /* NIXFOX in-page overlay: command palette + recent-tab MRU HUD.
  *
- * Rendered in light DOM (not a shadow root) so Tridactyl's automatic
- * input-mode detection sees the focused palette input and lets us type.
- * Every rule is scoped under #nixfox-overlay-root and uses !important where a
- * host page could otherwise leak into the terminal UI.
+ * Rendered in light DOM so the NIXFOX Vim layer and page inputs see the
+ * focused palette input normally. Every rule is scoped under
+ * #nixfox-overlay-root and uses !important where a host page could otherwise
+ * leak into the terminal UI.
  */
 (function () {
   "use strict";
@@ -61,6 +61,7 @@
 
   const CATEGORY_ORDER = [
     "SEARCH",
+    "TERMINAL",
     "RECENT",
     "TABS",
     "COMMANDS",
@@ -819,6 +820,20 @@
         });
       }
     }
+    const terminalItems = [
+      ["terminal-tab", "Open NIXFOX terminal tab", "embedded shell · PTY · tmux splits", ":terminal"],
+      ["terminal-external", "Launch external terminal", "Terminal.app / default terminal", ":terminalapp"],
+      ["terminal-ghostty", "Launch Ghostty window", "Ghostty on macOS/Linux", ":ghostty"],
+    ].map(([id, title, subtitle, keyhint]) => ({
+      cat: "TERMINAL",
+      title,
+      subtitle,
+      badge: "TERM",
+      keyhint,
+      action: { type: "command", id },
+    }));
+    items.push(...terminalItems);
+
     const recentTabs = data.recentTabs || [];
     recentTabs.forEach((tab, i) => {
       items.push({
@@ -850,9 +865,6 @@
       ["close-tab", "Close current tab", "x"],
       ["duplicate-tab", "Duplicate current tab", ""],
       ["reload", "Reload current tab", "r"],
-      ["terminal-tab", "Open NIXFOX terminal tab (shell + tmux-style splits)", ":terminal"],
-      ["terminal-external", "Open external Terminal.app / default terminal", ":terminalapp"],
-      ["terminal-ghostty", "Open external Ghostty window (macOS/Linux)", ":ghostty"],
       ["toggle-sidebar", "Toggle NIXFOX tab tree sidebar", "gB / Space e"],
       ["glass-panel", "Open GLASS transparency panel (slider)", "gC"],
       [
@@ -1086,8 +1098,8 @@
     resultsEl.innerHTML = '<div class="nf-empty">loading…</div>';
     noticeEl.textContent = "";
     applyTheme();
-    // Focus synchronously so Tridactyl notices the input focus and stays out
-    // of our way while the palette is open.
+    // Focus synchronously so the NIXFOX Vim layer switches to command/UI
+    // handling while the palette is open.
     paletteInput.focus({ preventScroll: true });
     Promise.all([refreshState(), sendBackground({ type: "paletteData" })]).then(([stateRes, dataRes]) => {
       if (!paletteOpen) return;
@@ -1107,6 +1119,9 @@
     if (backdropEl) backdropEl.classList.add("nf-hidden");
     if (paletteEl) paletteEl.classList.add("nf-hidden");
     if (rootEl && !mruState) rootEl.style.pointerEvents = "none";
+    try {
+      window.dispatchEvent(new CustomEvent("nixfox-overlay-closed"));
+    } catch (_e) {}
   }
 
   function togglePalette() {
@@ -1159,6 +1174,9 @@
     if (glassPanelEl) glassPanelEl.classList.add("nf-hidden");
     if (backdropEl && !paletteOpen && !mruState) backdropEl.classList.add("nf-hidden");
     if (rootEl && !paletteOpen && !mruState) rootEl.style.pointerEvents = "none";
+    try {
+      window.dispatchEvent(new CustomEvent("nixfox-overlay-closed"));
+    } catch (_e) {}
   }
 
   function toggleGlass() {
@@ -1348,6 +1366,9 @@
     if (mruEl) mruEl.classList.add("nf-hidden");
     if (backdropEl && !paletteOpen && !glassOpen) backdropEl.classList.add("nf-hidden");
     if (rootEl && !paletteOpen && !glassOpen) rootEl.style.pointerEvents = "none";
+    try {
+      window.dispatchEvent(new CustomEvent("nixfox-overlay-closed"));
+    } catch (_e) {}
   }
 
   // -----------------------------------------------------------------------

@@ -94,6 +94,24 @@ body::after {
   font-size: 10px;
 }
 
+.term-cmd-btn {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--nf-border, #805500);
+  color: var(--nf-fg-dim, #996600);
+  font: inherit;
+  font-size: 10px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+
+.term-cmd-btn:hover,
+.term-cmd-btn:focus-visible {
+  color: var(--nf-fg-bright, #ffcc00);
+  border-color: var(--nf-accent, #ffbb00);
+  outline: none;
+}
+
 .term-hints {
   margin-left: auto;
   color: var(--nf-fg-dim, #996600);

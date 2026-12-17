@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "NIXFOX",
   "version": "0.1.0",
-  "description": "Retro-futuristic CRT browser surfaces for NIXFOX: start page, tab tree, palette and MRU HUD.",
+  "description": "Retro-futuristic CRT browser surfaces for NIXFOX: start page, tab tree, palette, MRU HUD, native Vim layer and terminal.",
   "browser_specific_settings": {
     "gecko": {
       "id": "nixfox@ryuzaki.dev",
@@ -44,6 +44,17 @@
     "default_icon": "icons/nixfox.svg"
   },
   "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*", "file:///*"],
+      "js": [
+        "shared/themes.js",
+        "shared/common.js",
+        "shared/vim.js"
+      ],
+      "css": ["shared/vim.css"],
+      "run_at": "document_start",
+      "all_frames": false
+    },
     {
       "matches": ["http://*/*", "https://*/*", "file:///*"],
       "js": [

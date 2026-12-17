@@ -461,7 +461,22 @@
       }
       return;
     }
+    if (e.key === ":" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      if (window.NixfoxVim && window.NixfoxVim.openCommandBar) {
+        window.NixfoxVim.openCommandBar("");
+      }
+      return;
+    }
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (
+        e.shiftKey &&
+        (e.code === "KeyP" || String(e.key || "").toLowerCase() === "p")
+      ) {
+        e.preventDefault();
+        sendBackground({ type: "palette" });
+        return;
+      }
       if (e.key === "l" || e.key === "L" || e.key === "ArrowRight" || e.code === "KeyL") {
         e.preventDefault();
         sendBackground({ type: "focusContent" });
@@ -470,11 +485,18 @@
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-    // Space leader: Space e / Space h toggle the sidebar even when the tree
-    // itself owns keyboard focus.
+    // Space leader: Space Space opens the palette on the active tab,
+    // Space e/h toggles the sidebar, Space t opens the embedded terminal.
     if (e.key === " ") {
       e.preventDefault();
-      pendingSpaceAt = Date.now();
+      const now = Date.now();
+      if (pendingSpaceAt && now - pendingSpaceAt <= 650) {
+        pendingSpaceAt = 0;
+        sendBackground({ type: "palette" });
+        setTimeout(() => sendBackground({ type: "focusContent" }), 120);
+        return;
+      }
+      pendingSpaceAt = now;
       return;
     }
     if (pendingSpaceAt) {
@@ -485,6 +507,17 @@
         if (k === "e" || k === "h") {
           e.preventDefault();
           sendBackground({ type: "toggleSidebar" });
+          return;
+        }
+        if (k === "t") {
+          e.preventDefault();
+          sendBackground({ type: "vimCommand", line: "terminal" });
+          return;
+        }
+        if (k === "p") {
+          e.preventDefault();
+          sendBackground({ type: "palette" });
+          setTimeout(() => sendBackground({ type: "focusContent" }), 120);
           return;
         }
       }
@@ -759,6 +792,9 @@
       port.onMessage.addListener((msg) => {
         if (!msg || typeof msg !== "object") return;
         if (msg.type === "focus-tree") {
+          if (window.NixfoxVim && window.NixfoxVim.isCommandOpen && window.NixfoxVim.isCommandOpen()) {
+            return;
+          }
           const treeEl = $("#tree");
           if (treeEl) {
             try { window.focus(); } catch (_e) {}

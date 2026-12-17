@@ -151,7 +151,7 @@ toolbarbutton[disabled="true"] .toolbarbutton-icon {
 /* Keep the URL bar minimal: hide every extension toolbar button, the
  * unified-extensions puzzle button and the leftover built-in toolbar icons.
  * Extensions stay enabled and are reachable from the command palette /
- * Tridactyl. */
+ * NIXFOX command bar and shortcuts. */
 #nav-bar [id$="-browser-action"],
 #nav-bar toolbarbutton[id$="-browser-action"],
 #nav-bar #unified-extensions-button,

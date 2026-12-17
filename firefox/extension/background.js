@@ -1,6 +1,5 @@
-/* NIXFOX background: native-host bridge, state broadcast, MRU stack and the
- * palette data/action backend. Tridactyl talks to us through
- * runtime.onMessageExternal (see nixfox@ryuzaki.dev).
+/* NIXFOX background: native-host bridge, state broadcast, MRU stack, native
+ * Vim command backend and the palette data/action backend.
  */
 (function () {
   "use strict";
@@ -603,8 +602,166 @@
     }
   }
 
+  function parseKnobValue(raw) {
+    const s = String(raw == null ? "" : raw).trim();
+    const low = s.toLowerCase();
+    if (low === "on" || low === "true" || low === "yes") return true;
+    if (low === "off" || low === "false" || low === "no") return false;
+    if (s !== "" && Number.isFinite(Number(s))) return Number(s);
+    return s;
+  }
+
+  function vimMutationNotice(res, fallback) {
+    if (!res || !res.ok) return { ok: false, error: (res && res.error) || fallback || "command failed" };
+    return { ok: true, notice: fallback || "done — live" };
+  }
+
+  async function runVimCommand(message) {
+    const line = String((message && message.line) || "")
+      .trim()
+      .replace(/^:/, "")
+      .trim();
+    if (!line) return { ok: false, error: "empty command" };
+    const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(line);
+    const cmd = (match && match[1] ? match[1] : "").toLowerCase();
+    const rest = match && match[2] ? match[2].trim() : "";
+    const active = await getActiveTab();
+    switch (cmd) {
+      case "terminal":
+      case "term":
+        return await runCommand("terminal-tab");
+      case "terminalapp":
+      case "terminal-app":
+        return await runCommand("terminal-external");
+      case "ghostty":
+        return await runCommand("terminal-ghostty");
+      case "palette":
+      case "p": {
+        const res = await togglePaletteOnActiveTab();
+        setTimeout(() => {
+          focusContentSmart().catch(() => {});
+        }, 180);
+        return res;
+      }
+      case "sidebar":
+      case "tree":
+        return await toggleSidebarSmart();
+      case "glass": {
+        if (!active) return { ok: false, error: "no active tab" };
+        const delivered = await deliverOverlay(active.id, { type: "overlay", action: "glass" });
+        return delivered ? { ok: true } : { ok: false, error: "no NIXFOX surface on this tab" };
+      }
+      case "theme": {
+        if (!rest) {
+          const order = self.NIXFOX_THEME_ORDER || [];
+          return {
+            ok: false,
+            error: "usage: theme <name>" + (order.length ? " (" + order.join(", ") + ")" : ""),
+          };
+        }
+        const res = await mutate({ cmd: "setTheme", theme: rest.split(/\s+/)[0] });
+        if (!res || !res.ok) return { ok: false, error: (res && res.error) || "theme switch failed" };
+        const label = res.theme ? res.theme.label || res.theme.name : rest;
+        return { ok: true, notice: "Theme set to " + label + " — live" };
+      }
+      case "crt":
+      case "crtctl": {
+        const bits = rest.split(/\s+/).filter(Boolean);
+        const sub = (bits.shift() || "").toLowerCase();
+        if (sub === "reset") {
+          const res = await mutate({ cmd: "reset" });
+          return vimMutationNotice(res, "Theme + CRT knobs reset — live");
+        }
+        if (sub === "preset") {
+          if (!bits[0]) return { ok: false, error: "usage: crt preset dim|standard|overdrive" };
+          const res = await mutate({ cmd: "preset", preset: bits[0].toLowerCase() });
+          return vimMutationNotice(res, "CRT preset set to " + bits[0].toLowerCase() + " — live");
+        }
+        if (sub === "toggle") {
+          if (!bits[0]) return { ok: false, error: "usage: crt toggle <knob>" };
+          const res = await mutate({ cmd: "toggle", knob: bits[0].toLowerCase() });
+          return vimMutationNotice(res, "Toggled " + bits[0].toLowerCase() + " — live");
+        }
+        if (sub === "set") {
+          if (bits.length < 2) return { ok: false, error: "usage: crt set <knob> <value>" };
+          const res = await mutate({
+            cmd: "setKnob",
+            knob: bits[0].toLowerCase(),
+            value: parseKnobValue(bits.slice(1).join(" ")),
+          });
+          return vimMutationNotice(res, "Set " + bits[0].toLowerCase() + " — live");
+        }
+        if (sub === "transparency" || sub === "glass") {
+          const arg = (bits[0] || "").toLowerCase();
+          if (!arg) return { ok: false, error: "usage: crt transparency on|off|0-100" };
+          if (arg === "on" || arg === "off" || arg === "true" || arg === "false") {
+            const res = await mutate({
+              cmd: "setKnob",
+              knob: "transparency",
+              value: arg === "on" || arg === "true",
+            });
+            return vimMutationNotice(res, "Window transparency " + arg + " — live");
+          }
+          const level = Number(arg);
+          if (!Number.isFinite(level)) return { ok: false, error: "usage: crt transparency on|off|0-100" };
+          const onRes = await mutate({ cmd: "setKnob", knob: "transparency", value: true });
+          if (!onRes || !onRes.ok) return { ok: false, error: (onRes && onRes.error) || "transparency failed" };
+          const res = await mutate({
+            cmd: "setKnob",
+            knob: "transparency_level",
+            value: Math.max(0, Math.min(100, Math.round(level))),
+          });
+          if (!res || !res.ok) return { ok: false, error: (res && res.error) || "transparency failed" };
+          return { ok: true, notice: "Window transparency " + Math.round(level) + "% — live" };
+        }
+        return { ok: false, error: "usage: crt preset|set|toggle|transparency|reset …" };
+      }
+      case "open": {
+        if (!rest) return { ok: false, error: "usage: open <url>" };
+        if (!active) return { ok: false, error: "no active tab" };
+        await browser.tabs.update(active.id, { url: normaliseUrl(rest) });
+        return { ok: true, notice: "Opening " + rest };
+      }
+      case "tabopen":
+      case "tabnew": {
+        if (!rest) return { ok: false, error: "usage: tabopen <url>" };
+        await browser.tabs.create({ url: normaliseUrl(rest), active: true });
+        return { ok: true, notice: "Opened in new tab" };
+      }
+      case "search": {
+        if (!rest) return { ok: false, error: "usage: search <query>" };
+        if (!active) return { ok: false, error: "no active tab" };
+        const url = "https://duckduckgo.com/?q=" + encodeURIComponent(rest);
+        await browser.tabs.update(active.id, { url });
+        return { ok: true, notice: "Searching DuckDuckGo: " + rest };
+      }
+      case "reload":
+        if (active) await browser.tabs.reload(active.id);
+        return { ok: true, notice: "Reloaded" };
+      case "tabclose":
+      case "close":
+        if (active) await browser.tabs.remove(active.id);
+        return { ok: true };
+      case "mru":
+        await mruStep(1);
+        return { ok: true };
+      case "reset": {
+        const res = await mutate({ cmd: "reset" });
+        return vimMutationNotice(res, "Theme + CRT knobs reset — live");
+      }
+      case "help":
+        return {
+          ok: true,
+          notice:
+            "terminal · terminalapp · ghostty · palette · sidebar · glass · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · tabclose · mru · reset",
+        };
+      default:
+        return { ok: false, error: "unknown command: " + cmd + " (try :help)" };
+    }
+  }
+
   // -----------------------------------------------------------------------
-  // Messaging: internal (extension pages/content) and external (Tridactyl)
+  // Messaging: internal (extension pages/content)
   // -----------------------------------------------------------------------
 
   async function togglePaletteOnActiveTab() {
@@ -660,11 +817,24 @@
         return await focusSidebarSmart();
       case "focusContent":
         return await focusContentSmart();
+      case "focus": {
+        if (message.target === "sidebar") return await focusSidebarSmart();
+        return await focusContentSmart();
+      }
       case "sidebarFocus":
         sidebarFocused = !!message.focused;
         return { ok: true };
       case "openPalette":
-        return togglePaletteOnActiveTab();
+      case "palette":
+        return await togglePaletteOnActiveTab();
+      case "glass": {
+        const active = await getActiveTab();
+        if (!active) return { ok: false, error: "no active tab" };
+        const delivered = await deliverOverlay(active.id, { type: "overlay", action: "glass" });
+        return delivered ? { ok: true } : { ok: false, error: "no NIXFOX surface on this tab" };
+      }
+      case "vimCommand":
+        return await runVimCommand(message);
       case "getMRU": {
         const active = await getActiveTab();
         if (!active) return { ok: false, error: "no active tab" };
@@ -743,9 +913,9 @@
     });
   }
 
-  // First-run cleanup: Tridactyl and SponsorBlock open onboarding tabs when
-  // they are first installed into the fresh NIXFOX profile. Close them once so
-  // the browser lands on the NIXFOX start page instead of an add-on help tab.
+  // First-run cleanup: SponsorBlock opens an onboarding tab when it is first
+  // installed into the fresh NIXFOX profile. Close it once so the browser
+  // lands on the NIXFOX start page instead of an add-on help tab.
   async function cleanupFirstRunTabs() {
     try {
       const data = await browser.storage.local.get({ nixfoxFirstRunClean: false });

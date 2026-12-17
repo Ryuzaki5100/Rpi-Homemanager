@@ -4,9 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NIXFOX // tty0</title>
+    <link rel="stylesheet" href="../shared/vim.css" />
     <link rel="stylesheet" href="start.css" />
   </head>
-  <body>
+  <body data-nixfox-surface="start">
     <div id="power-on" class="power-on" aria-hidden="true"></div>
 
     <div class="desktop">
@@ -62,13 +63,16 @@
           <span id="bottom-knobs" class="dim">scanlines 45 / bloom 45 / vignette 58</span>
           <span class="sep">·</span>
           <button id="open-glass" class="glass-btn" type="button" title="Open GLASS transparency panel (gC)">[ transparency ]</button>
+          <button id="open-terminal" class="glass-btn" type="button" title="Open NIXFOX terminal tab (:terminal)">[ terminal ]</button>
         </div>
         <div class="bottom-right dim">
           <span class="dim">hint:</span> <span class="fg">Space Space</span> palette
           <span class="sep">·</span>
+          <span class="fg">Space t</span> terminal
+          <span class="sep">·</span>
           <span class="fg">Tab</span> recent tabs
           <span class="sep">·</span>
-          <span class="fg">:</span> ex-command
+          <span class="fg">:</span> command
         </div>
       </footer>
     </div>
@@ -79,6 +83,7 @@
     <script src="../shared/glyph-data.js"></script>
     <script src="../shared/gothic-l.js"></script>
     <script src="../shared/overlay.js"></script>
+    <script src="../shared/vim.js"></script>
     <script src="start.js"></script>
   </body>
 </html>

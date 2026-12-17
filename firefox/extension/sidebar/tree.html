@@ -4,9 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NIXFOX Tabs</title>
+    <link rel="stylesheet" href="../shared/vim.css" />
     <link rel="stylesheet" href="tree.css" />
   </head>
-  <body>
+  <body data-nixfox-surface="sidebar">
     <div class="sb">
       <header class="sb-head">
         <div class="sb-brand">
@@ -47,11 +48,13 @@
         <span><b>p</b> pin</span>
         <span><b>h/l</b> fold</span>
         <span><b>/</b> filter</span>
+        <span><b>:</b> cmd</span>
       </footer>
     </div>
 
     <script src="../shared/themes.js"></script>
     <script src="../shared/common.js"></script>
+    <script src="../shared/vim.js"></script>
     <script src="tree.js"></script>
   </body>
 </html>
