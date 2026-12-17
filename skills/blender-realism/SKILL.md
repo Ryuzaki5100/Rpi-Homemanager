@@ -11,6 +11,9 @@ it does not copy the templates. Read the kit's `prompts/00-conventions.md` first
 
 ## Core rules
 
+0. **Look work runs the `visual-look-loop` skill** (references from project media and an internet
+   search, measured ratios, live change, capture, repeat until they match). Feel is never enough.
+
 1. **State is files**, in the kit repo, committed: `~/blender-realism-kit/projects/<project-name>/elements/<element-id>/` (`{dir}`; intermediates in its git-ignored `work/`). Shipping maps and FBX go to the game project's `paths.textures` / `paths.exports`, hashes recorded in the kit. Commit after each passing gate.
    Anything that exists only in an open Blender session does not exist.
 2. **Every number traces to `spec.json`** (value, unit, source, read level, or null with a reason).

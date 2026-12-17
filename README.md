@@ -258,6 +258,7 @@ dotfiles/
     ├── learnharness/     # OpenCode skill: read local teaching/practice records and the graph
     ├── learnharness-plugins/ # OpenCode skill: portable LearnHarness plugin-authoring bundle
     ├── manga-merger/      # OpenCode skill: merge manga image folders into a fixed-layout EPUB
+    ├── orchestrate/       # Cross-harness 10-80-10 loop: plan/review on the session model, delegate 80%
     ├── pebble-app/        # OpenCode skill: orchestrate a Pebble watchface/watchapp build
     ├── pebble-core/       # OpenCode skill: shared Pebble platform/docs/sample references
     ├── pebble-sdk-setup/  # OpenCode skill: Nix SDK, QEMU, and environment verification
@@ -932,7 +933,7 @@ The wobble/displacement, bloom, grain and lens stages run per pixel and dominate
 
 OpenCode skills are stored in `skills/` and auto-deployed to `~/.config/opencode/skills/<name>/` by the [`opencode.nix`](#opencodenix) module — every file in a skill directory is symlinked recursively, so a lean router `SKILL.md` can route to on-demand companions (`GUIDE.md`, `references/*.md`, `templates/`, `scripts/`) without bloating the always-loaded context.
 
-The same tree is deployed to `~/.claude/skills/` by [`claude-code.nix`](#claude-codenix). `SKILL.md` is the agentskills.io format both tools implement, so nothing is duplicated: run `/update-docs`, `/job-grabber`, … in Claude Code, or ask for the skill by name in OpenCode.
+The same tree is deployed to `~/.claude/skills/` by [`claude-code.nix`](#claude-codenix). `SKILL.md` is the agentskills.io format both tools implement, so nothing is duplicated: run `/update-docs`, `/orchestrate`, … in Claude Code, or ask for the skill by name in OpenCode. Because OpenCode turns commands rather than skills into slash commands, `/orchestrate` also has a thin OpenCode command wrapper (`skills/orchestrate/commands/orchestrate.md`, deployed by `modules/common/orchestrate.nix`) that loads the global `orchestrate` skill.
 
 ### Naming convention
 
@@ -942,7 +943,7 @@ The same tree is deployed to `~/.claude/skills/` by [`claude-code.nix`](#claude-
 | `<project>-*` | Project/domain skill | `backrooms-*`, `pebble-*` |
 | bare noun | One-off tool | `skill-creator`, `update-docs`, `content-to-diagram` |
 
-Only `skills/work-ledger/commands/*.md` are deployed as slash commands; `modules/common/work-ledger.nix` maps them to `programs.opencode.commands` and `programs.claude-code.commands` for both harnesses. The status line in `claude-code.nix` wraps `prodev status --line` and appends `work status-line` when the current repo has a ledger.
+`skills/work-ledger/commands/*.md` are deployed as `/work-*` slash commands to both harnesses by `modules/common/work-ledger.nix`; `skills/orchestrate/commands/orchestrate.md` is deployed to OpenCode only by `modules/common/orchestrate.nix` (Claude Code exposes the `orchestrate` skill directly as `/orchestrate`). The status line in `claude-code.nix` wraps `prodev status --line` and appends `work status-line` when the current repo has a ledger.
 
 ### work-ledger
 
