@@ -654,6 +654,16 @@ firefox-crt overlay off              # alias for the boolean knobs
 firefox-crt reset                    # clear runtime override
 ```
 
+**Dev loop & smoke tests** (never touches `~/.config/firefox` or your running Firefox; `scripts/nixfox-dev.sh`):
+
+```bash
+make nixfox-dev   # build from the working tree, relaunch a separate -no-remote Firefox on ~/.cache/nixfox-dev/profile (PID tracked; rerun to reload)
+make nixfox-dev-stop   # stop only that dev instance
+make nixfox-test  # fresh temp profile + headless geckodriver/selenium/pytest in firefox/tests (extension loaded, jk/jl, hints, media, ...)
+```
+
+Tests for known-broken behaviour are `xfail(strict=True)` with a `phase N` reason, so the suite passes now and goes red (XPASS) when a phase fixes it.
+
 ### opencode-lmstudio.nix
 
 macOS-only launcher (`opl`) that opens [opencode](#opencodenix) against [LM Studio](https://lmstudio.ai)'s headless local server, exposing **only** models that are present on disk and can actually run on this machine.
@@ -935,7 +945,7 @@ OpenCode skills are stored in `skills/` and auto-deployed to `~/.config/opencode
 
 The same tree is deployed to `~/.claude/skills/` by [`claude-code.nix`](#claude-codenix). `SKILL.md` is the agentskills.io format both tools implement, so nothing is duplicated: run `/update-docs`, `/orchestrate`, … in Claude Code, or ask for the skill by name in OpenCode. Because OpenCode turns commands rather than skills into slash commands, `/orchestrate` also has a thin OpenCode command wrapper (`skills/orchestrate/commands/orchestrate.md`, deployed by `modules/common/orchestrate.nix`) that loads the global `orchestrate` skill.
 
-`/orchestrate` (adapted from fable-for-cheap) also ships its worker tiers as user-level Claude Code agents in `skills/orchestrate/agents/`, deployed by `orchestrate.nix`: `loop-scout` (Haiku, read-only search/read), `loop-chore` (Haiku, exact-spec chores), `loop-builder` (Sonnet, the code tier), `loop-expert` (Opus, diagnosis only) and `loop-reviewer` (Opus, read-only review). They are only used by the loop; the built-in `Explore` and the global `CLAUDE.md` are untouched. `/orchestrate report [--days N|--all]` prints spend per model from local transcripts (`scripts/spend.js`), and `/orchestrate audit` checks the setup for wasted spend without changing anything.
+`/orchestrate` (adapted from fable-for-cheap) also ships its worker tiers as user-level Claude Code agents in `skills/orchestrate/agents/`, deployed by `orchestrate.nix`: `loop-scout` (Haiku, read-only search/read), `loop-chore` (Haiku, exact-spec chores), `loop-builder` (Sonnet, the code tier), `loop-expert` (Opus, diagnosis only) and `loop-reviewer` (Opus, read-only review). They are only used by the loop. `skills/orchestrate/agents/Explore.md` also replaces the built-in `Explore` agent in every session with a Haiku one (read-only Bash for git/`gh`, WebFetch), so bulk reads, git history and big-repo lookups never run on the session model; the global `CLAUDE.md` is untouched. `/orchestrate report [--days N|--all]` prints spend per model from local transcripts (`scripts/spend.js`), and `/orchestrate audit` checks the setup for wasted spend without changing anything.
 
 ### Naming convention
 

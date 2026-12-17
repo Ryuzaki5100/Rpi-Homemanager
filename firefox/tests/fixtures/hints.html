@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>hints</title>
+<body style="background:#fff;font:16px sans-serif">
+<a id="plain" style="display:block;margin:20px 0 70px" href="#x">plain link</a>
+<button id="plainbtn" style="display:block;margin-bottom:70px">plain button</button>
+<div id="host" style="margin:0 0 70px"></div>
+<iframe id="frame" src="iframe.html" style="width:300px;height:120px;display:block;margin-bottom:70px"></iframe>
+<div id="clicker" style="cursor:pointer;width:140px;height:40px;background:#ccc;margin:0 0 70px">clickable div</div>
+<script>
+  const root = document.getElementById("host").attachShadow({ mode: "open" });
+  root.innerHTML = '<button id="shadowbtn">shadow button</button>';
+  document.getElementById("clicker").addEventListener("click", () => {});
+</script>
