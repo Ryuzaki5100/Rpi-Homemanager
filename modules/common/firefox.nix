@@ -112,6 +112,8 @@ let
       100;
   glassStrong = if defaultKnobs.transparency then clamp (glassBase + 15) 0 100 else 100;
   glassWeak = if defaultKnobs.transparency then clamp (glassBase - 25) 0 100 else 100;
+pageAlpha = glassBase;
+pageAlphaStrong = if defaultKnobs.transparency then clamp (glassBase + 20) 0 100 else 100;
 
   defaults = {
     theme = cfg.defaultTheme;
@@ -164,6 +166,8 @@ let
       --nf-glass-pct: ${toString glassBase}%;
       --nf-glass-pct-strong: ${toString glassStrong}%;
       --nf-glass-pct-weak: ${toString glassWeak}%;
+      --nf-page-alpha: ${toString pageAlpha}%;
+      --nf-page-alpha-strong: ${toString pageAlphaStrong}%;
     }
   '';
 
@@ -181,6 +185,14 @@ let
     {
       key = "gg / G";
       desc = "Jump to top / bottom of page";
+    }
+    {
+      key = "v";
+      desc = "Visual mode: select text with hjkl, y copies, Esc exits";
+    }
+    {
+      key = "H / L";
+      desc = "History back / forward";
     }
     {
       key = "f / F";
@@ -249,6 +261,10 @@ let
     {
       key = ":theme / :crt / :open / :tabopen / :search";
       desc = "Theme, CRT knobs, URL, new tab and DuckDuckGo commands";
+    }
+    {
+      key = ":back / :forward";
+      desc = "History backward / forward";
     }
     {
       key = "Alt+Shift+P";

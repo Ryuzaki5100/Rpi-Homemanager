@@ -1,0 +1,73 @@
+/* NIXFOX page effects: CRT layers (document_start, before first paint) and the
+ * non-media page-glass alpha engine. Loaded as a content stylesheet on
+ * http/https/file pages.
+ */
+
+/* CRT layers --------------------------------------------------------------
+ * Mix-blend-mode tint, vignette and scanlines over the whole viewport.
+ * page-effects.js punches even-odd polygon holes over visible media rects via
+ * --nf-crt-clip so photos/videos stay sharp and in their original colours. */
+#nixfox-crt-tint {
+  all: initial !important;
+  position: fixed !important;
+  inset: 0 !important;
+  pointer-events: none !important;
+  z-index: 2147483640 !important;
+  display: block !important;
+  background: var(--nf-accent, #ffbb00) !important;
+  mix-blend-mode: color !important;
+  opacity: calc(var(--nf-overlay-on, 1) * var(--nf-overlay-strength, 0.35) * 2.2) !important;
+  clip-path: var(--nf-crt-clip, none) !important;
+}
+#nixfox-crt-vignette {
+  all: initial !important;
+  position: fixed !important;
+  inset: 0 !important;
+  pointer-events: none !important;
+  z-index: 2147483641 !important;
+  display: block !important;
+  background:
+    radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.82) 100%),
+    linear-gradient(var(--nf-tint, rgba(255, 176, 0, 0.05)), var(--nf-tint, rgba(255, 176, 0, 0.05))) !important;
+  opacity: calc(var(--nf-overlay-on, 1) * var(--nf-vignette, 0.58) * 0.9) !important;
+  clip-path: var(--nf-crt-clip, none) !important;
+}
+#nixfox-crt-scan {
+  all: initial !important;
+  position: fixed !important;
+  inset: 0 !important;
+  pointer-events: none !important;
+  z-index: 2147483642 !important;
+  display: block !important;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 1px,
+    var(--nf-scanline, rgba(0, 0, 0, 0.55)) 2px,
+    rgba(0, 0, 0, 0) 3px
+  ) !important;
+  opacity: calc(var(--nf-overlay-on, 1) * var(--nf-overlay-strength, 0.35) * 0.95) !important;
+  clip-path: var(--nf-crt-clip, none) !important;
+}
+
+/* Page glass transparency --------------------------------------------------
+ * Elements marked by page-effects.js carry captured original colours in
+ * per-element --nf-g-* custom properties. The alpha is driven live by the
+ * GLASS slider CSS variables, so dragging the slider needs no rescan.
+ * Media (img/video/canvas/svg/photo backgrounds) are never marked. */
+html[data-nf-page-glass="on"][data-nf-glass="1"],
+html[data-nf-page-glass="on"] [data-nf-glass="1"][data-nf-glass="1"] {
+  color: color-mix(in srgb, var(--nf-g-fg, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
+  background-color: color-mix(in srgb, var(--nf-g-bg, transparent) var(--nf-page-alpha, 100%), transparent) !important;
+  border-top-color: color-mix(in srgb, var(--nf-g-bt, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
+  border-right-color: color-mix(in srgb, var(--nf-g-br, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
+  border-bottom-color: color-mix(in srgb, var(--nf-g-bb, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
+  border-left-color: color-mix(in srgb, var(--nf-g-bl, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
+  outline-color: color-mix(in srgb, var(--nf-g-outline, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
+  text-decoration-color: color-mix(in srgb, var(--nf-g-deco, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
+  column-rule-color: color-mix(in srgb, var(--nf-g-deco, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
+}
+html[data-nf-page-glass="on"][data-nf-glass="1"][data-nf-glass-img="1"],
+html[data-nf-page-glass="on"] [data-nf-glass="1"][data-nf-glass-img="1"][data-nf-glass="1"] {
+  background-image: var(--nf-g-bgimg, none) !important;
+}

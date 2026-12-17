@@ -54,10 +54,14 @@
       vars["--nf-glass-pct"] = "100%";
       vars["--nf-glass-pct-strong"] = "100%";
       vars["--nf-glass-pct-weak"] = "100%";
+      vars["--nf-page-alpha"] = "100%";
+      vars["--nf-page-alpha-strong"] = "100%";
     } else {
       vars["--nf-glass-pct"] = base + "%";
       vars["--nf-glass-pct-strong"] = Math.min(100, base + 15) + "%";
       vars["--nf-glass-pct-weak"] = Math.max(0, base - 25) + "%";
+      vars["--nf-page-alpha"] = base + "%";
+      vars["--nf-page-alpha-strong"] = Math.min(100, base + 20) + "%";
     }
     return vars;
   };

@@ -147,7 +147,7 @@ body::after {
 /* ----------------------------------------------------------------------- */
 
 .desktop {
-  height: 100vh;
+  height: calc(100vh - var(--nf-vim-statusbar-h, 24px));
   display: flex;
   flex-direction: column;
   position: relative;

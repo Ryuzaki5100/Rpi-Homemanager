@@ -45,7 +45,7 @@ body::after {
 }
 
 .sb {
-  height: 100vh;
+  height: calc(100vh - var(--nf-vim-statusbar-h, 24px));
   display: flex;
   flex-direction: column;
   background:

@@ -41,24 +41,6 @@
   let paletteNotice = "";
   let mruState = null;
   let glassOpen = false;
-  let glassSaveTimer = null;
-  let pageCrtReady = false;
-
-  function ensurePageCRT() {
-    if (pageCrtReady || typeof document === "undefined" || !document.documentElement) return;
-    const proto = typeof location !== "undefined" ? location.protocol : "";
-    if (proto !== "http:" && proto !== "https:" && proto !== "file:") return;
-    if (!document.getElementById("nixfox-crt-tint")) {
-      for (const id of ["nixfox-crt-tint", "nixfox-crt-vignette", "nixfox-crt-scan"]) {
-        const el = document.createElement("div");
-        el.id = id;
-        el.setAttribute("data-nixfox", "crt");
-        document.documentElement.appendChild(el);
-      }
-    }
-    pageCrtReady = true;
-  }
-
   const CATEGORY_ORDER = [
     "SEARCH",
     "TERMINAL",
@@ -534,46 +516,6 @@
   pointer-events: none !important;
 }
 
-/* NIXFOX page CRT layers injected on real websites (content script). */
-#nixfox-crt-tint {
-  all: initial !important;
-  position: fixed !important;
-  inset: 0 !important;
-  pointer-events: none !important;
-  z-index: 2147483640 !important;
-  display: block !important;
-  background: var(--nf-accent, #ffbb00) !important;
-  mix-blend-mode: color !important;
-  opacity: calc(var(--nf-overlay-on, 1) * var(--nf-overlay-strength, 0.35) * 2.2) !important;
-}
-#nixfox-crt-vignette {
-  all: initial !important;
-  position: fixed !important;
-  inset: 0 !important;
-  pointer-events: none !important;
-  z-index: 2147483641 !important;
-  display: block !important;
-  background:
-    radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.82) 100%),
-    linear-gradient(var(--nf-tint, rgba(255, 176, 0, 0.05)), var(--nf-tint, rgba(255, 176, 0, 0.05))) !important;
-  opacity: calc(var(--nf-overlay-on, 1) * var(--nf-vignette, 0.58) * 0.9) !important;
-}
-#nixfox-crt-scan {
-  all: initial !important;
-  position: fixed !important;
-  inset: 0 !important;
-  pointer-events: none !important;
-  z-index: 2147483642 !important;
-  display: block !important;
-  background: repeating-linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0) 0px,
-    rgba(0, 0, 0, 0) 1px,
-    var(--nf-scanline, rgba(0, 0, 0, 0.55)) 2px,
-    rgba(0, 0, 0, 0) 3px
-  ) !important;
-  opacity: calc(var(--nf-overlay-on, 1) * var(--nf-overlay-strength, 0.35) * 0.95) !important;
-}
 `;
 
   const HTML = `
@@ -680,8 +622,7 @@
     stateLabelEl = rootEl.querySelector("[data-nf-state-label]");
     footerThemeEl = rootEl.querySelector("[data-nf-footer-theme]");
 
-    const fallback = Nixfox.fallbackPayload ? Nixfox.fallbackPayload() : null;
-    if (!current && fallback) current = fallback;
+    if (!current && window.__nixfoxCachedPayload) current = window.__nixfoxCachedPayload;
     applyTheme();
 
     backdropEl.addEventListener("click", () => {
@@ -752,8 +693,12 @@
 
   function applyTheme() {
     if (!rootEl) return;
-    const p = current || (Nixfox.fallbackPayload && Nixfox.fallbackPayload());
-    if (p && Nixfox.applyTheme) {
+    const p = current;
+    if (!p) {
+      renderGlass();
+      return;
+    }
+    if (Nixfox.applyTheme) {
       Nixfox.applyTheme(rootEl, p.theme, (p.state && p.state.knobs) || {});
       // On real web pages, also expose the CSS variables on :root so the
       // userContent.css CRT overlay updates live with theme/knob changes.
@@ -763,11 +708,11 @@
         Nixfox.applyTheme(document.documentElement, p.theme, (p.state && p.state.knobs) || {});
       }
     }
-    if (stateLabelEl && p) {
+    if (stateLabelEl) {
       const preset = p.state && p.state.knobs ? p.state.knobs.preset : "";
       stateLabelEl.textContent = (p.state ? p.state.theme : "") + (preset ? " · " + preset : "");
     }
-    if (footerThemeEl && p) {
+    if (footerThemeEl) {
       footerThemeEl.textContent = "theme: " + (p.state ? p.state.theme : "");
     }
     renderGlass();
@@ -1135,7 +1080,8 @@
 
   function renderGlass() {
     if (!glassPanelEl || !glassToggleEl || !glassRangeEl) return;
-    const p = current || (Nixfox.fallbackPayload && Nixfox.fallbackPayload());
+    const p = current;
+    if (!p) return;
     const knobs = (p && p.state && p.state.knobs) || {};
     const on = knobs.transparency !== false;
     const level = Math.max(0, Math.min(100, Number(knobs.transparency_level != null ? knobs.transparency_level : 30)));
@@ -1185,7 +1131,7 @@
   }
 
   function commitTransparency(enabled, level, delayMs) {
-    const p = current || (Nixfox.fallbackPayload && Nixfox.fallbackPayload());
+    const p = current;
     if (!p || !p.state) return;
     current = {
       ok: true,
@@ -1430,7 +1376,6 @@
 
   function bootOverlay() {
     try {
-      ensurePageCRT();
       ensureRoot();
       refreshState();
     } catch (_e) {}

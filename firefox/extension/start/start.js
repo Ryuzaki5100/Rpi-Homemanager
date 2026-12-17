@@ -34,6 +34,7 @@
     if (!payload || !payload.ok) return;
     current = payload;
     Nixfox.applyTheme(document.documentElement, payload.theme, payload.state.knobs);
+    if (window.NixfoxBoot && window.NixfoxBoot.reveal) window.NixfoxBoot.reveal(payload);
     const themeLabel = (payload.theme && payload.theme.label) || payload.state.theme;
     const topTheme = $("#top-theme");
     if (topTheme) topTheme.textContent = payload.state.theme;
@@ -132,7 +133,8 @@
     const rows = $("#fetch-rows");
     const who = $("#fetch-who");
     if (!rows) return;
-    const payload = current || Nixfox.fallbackPayload();
+    const payload = current;
+    if (!payload) return;
     const state = payload.state;
     const themeLabel = (payload.theme && payload.theme.label) || state.theme;
     if (who) {
@@ -270,10 +272,6 @@
   function initOverlay() {
     if (!window.NixfoxOverlay) return;
     window.NixfoxOverlay.ensureRoot();
-    const fallback = Nixfox.fallbackPayload();
-    if (fallback) {
-      Nixfox.applyTheme(document.documentElement, fallback.theme, fallback.state.knobs);
-    }
     try {
       const port = browser.runtime.connect({ name: "start" });
       port.onMessage.addListener((msg) => {
@@ -295,9 +293,6 @@
     startArt();
     tickClock();
     setInterval(tickClock, 250);
-
-    const fallback = Nixfox.fallbackPayload();
-    if (fallback) applyPayload(fallback);
 
     const [stateRes, sysRes, info] = await Promise.all([
       sendBackground({ type: "getState" }),

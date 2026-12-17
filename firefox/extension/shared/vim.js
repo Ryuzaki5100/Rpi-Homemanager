@@ -121,6 +121,11 @@
 
   let rootEl = null;
   let modeEl = null;
+  let statusContextEl = null;
+  let themeEl = null;
+  let presetEl = null;
+  let glassEl = null;
+  let glassWrapEl = null;
   let cmdWrapEl = null;
   let cmdInputEl = null;
   let cmdStatusEl = null;
@@ -131,6 +136,9 @@
 
   let commandOpen = false;
   let hintState = null;
+  let visualState = null;
+  let statePayload = null;
+  let contextOverride = null;
   let compItems = [];
   let compSelected = 0;
 
@@ -142,7 +150,15 @@
     rootEl.id = "nixfox-vim-root";
     rootEl.setAttribute("data-nixfox-ui", "1");
     rootEl.innerHTML =
-      '<div class="nf-vim-mode" id="nf-vim-mode" data-mode="normal">NORMAL</div>' +
+      '<div class="nf-vim-statusbar" id="nf-vim-statusbar">' +
+      '<span class="nf-vim-mode" id="nf-vim-mode" data-mode="normal">NORMAL</span>' +
+      '<span class="nf-vim-st-context" id="nf-vim-context"></span>' +
+      '<span class="nf-vim-st-right">' +
+      '<span class="nf-vim-st-theme"><b id="nf-vim-theme">—</b></span>' +
+      '<span class="nf-vim-st-preset"><b id="nf-vim-preset">—</b></span>' +
+      '<span class="nf-vim-st-glass" id="nf-vim-glass-wrap" data-on="0"><b id="nf-vim-glass">off</b></span>' +
+      "</span>" +
+      "</div>" +
       '<div class="nf-vim-hints nf-vim-hidden" id="nf-vim-hints"></div>' +
       '<div class="nf-vim-toast nf-vim-hidden" id="nf-vim-toast"></div>' +
       '<div class="nf-vim-cmdwrap nf-vim-hidden" id="nf-vim-cmdwrap">' +
@@ -155,6 +171,11 @@
       "</div>";
     parent.appendChild(rootEl);
     modeEl = rootEl.querySelector("#nf-vim-mode");
+    statusContextEl = rootEl.querySelector("#nf-vim-context");
+    themeEl = rootEl.querySelector("#nf-vim-theme");
+    presetEl = rootEl.querySelector("#nf-vim-preset");
+    glassEl = rootEl.querySelector("#nf-vim-glass");
+    glassWrapEl = rootEl.querySelector("#nf-vim-glass-wrap");
     cmdWrapEl = rootEl.querySelector("#nf-vim-cmdwrap");
     cmdInputEl = rootEl.querySelector("#nf-vim-cmdinput");
     cmdStatusEl = rootEl.querySelector("#nf-vim-cmdstatus");
@@ -179,37 +200,129 @@
         }, 0);
       });
     }
+    if (!statePayload && window.__nixfoxCachedPayload) statePayload = window.__nixfoxCachedPayload;
     setModeBadge(computeMode());
+    renderStatusInfo();
+    renderStatusContext();
     return rootEl;
+  }
+
+  // -----------------------------------------------------------------------
+  // Status bar (theme/context/mode)
+  // -----------------------------------------------------------------------
+
+  function applyStatePayload(payload) {
+    if (!payload || !payload.ok || !payload.state) return;
+    statePayload = payload;
+    renderStatusInfo();
+  }
+
+  function renderStatusInfo() {
+    if (!themeEl && !presetEl && !glassEl) return;
+    const p = statePayload;
+    const knobs = (p && p.state && p.state.knobs) || {};
+    const themeName =
+      (p && p.state && p.state.theme) || (p && p.theme && p.theme.name) || "—";
+    if (themeEl) themeEl.textContent = themeName;
+    if (presetEl) presetEl.textContent = (p && knobs.preset) || "custom";
+    const on = !!p && knobs.transparency !== false && Number(knobs.transparency_level || 0) > 0;
+    if (glassEl) glassEl.textContent = on ? Number(knobs.transparency_level || 0) + "%" : "off";
+    if (glassWrapEl) glassWrapEl.setAttribute("data-on", on ? "1" : "0");
+  }
+
+  function pageContextText() {
+    if (contextOverride != null) return contextOverride;
+    if (surface === "start") return "tty0 · NIXFOX";
+    if (surface === "sidebar") return "tab tree";
+    if (surface === "terminal") return "terminal";
+    if (surface === "extension") return document.title || "NIXFOX";
+    let base = "";
+    try {
+      if (location.protocol === "file:") {
+        base = decodeURIComponent(location.pathname || "");
+      } else {
+        const host = (location.hostname || "").replace(/^www\./, "");
+        const path = location.pathname && location.pathname !== "/" ? location.pathname : "";
+        base = host + path;
+      }
+    } catch (_e) {
+      base = "";
+    }
+    let title = "";
+    try {
+      title = (document.title || "").trim().replace(/\s+/g, " ");
+    } catch (_e) {}
+    if (title.length > 96) title = title.slice(0, 96) + "…";
+    return base + (title ? " · " + title : "");
+  }
+
+  function renderStatusContext() {
+    if (!statusContextEl) return;
+    let text = pageContextText();
+    if (visualState) {
+      let count = 0;
+      try {
+        const sel = window.getSelection();
+        if (sel) count = sel.toString().length;
+      } catch (_e) {}
+      text = "VISUAL · " + count + " chars" + (text ? " · " + text : "");
+    }
+    statusContextEl.textContent = text;
+  }
+
+  function setContext(text) {
+    contextOverride = text == null ? null : String(text);
+    renderStatusContext();
+  }
+
+  function connectState() {
+    if (!statePayload && window.__nixfoxCachedPayload) applyStatePayload(window.__nixfoxCachedPayload);
+    try {
+      if (typeof browser !== "undefined" && browser.runtime && browser.runtime.onMessage) {
+        browser.runtime.onMessage.addListener((msg) => {
+          if (msg && msg.type === "stateChanged" && msg.payload && msg.payload.ok) {
+            applyStatePayload(msg.payload);
+          }
+        });
+      }
+    } catch (_e) {}
+    sendBackground({ type: "getState" }).then((res) => {
+      if (res && res.ok) applyStatePayload(res);
+    });
   }
 
   function computeMode() {
     if (commandOpen) return "command";
     if (hintState) return "hint";
+    if (visualState) return "visual";
+    if (surface === "terminal") return "terminal";
     const active = deepActiveElement();
-    if (isEditableElement(active) && !isVimUiNode(active)) return "insert";
+    const editable = isEditableElement(active) && !isVimUiNode(active);
+    if (surface === "sidebar") return editable ? "insert" : "tree";
+    if (editable) return "insert";
     return "normal";
   }
 
+  const MODE_TEXT = {
+    normal: "NORMAL",
+    insert: "INSERT",
+    visual: "VISUAL",
+    command: "COMMAND",
+    hint: "HINT",
+    tree: "TREE",
+    terminal: "TERMINAL",
+  };
+
   function setModeBadge(mode) {
     if (!modeEl) return;
-    const text =
-      mode === "insert"
-        ? "INSERT"
-        : mode === "command"
-          ? "COMMAND"
-          : mode === "hint"
-            ? "HINT"
-            : "NORMAL";
-    modeEl.textContent = text;
-    modeEl.setAttribute("data-mode", mode);
+    const key = MODE_TEXT[mode] ? mode : "normal";
+    modeEl.textContent = MODE_TEXT[key];
+    modeEl.setAttribute("data-mode", key);
   }
 
   function updateMode() {
-    if (surface === "sidebar" || surface === "terminal") {
-      // hidden by CSS on these surfaces; still keep state accurate.
-    }
     setModeBadge(computeMode());
+    renderStatusContext();
   }
 
   function showToast(text, isError, ms) {
@@ -242,6 +355,8 @@
     { name: "tabopen", desc: "Open URL in new tab: tabopen <url>" },
     { name: "search", desc: "DuckDuckGo search: search <query>" },
     { name: "reload", desc: "Reload current tab" },
+    { name: "back", desc: "Go back in history (H)" },
+    { name: "forward", desc: "Go forward in history (L)" },
     { name: "tabclose", desc: "Close current tab" },
     { name: "mru", desc: "Open the recent-tab MRU HUD" },
     { name: "reset", desc: "Reset theme + CRT knobs" },
@@ -425,6 +540,7 @@
       return;
     }
     cancelHints();
+    if (visualState) exitVisual(true);
     ensureUi();
     if (!cmdInputEl) return;
     commandOpen = true;
@@ -653,6 +769,7 @@
   }
 
   function focusFirstInput() {
+    if (visualState) exitVisual(true);
     const candidates = Array.from(
       document.querySelectorAll(
         'input, textarea, select, [contenteditable="true"], [contenteditable=""]'
@@ -731,6 +848,7 @@
 
   function startHints(newTab) {
     cancelHints();
+    if (visualState) exitVisual(true);
     ensureUi();
     if (!hintsEl) return;
     const els = hintCandidates();
@@ -1001,6 +1119,261 @@
   }
 
   // -----------------------------------------------------------------------
+  // Visual mode: v starts a DOM text selection; hjkl/arrows/w/b extend it,
+  // y copies the selection and Esc exits.
+  // -----------------------------------------------------------------------
+
+  function firstTextNodeIn(el) {
+    if (!el || el.nodeType !== 1) return null;
+    try {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.data || !node.data.trim()) return NodeFilter.FILTER_REJECT;
+          const parent = node.parentElement;
+          if (!parent || isVimUiNode(parent)) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
+      return walker.nextNode();
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  function findVisualStart() {
+    try {
+      const points = [
+        [0.5, 0.35],
+        [0.5, 0.5],
+        [0.33, 0.3],
+        [0.66, 0.45],
+        [0.5, 0.2],
+        [0.25, 0.6],
+      ];
+      for (const [fx, fy] of points) {
+        const x = Math.max(1, Math.min(window.innerWidth - 1, Math.round(window.innerWidth * fx)));
+        const y = Math.max(1, Math.min(window.innerHeight - 1, Math.round(window.innerHeight * fy)));
+        let pos = null;
+        if (document.caretPositionFromPoint) {
+          pos = document.caretPositionFromPoint(x, y);
+        } else if (document.caretRangeFromPoint) {
+          const r = document.caretRangeFromPoint(x, y);
+          if (r) pos = { offsetNode: r.startContainer, offset: r.startOffset };
+        }
+        if (!pos || !pos.offsetNode) continue;
+        let node = pos.offsetNode;
+        let offset = pos.offset || 0;
+        if (node.nodeType === 1) {
+          const text = firstTextNodeIn(node);
+          if (!text) continue;
+          node = text;
+          offset = 0;
+        }
+        if (node.nodeType !== 3 || !node.data) continue;
+        const parent = node.parentElement;
+        if (!parent || isVimUiNode(parent)) continue;
+        if (offset > node.data.length) offset = node.data.length;
+        return { node, offset };
+      }
+    } catch (_e) {}
+    try {
+      const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.data || !node.data.trim()) return NodeFilter.FILTER_REJECT;
+          const parent = node.parentElement;
+          if (!parent || isVimUiNode(parent)) return NodeFilter.FILTER_REJECT;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const rect = range.getBoundingClientRect();
+          if (!rect || rect.width < 1 || rect.height < 1) return NodeFilter.FILTER_REJECT;
+          if (rect.bottom < 2 || rect.top > window.innerHeight - 2) return NodeFilter.FILTER_REJECT;
+          if (rect.right < 2 || rect.left > window.innerWidth - 2) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
+      const node = walker.nextNode();
+      if (node) return { node, offset: 0 };
+    } catch (_e2) {}
+    return null;
+  }
+
+  function startVisual() {
+    if (visualState) {
+      exitVisual(true);
+      return true;
+    }
+    let sel = null;
+    try {
+      sel = window.getSelection();
+    } catch (_e) {}
+    if (!sel) return false;
+    let hasSelection = false;
+    try {
+      hasSelection =
+        sel.rangeCount > 0 &&
+        !sel.isCollapsed &&
+        !!sel.anchorNode &&
+        !isVimUiNode(sel.anchorNode);
+    } catch (_e) {}
+    if (!hasSelection) {
+      const start = findVisualStart();
+      if (!start) {
+        showToast("visual: no selectable text here", true, 1200);
+        return false;
+      }
+      try {
+        const range = document.createRange();
+        range.setStart(start.node, start.offset);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      } catch (_e) {
+        showToast("visual: could not start selection", true, 1200);
+        return false;
+      }
+    }
+    visualState = { anchorNode: sel.anchorNode, anchorOffset: sel.anchorOffset };
+    updateMode();
+    return true;
+  }
+
+  function exitVisual(clearSelection) {
+    if (!visualState) return;
+    visualState = null;
+    if (clearSelection !== false) {
+      try {
+        const sel = window.getSelection();
+        if (sel) sel.removeAllRanges();
+      } catch (_e) {}
+    }
+    updateMode();
+  }
+
+  function ensureVisualCaretVisible(sel) {
+    try {
+      const node = sel.focusNode;
+      if (!node) return;
+      let rect = null;
+      if (node.nodeType === 3 && node.data) {
+        const len = node.data.length;
+        let off = Math.max(0, Math.min(sel.focusOffset || 0, len));
+        if (len > 0) {
+          const a = Math.min(Math.max(0, off - 1), len - 1);
+          const range = document.createRange();
+          range.setStart(node, a);
+          range.setEnd(node, a + 1);
+          rect = range.getBoundingClientRect();
+        }
+      } else if (node.nodeType === 1) {
+        rect = node.getBoundingClientRect();
+      }
+      if (!rect || (rect.width === 0 && rect.height === 0)) {
+        const el = node.nodeType === 3 ? node.parentElement : node;
+        if (el && el.getBoundingClientRect) rect = el.getBoundingClientRect();
+      }
+      if (!rect) return;
+      const statusH = 24;
+      const bottomLimit = window.innerHeight - statusH;
+      if (rect.top < 16) window.scrollBy(0, rect.top - 48);
+      else if (rect.bottom > bottomLimit - 8) window.scrollBy(0, rect.bottom - bottomLimit + 48);
+    } catch (_e) {}
+  }
+
+  function extendVisual(key) {
+    let sel;
+    try {
+      sel = window.getSelection();
+    } catch (_e) {
+      return false;
+    }
+    if (!sel || !sel.rangeCount) return false;
+    let dir = "";
+    let gran = "character";
+    if (key === "h" || key === "ArrowLeft") dir = "backward";
+    else if (key === "l" || key === "ArrowRight") dir = "forward";
+    else if (key === "j" || key === "ArrowDown") {
+      dir = "forward";
+      gran = "line";
+    } else if (key === "k" || key === "ArrowUp") {
+      dir = "backward";
+      gran = "line";
+    } else if (key === "w") {
+      dir = "forward";
+      gran = "word";
+    } else if (key === "b") {
+      dir = "backward";
+      gran = "word";
+    } else {
+      return false;
+    }
+    try {
+      sel.modify("extend", dir, gran);
+    } catch (_e) {
+      try {
+        sel.modify("extend", dir === "forward" ? "right" : "left", gran);
+      } catch (_e2) {}
+    }
+    ensureVisualCaretVisible(sel);
+    renderStatusContext();
+    return true;
+  }
+
+  async function yankVisual() {
+    let text = "";
+    try {
+      const sel = window.getSelection();
+      if (sel) text = sel.toString();
+    } catch (_e) {}
+    if (!text) {
+      showToast("visual: nothing selected", true, 1200);
+      exitVisual(true);
+      return;
+    }
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch (_e) {}
+    if (!ok) {
+      try {
+        ok = document.execCommand("copy");
+      } catch (_e) {}
+    }
+    exitVisual(true);
+    showToast(ok ? "yanked " + text.length + " chars" : "copy failed", !ok, 1400);
+  }
+
+  function handleVisualKeydown(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const key = e.key;
+    if (key === "Escape" || key === "v") {
+      consume(e);
+      exitVisual(true);
+      return true;
+    }
+    if (key === "y") {
+      consume(e);
+      yankVisual();
+      return true;
+    }
+    if ("hjklwb".includes(key) && key.length === 1) {
+      consume(e);
+      extendVisual(key);
+      return true;
+    }
+    if (key === "ArrowLeft" || key === "ArrowRight" || key === "ArrowUp" || key === "ArrowDown") {
+      consume(e);
+      extendVisual(key);
+      return true;
+    }
+    // Any other key leaves visual mode and is handled normally.
+    exitVisual(true);
+    return false;
+  }
+
+  // -----------------------------------------------------------------------
   // Normal-mode keys
   // -----------------------------------------------------------------------
 
@@ -1206,6 +1579,21 @@
         consume(e);
         runCommandLine("reload");
         return;
+      case "H":
+        consume(e);
+        runCommandLine("back");
+        return;
+      case "L":
+        consume(e);
+        runCommandLine("forward");
+        return;
+      case "v":
+        if (!e.shiftKey) {
+          consume(e);
+          startVisual();
+          return;
+        }
+        break;
       case "Escape": {
         clearPrefixes();
         const overlay = getOverlay();
@@ -1283,6 +1671,9 @@
       return;
     }
     if (e.isComposing) return;
+    if (visualState) {
+      if (handleVisualKeydown(e)) return;
+    }
     const active = deepActiveElement();
     const editable = isEditableElement(active) && !isVimUiNode(active);
     if (editable) {
@@ -1298,10 +1689,36 @@
     mouseSeen = true;
   }
 
+  let contextObserversReady = false;
+  function installContextObservers() {
+    if (contextObserversReady) return;
+    contextObserversReady = true;
+    try {
+      const head = document.head || document.documentElement;
+      if (head && window.MutationObserver) {
+        const titleMo = new MutationObserver(() => renderStatusContext());
+        titleMo.observe(head, { childList: true, subtree: true, characterData: true });
+      }
+    } catch (_e) {}
+    window.addEventListener("popstate", renderStatusContext);
+    window.addEventListener("hashchange", renderStatusContext);
+    window.addEventListener("pageshow", renderStatusContext);
+    document.addEventListener("selectionchange", () => {
+      if (visualState) renderStatusContext();
+    });
+    document.addEventListener(
+      "mousedown",
+      () => {
+        if (visualState) exitVisual(false);
+      },
+      true
+    );
+  }
+
   function initPage() {
-    if (surface === "sidebar" || surface === "terminal") return;
     ensureUi();
     updateMode();
+    installContextObservers();
   }
 
   // -----------------------------------------------------------------------
@@ -1340,16 +1757,11 @@
     if (hintState) cancelHints();
   });
 
-  if (document.readyState === "complete") {
-    initPage();
+  connectState();
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initPage, { once: true });
   } else {
-    window.addEventListener(
-      "load",
-      () => {
-        initPage();
-      },
-      { once: true }
-    );
+    initPage();
   }
 
   window.NixfoxVim = {
@@ -1366,7 +1778,12 @@
     runCommandLine,
     focusFirstInput,
     startHints,
-    isCommandOpen: () => commandOpen,
+    setContext,
     updateMode,
+    isCommandOpen: () => commandOpen,
+    isVisual: () => !!visualState,
+    startVisual,
+    exitVisual,
+    getMode: computeMode,
   };
 })();

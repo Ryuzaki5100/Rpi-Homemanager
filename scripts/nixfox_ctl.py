@@ -295,6 +295,21 @@ def glass_percentages(knobs: dict) -> tuple[str, str, str]:
     return (f"{base}%", f"{strong}%", f"{weak}%")
 
 
+def page_alpha_percentages(knobs: dict) -> tuple[str, str]:
+    """Return (alpha, alpha-strong) percentages for non-media page content.
+
+    `--nf-page-alpha` drives surfaces/backgrounds; `--nf-page-alpha-strong`
+    keeps text and borders slightly more opaque. Transparency off or level 0
+    yields 100%/100% (opaque), level 100 yields 0%/20%.
+    """
+    if not knobs.get("transparency", True):
+        return ("100%", "100%")
+    level = clamp(int(knobs.get("transparency_level", 30)), 0, 100)
+    base = clamp(100 - level, 0, 100)
+    strong = clamp(base + 20, 0, 100)
+    return (f"{base}%", f"{strong}%")
+
+
 def knobs_css(knobs: dict) -> str:
     scan = int(knobs.get("scanlines", 45)) / 100
     bloom = int(knobs.get("bloom", 45)) / 100
@@ -305,6 +320,7 @@ def knobs_css(knobs: dict) -> str:
     curvature = 1 if knobs.get("curvature", False) else 0
     bezel = 1 if knobs.get("bezel", True) else 0
     glass, glass_strong, glass_weak = glass_percentages(knobs)
+    page_alpha, page_alpha_strong = page_alpha_percentages(knobs)
     transparency = 1 if knobs.get("transparency", True) else 0
     return "\n".join(
         [
@@ -321,6 +337,8 @@ def knobs_css(knobs: dict) -> str:
             f"  --nf-glass-pct: {glass};",
             f"  --nf-glass-pct-strong: {glass_strong};",
             f"  --nf-glass-pct-weak: {glass_weak};",
+            f"  --nf-page-alpha: {page_alpha};",
+            f"  --nf-page-alpha-strong: {page_alpha_strong};",
         ]
     )
 

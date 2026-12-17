@@ -67,11 +67,28 @@
     });
   }
 
+  const STATE_CACHE_KEY = "nixfoxStateCache";
+
+  function persistCache(payload) {
+    if (!payload || !payload.ok || !payload.state || !payload.theme) return;
+    try {
+      const data = {
+        ok: true,
+        state: payload.state,
+        theme: payload.theme,
+        themes: payload.themes || [],
+        defaults: payload.defaults || null,
+      };
+      self.localStorage.setItem(STATE_CACHE_KEY, JSON.stringify(data));
+    } catch (_e) {}
+  }
+
   async function getState(fresh) {
     if (!fresh && cached && cached._fresh) return cached;
     const res = await nativeCall({ cmd: "getState" });
     if (res && res.ok) {
       cached = Object.assign({}, res, { _fresh: true });
+      persistCache(cached);
     } else if (!cached) {
       cached = Nixfox.fallbackPayload ? Nixfox.fallbackPayload() : { ok: true };
     }
@@ -79,7 +96,10 @@
   }
 
   function broadcastState(payload) {
-    if (payload && payload.ok) cached = Object.assign({}, payload, { _fresh: true });
+    if (payload && payload.ok) {
+      cached = Object.assign({}, payload, { _fresh: true });
+      persistCache(cached);
+    }
     try {
       browser.runtime.sendMessage({ type: "stateChanged", payload }).catch(() => {});
     } catch (_e) {}
@@ -160,7 +180,7 @@
         // Extension pages can use the port for direct requests; runtime
         // messaging covers most cases, but keep this for completeness.
         if (msg && msg.type === "getState") {
-          getState(true).then((payload) => { try { port.postMessage({ type: "state", payload }); } catch (_e) {} });
+          getState(false).then((payload) => { try { port.postMessage({ type: "state", payload }); } catch (_e) {} });
         }
       });
     } else if (port.name === "sidebar") {
@@ -735,6 +755,36 @@
         await browser.tabs.update(active.id, { url });
         return { ok: true, notice: "Searching DuckDuckGo: " + rest };
       }
+      case "back":
+      case "history-back": {
+        if (!active) return { ok: false, error: "no active tab" };
+        try {
+          if (browser.tabs.goBack) {
+            await browser.tabs.goBack(active.id);
+            return { ok: true };
+          }
+        } catch (_e) {}
+        try {
+          await browser.tabs.executeScript(active.id, { code: "history.back()" });
+          return { ok: true };
+        } catch (_e2) {}
+        return { ok: false, error: "no back history" };
+      }
+      case "forward":
+      case "history-forward": {
+        if (!active) return { ok: false, error: "no active tab" };
+        try {
+          if (browser.tabs.goForward) {
+            await browser.tabs.goForward(active.id);
+            return { ok: true };
+          }
+        } catch (_e) {}
+        try {
+          await browser.tabs.executeScript(active.id, { code: "history.forward()" });
+          return { ok: true };
+        } catch (_e2) {}
+        return { ok: false, error: "no forward history" };
+      }
       case "reload":
         if (active) await browser.tabs.reload(active.id);
         return { ok: true, notice: "Reloaded" };
@@ -753,7 +803,7 @@
         return {
           ok: true,
           notice:
-            "terminal · terminalapp · ghostty · palette · sidebar · glass · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · tabclose · mru · reset",
+            "terminal · terminalapp · ghostty · palette · sidebar · glass · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · back · forward · tabclose · mru · reset",
         };
       default:
         return { ok: false, error: "unknown command: " + cmd + " (try :help)" };
@@ -783,7 +833,7 @@
     if (!message || typeof message !== "object") return undefined;
     switch (message.type) {
       case "getState":
-        return await getState(true);
+        return await getState(false);
       case "setTransparency": {
         const enabled = !!message.enabled;
         const level = Math.max(0, Math.min(100, Number(message.level) || 0));

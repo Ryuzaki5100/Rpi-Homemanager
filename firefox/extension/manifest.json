@@ -2,13 +2,15 @@
   "manifest_version": 2,
   "name": "NIXFOX",
   "version": "0.1.0",
-  "description": "Retro-futuristic CRT browser surfaces for NIXFOX: start page, tab tree, palette, MRU HUD, native Vim layer and terminal.",
+  "description": "Retro-futuristic CRT browser surfaces for NIXFOX: native Vim layer, status bar, CRT media-safe page effects, page glass, start page, tab tree, palette, MRU HUD and terminal.",
   "browser_specific_settings": {
     "gecko": {
       "id": "nixfox@ryuzaki.dev",
       "strict_min_version": "115.0",
       "data_collection_permissions": {
-        "required": ["none"]
+        "required": [
+          "none"
+        ]
       }
     }
   },
@@ -45,18 +47,30 @@
   },
   "content_scripts": [
     {
-      "matches": ["http://*/*", "https://*/*", "file:///*"],
+      "matches": [
+        "http://*/*",
+        "https://*/*",
+        "file:///*"
+      ],
       "js": [
         "shared/themes.js",
         "shared/common.js",
+        "shared/page-effects.js",
         "shared/vim.js"
       ],
-      "css": ["shared/vim.css"],
+      "css": [
+        "shared/page-effects.css",
+        "shared/vim.css"
+      ],
       "run_at": "document_start",
       "all_frames": false
     },
     {
-      "matches": ["http://*/*", "https://*/*", "file:///*"],
+      "matches": [
+        "http://*/*",
+        "https://*/*",
+        "file:///*"
+      ],
       "js": [
         "shared/themes.js",
         "shared/common.js",
@@ -68,11 +82,15 @@
   ],
   "commands": {
     "open-palette": {
-      "suggested_key": { "default": "Alt+Shift+P" },
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
       "description": "Open the NIXFOX command palette"
     },
     "cycle-recent": {
-      "suggested_key": { "default": "Alt+Shift+M" },
+      "suggested_key": {
+        "default": "Alt+Shift+M"
+      },
       "description": "Cycle recent tabs (MRU HUD)"
     }
   },

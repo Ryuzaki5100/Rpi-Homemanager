@@ -35,6 +35,7 @@
     if (!payload || !payload.ok) return;
     current = payload;
     Nixfox.applyTheme(document.documentElement, payload.theme, payload.state.knobs);
+    if (window.NixfoxBoot && window.NixfoxBoot.reveal) window.NixfoxBoot.reveal(payload);
   }
 
   async function refreshState() {
@@ -318,6 +319,11 @@
         const active = tabs.find((t) => t.active);
         info.textContent = "WIN " + (win.id % 100) + " · " + tabs.length;
         info.title = win.title || "";
+      }
+      if (window.NixfoxVim && window.NixfoxVim.setContext) {
+        window.NixfoxVim.setContext(
+          "WIN " + (win.id % 100) + " · " + tabs.length + (tabs.length === 1 ? " tab" : " tabs")
+        );
       }
       try {
         const windows = await browser.windows.getAll({ populate: true, windowTypes: ["normal"] });
@@ -863,8 +869,6 @@
   }
 
   async function init() {
-    const fallback = Nixfox.fallbackPayload ? Nixfox.fallbackPayload() : null;
-    if (fallback) applyTheme(fallback);
     await Promise.all([loadCollapsed(), loadContainers(), refreshState()]);
     setupPortAndState();
     setupFilter();

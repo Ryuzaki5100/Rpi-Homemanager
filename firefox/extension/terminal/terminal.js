@@ -205,6 +205,7 @@
     const theme = payload.theme || {};
     const knobs = (payload.state && payload.state.knobs) || {};
     Nixfox.applyTheme(document.documentElement, theme, knobs);
+    if (window.NixfoxBoot && window.NixfoxBoot.reveal) window.NixfoxBoot.reveal(payload);
     if (themeLabelEl) {
       themeLabelEl.textContent =
         (payload.state && payload.state.theme) || theme.label || "retro-orange";
@@ -220,8 +221,6 @@
   }
 
   function connectStatePort() {
-    const fallback = Nixfox.fallbackPayload ? Nixfox.fallbackPayload() : null;
-    if (fallback) applyPayload(fallback);
     try {
       const port = browser.runtime.connect({ name: "terminal" });
       port.onMessage.addListener((msg) => {
@@ -483,6 +482,15 @@
         "pane " + (idx >= 0 ? idx + 1 : 1) + "/" + total + " · " + (panes.size) + " shells";
       if (zoomPaneId) text += " · zoomed";
       paneInfoEl.textContent = text;
+    }
+    if (window.NixfoxVim && window.NixfoxVim.setContext) {
+      let ctx =
+        (total === 1 ? "1 pane" : total + " panes") +
+        " · " +
+        panes.size +
+        (panes.size === 1 ? " shell" : " shells");
+      if (zoomPaneId) ctx += " · zoomed";
+      window.NixfoxVim.setContext(ctx);
     }
   }
 
