@@ -19,6 +19,8 @@
   let dragTabId = null;
   let dragTarget = null;
   let mruHud = null;
+  let hideDiscarded = false;
+  let helpOpen = false;
   let throbberTimer = null;
   let spinnerIndex = 0;
   const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -141,9 +143,18 @@
     const foldGlyph = hasChildren ? (isCollapsed ? "▸" : "▾") : " ";
     const connector = depth === 0 ? "" : prefix + (isLast ? "└─" : "├─");
     const audio = tab.muted ? "✕♪" : tab.audible ? "♪" : "";
+    // git-status-like markers (neo-tree): loading, audio, pinned, discarded.
+    const marks =
+      (tab.status === "loading" ? '<span class="mk mk-load" title="loading">◌</span>' : "") +
+      (audio ? '<span class="mk mk-audio" title="audio">' + audio + "</span>" : "") +
+      (tab.pinned ? '<span class="mk mk-pin" title="pinned">◆</span>' : "") +
+      (tab.discarded ? '<span class="mk mk-disc" title="discarded (unloaded)">○</span>' : "");
     const classes = ["sb-row"];
     if (isActive) classes.push("active");
     if (isCursor) classes.push("cursor");
+    if (tab.discarded) classes.push("discarded");
+    if (tab.status === "loading") classes.push("loading");
+    if (tab.pinned) classes.push("pinned");
     return (
       '<div class="' +
       classes.join(" ") +
@@ -162,11 +173,14 @@
       '<span class="sb-connector">' +
       Nixfox.escapeHtml(connector) +
       "</span>" +
+      (hasChildren ? '<span class="sb-icon folder">' + (isCollapsed ? "▤" : "▥") + "</span>" : "") +
       faviconHtml(tab) +
       '<span class="row-title">' +
       markTitle(tab.title || tab.url || "(untitled)") +
       "</span>" +
-      (audio ? '<span class="row-audio">' + audio + "</span>" : "") +
+      '<span class="sb-marks">' +
+      marks +
+      "</span>" +
       '<button class="row-close" type="button" title="Close tab" data-close="' +
       tab.id +
       '">×</button>' +
@@ -180,9 +194,11 @@
     const rows = [];
     visibleRows = [];
     const filterActive = filterText.length > 0;
+    const all = tabs;
+    const shown = hideDiscarded ? all.filter((t) => !t.discarded || t.active) : all;
 
     if (filterActive) {
-      const matched = tabs.filter(matchesFilter);
+      const matched = shown.filter(matchesFilter);
       rows.push('<div class="sb-section">MATCHES · ' + matched.length + "</div>");
       for (const tab of matched) {
         rows.push(rowHtml(tab, "", true, 0, false, false));
@@ -190,8 +206,8 @@
       }
       if (!matched.length) rows.push('<div class="sb-empty">no tabs match "' + Nixfox.escapeHtml(filterText) + '"</div>');
     } else {
-      const pinned = tabs.filter((t) => t.pinned).sort((a, b) => a.index - b.index);
-      const unpinned = tabs.filter((t) => !t.pinned);
+      const pinned = shown.filter((t) => t.pinned).sort((a, b) => a.index - b.index);
+      const unpinned = shown.filter((t) => !t.pinned);
       if (pinned.length) {
         rows.push('<div class="sb-section">◆ PINNED</div>');
         for (const tab of pinned) {
@@ -234,7 +250,7 @@
         }
       }
 
-      if (!tabs.length) rows.push('<div class="sb-empty">no tabs in this window</div>');
+      if (!shown.length) rows.push('<div class="sb-empty">no tabs in this window</div>');
 
       if (otherWindows.length) {
         rows.push(
@@ -274,7 +290,10 @@
       });
     });
     const countEl = $("#tab-count");
-    if (countEl) countEl.textContent = tabs.length + (tabs.length === 1 ? " tab" : " tabs");
+    if (countEl) {
+      countEl.textContent =
+        shown.length + (shown.length === 1 ? " tab" : " tabs") + (all.length !== shown.length ? " (" + (all.length - shown.length) + " hidden)" : "");
+    }
     updateThrobber();
   }
 
@@ -467,6 +486,13 @@
       }
       return;
     }
+    if (helpOpen) {
+      // Any key closes the help float (? and Escape included).
+      e.preventDefault();
+      e.stopPropagation();
+      toggleHelp(false);
+      return;
+    }
     if (e.key === ":" && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       if (window.NixfoxVim && window.NixfoxVim.openCommandBar) {
@@ -567,21 +593,48 @@
       const row = selectedRow();
       if (row && row.kind === "tab") togglePin(row.id);
     } else if (key === "h" || key === "ArrowLeft") {
+      // neo-tree: collapse an open node, otherwise jump to the parent.
       e.preventDefault();
       const row = selectedRow();
-      if (row && row.kind === "tab" && !collapsed.has(row.id)) {
-        collapsed.add(row.id);
-        saveCollapsed();
-        render();
+      if (row && row.kind === "tab") {
+        const hasKids = tabs.some((t) => t.openerTabId === row.id && !t.pinned);
+        if (hasKids && !collapsed.has(row.id)) {
+          collapsed.add(row.id);
+          saveCollapsed();
+          render();
+        } else if (row.tab.openerTabId != null && visibleRows.some((r) => r.kind === "tab" && r.id === row.tab.openerTabId)) {
+          cursorId = row.tab.openerTabId;
+          moveCursor(0);
+        }
       }
     } else if (key === "l" || key === "ArrowRight") {
+      // neo-tree: expand a closed node, otherwise open the tab.
       e.preventDefault();
       const row = selectedRow();
       if (row && row.kind === "tab" && collapsed.has(row.id)) {
         collapsed.delete(row.id);
         saveCollapsed();
         render();
+      } else {
+        activateCursor();
       }
+    } else if (key === "a") {
+      e.preventDefault();
+      browser.tabs.create({}).catch(() => {});
+    } else if (key === "d") {
+      e.preventDefault();
+      const row = selectedRow();
+      if (row && row.kind === "tab") closeTab(row.id);
+    } else if (key === "H") {
+      e.preventDefault();
+      hideDiscarded = !hideDiscarded;
+      render();
+    } else if (key === "R") {
+      e.preventDefault();
+      refreshData();
+    } else if (key === "q") {
+      e.preventDefault();
+      sendBackground({ type: "toggleSidebar" });
     } else if (key === "z") {
       e.preventDefault();
       const row = selectedRow();
@@ -605,8 +658,16 @@
         sendBackground({ type: "focusContent" });
       }
     } else if (key === "?") {
-      // no-op; footer lists keys
+      e.preventDefault();
+      toggleHelp();
     }
+  }
+
+  function toggleHelp(force) {
+    const el = $("#sb-help");
+    if (!el) return;
+    helpOpen = typeof force === "boolean" ? force : !helpOpen;
+    el.hidden = !helpOpen;
   }
 
   function clearFilter() {

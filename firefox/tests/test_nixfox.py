@@ -7,7 +7,7 @@ from selenium.webdriver import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 
-from conftest import SOLID
+from conftest import SOLID, hint_tags
 
 
 @pytest.fixture
@@ -94,9 +94,7 @@ def test_cmd_p_not_hijacked(inputs):
 
 
 def hint_count(d):
-    return d.execute_script(
-        "var h=document.getElementById('nf-vim-hints');"
-        "return h?h.querySelectorAll('*').length:0")
+    return len(hint_tags(d))
 
 
 @pytest.fixture
@@ -111,17 +109,17 @@ def hints(nixfox_loaded, page):
 
 def hint_labels_over(d, selector_js):
     """Does any hint box overlap the element found by selector_js (top-frame rect)?"""
-    return d.execute_script("""
+    r = d.execute_script("""
       var el = (function(){ %s })();
-      if (!el) return false;
+      if (!el) return null;
       var r = el.getBoundingClientRect();
-      var hs = document.querySelectorAll('#nf-vim-hints > *');
-      for (var h of hs) {
-        var b = h.getBoundingClientRect();
-        if (b.right >= r.left - 12 && b.left <= r.right + 12 &&
-            b.bottom >= r.top - 12 && b.top <= r.bottom + 12) return true;
-      }
-      return false;""" % selector_js)
+      return [r.left, r.top, r.right, r.bottom];""" % selector_js)
+    if not r:
+        return False
+    for t in hint_tags(d):
+        if t[5] >= r[0] - 12 and t[3] <= r[2] + 12 and t[6] >= r[1] - 12 and t[4] <= r[3] + 12:
+            return True
+    return False
 
 
 def test_hints_appear_for_plain_link(hints):
@@ -129,13 +127,11 @@ def test_hints_appear_for_plain_link(hints):
     assert hint_labels_over(hints, "return document.getElementById('plain')")
 
 
-@pytest.mark.xfail(strict=True, reason="phase 4: hints do not reach open shadow roots")
 def test_hints_cover_shadow_button(hints):
     assert hint_labels_over(
         hints, "return document.getElementById('host').shadowRoot.getElementById('shadowbtn')")
 
 
-@pytest.mark.xfail(strict=True, reason="phase 4: hints do not reach same-origin iframes")
 def test_hints_cover_iframe_link(hints):
     assert hint_labels_over(
         hints,
@@ -145,7 +141,6 @@ def test_hints_cover_iframe_link(hints):
         "top:fr.top+r.top,bottom:fr.top+r.bottom})}")
 
 
-@pytest.mark.xfail(strict=True, reason="phase 4: hints ignore addEventListener/cursor:pointer divs")
 def test_hints_cover_listener_div(hints):
     assert hint_labels_over(hints, "return document.getElementById('clicker')")
 

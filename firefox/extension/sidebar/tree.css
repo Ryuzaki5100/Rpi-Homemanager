@@ -1,7 +1,8 @@
 /* NIXFOX tab tree sidebar — neo-tree in phosphor CRT tones. */
 
 :root {
-  --nf-mono: "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, monospace;
+  --nf-mono: var(--nf-font-family, "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace);
+  --nf-weight: var(--nf-font-weight, 500);
   --nf-scanlines: 0.45;
   --nf-bloom: 0.45;
   --nf-vignette: 0.58;
@@ -20,6 +21,7 @@ body {
   background: transparent !important;
   color: var(--nf-fg, #ffb000);
   font-family: var(--nf-mono);
+  font-weight: var(--nf-weight);
   font-size: 12.5px;
   -webkit-font-smoothing: antialiased;
 }
@@ -504,3 +506,83 @@ body::after {
   color: var(--nf-fg-dim, #996600);
   font-weight: bold;
 }
+
+/* neo-tree look: guides, folder icons, git-status-like markers ------------- */
+.sb-connector {
+  color: var(--nf-border, #805500);
+  white-space: pre;
+  letter-spacing: 0;
+}
+.sb-icon.folder {
+  color: var(--nf-accent, #ffbb00);
+  margin-right: 2px;
+}
+.sb-marks {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+  padding-left: 6px;
+  flex: 0 0 auto;
+}
+.sb-marks:empty {
+  display: none;
+}
+.sb-marks .mk {
+  font-size: 11px;
+  line-height: 1;
+}
+.mk-load {
+  color: var(--nf-warn, #ffd700);
+  display: inline-block;
+  animation: sb-spin 0.9s linear infinite;
+}
+@keyframes sb-spin {
+  to { transform: rotate(360deg); }
+}
+.mk-audio { color: var(--nf-accent-alt, #ff8800); }
+.mk-pin { color: var(--nf-accent, #ffbb00); }
+.mk-disc { color: var(--nf-fg-muted, #805500); }
+.sb-row.discarded .row-title {
+  color: var(--nf-fg-muted, #805500);
+  font-style: italic;
+}
+.sb-row.discarded.cursor .row-title { color: inherit; }
+.sb-row .row-close {
+  margin-left: 2px;
+}
+
+/* ? help float (which-key style) */
+.sb-help {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  z-index: 40;
+  width: min(92%, 300px);
+  border: 1px solid var(--nf-accent, #ffbb00);
+  border-radius: 10px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--nf-bg-float, #1a1612) 97%, transparent);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.7), 0 0 calc(var(--nf-bloom, 0.45) * 14px) var(--nf-glow, rgba(255, 176, 0, 0.55));
+}
+.sb-help[hidden] { display: none; }
+.sb-help-title {
+  padding: 3px 10px;
+  text-align: center;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  background: var(--nf-accent, #ffbb00);
+  color: var(--nf-bg, #0a0a08);
+}
+.sb-help-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 12px;
+  row-gap: 1px;
+  padding: 6px 12px 8px 12px;
+}
+.sb-help-grid b { color: var(--nf-accent, #ffbb00); text-align: right; }
+.sb-help-grid b::after { content: " \279C"; color: var(--nf-fg-muted, #805500); font-weight: 400; }
+.sb-help-grid span { color: var(--nf-fg, #ffb000); }
+.sb-connector { order: -2; }
+.sb-fold { order: -1; }

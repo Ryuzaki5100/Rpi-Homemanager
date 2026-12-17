@@ -7,6 +7,8 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 
+from conftest import hint_tags
+
 EXT_ID = "nixfox@ryuzaki.dev"
 
 
@@ -280,8 +282,7 @@ def test_passthrough_toggle(inputs):
     assert inputs.execute_script("return window.scrollY") == 0
     keys(inputs, "f")
     time.sleep(0.4)
-    assert inputs.execute_script(
-        "var h=document.getElementById('nf-vim-hints');return h?h.querySelectorAll('*').length:0") == 0
+    assert len(hint_tags(inputs)) == 0
     ActionChains(inputs).key_down(Keys.SHIFT).send_keys(Keys.ESCAPE).key_up(Keys.SHIFT).perform()
     time.sleep(0.3)
     assert mode(inputs) == "NORMAL"

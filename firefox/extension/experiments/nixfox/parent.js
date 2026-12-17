@@ -362,6 +362,207 @@ function clearChromeCss() {
   for (const win of Array.from(windowCss.keys())) dropWindowCss(win);
 }
 
+// --- IDE chrome: bufferline + floating address prompt -----------------------
+// The horizontal tab strip is replaced by a thin nvim-bufferline-style bar, and
+// the permanent toolbar by an on-demand float (the real #urlbar, so autocomplete
+// keeps working). All driven by events: no timers other than short one-shot
+// blur/Enter debounces.
+const XHTML_NS = "http://www.w3.org/1999/xhtml";
+const pendingReady = new Map(); // win -> observer waiting for delayed startup
+const ideState = new Map(); // win -> { bar, listeners: [[target, type, fn, cap]], raf, promptTimers }
+const BUF_EVENTS = ["TabOpen", "TabClose", "TabSelect", "TabMove", "TabAttrModified", "TabPinned", "TabUnpinned", "TabHide", "TabShow"];
+
+function bufferTabs(win) {
+  return Array.from(win.gBrowser.tabs).filter(t => !t.closing && !t.hidden);
+}
+
+function bufferTitle(tab) {
+  const raw = String(tab.label || (tab.linkedBrowser && tab.linkedBrowser.currentURI && tab.linkedBrowser.currentURI.spec) || "");
+  const t = raw.replace(/^https?:\/\//, "").trim() || "[No Name]";
+  return t.length > 24 ? t.slice(0, 23) + "\u2026" : t;
+}
+
+function renderBufferline(win) {
+  const st = ideState.get(win);
+  if (!st || win.closed) return;
+  st.raf = 0;
+  const doc = win.document;
+  const bar = st.bar;
+  const tabs = bufferTabs(win);
+  const sel = win.gBrowser.selectedTab;
+  while (bar.firstChild) bar.firstChild.remove();
+  const mk = (cls, text, parent) => {
+    const el = doc.createElementNS(XHTML_NS, "span");
+    el.className = cls;
+    el.textContent = text;
+    parent.appendChild(el);
+    return el;
+  };
+  let activeEl = null;
+  tabs.forEach((tab, i) => {
+    const b = doc.createElementNS(XHTML_NS, "div");
+    b.className = "nf-buf";
+    b.setAttribute("data-index", String(i));
+    if (tab === sel) { b.classList.add("active"); activeEl = b; }
+    if (tab.pinned) b.classList.add("pinned");
+    if (tab.hasAttribute("busy")) b.classList.add("busy");
+    if (tab.hasAttribute("pending")) b.classList.add("discarded");
+    b._nfTab = tab;
+    mk("nf-buf-num", String(i + 1), b);
+    mk("nf-buf-title", bufferTitle(tab), b);
+    // markers: loading, audio/muted, pinned, attention (modified)
+    if (tab.hasAttribute("busy")) mk("nf-buf-mk nf-buf-busy", "\u25CC", b);
+    if (tab.hasAttribute("muted")) mk("nf-buf-mk nf-buf-audio", "\u2715\u266A", b);
+    else if (tab.hasAttribute("soundplaying")) mk("nf-buf-mk nf-buf-audio", "\u266A", b);
+    if (tab.pinned) mk("nf-buf-mk nf-buf-pin", "\u25C6", b);
+    if (tab.hasAttribute("attention")) mk("nf-buf-mk nf-buf-mod", "\u25CF", b);
+    mk("nf-buf-close", "\u00D7", b);
+    bar.appendChild(b);
+  });
+  if (activeEl) {
+    try { activeEl.scrollIntoView({ inline: "nearest", block: "nearest" }); } catch (_e) {}
+  }
+}
+
+function scheduleBufferline(win) {
+  const st = ideState.get(win);
+  if (!st || st.raf) return;
+  st.raf = win.requestAnimationFrame(() => renderBufferline(win));
+}
+
+function promptHide(win, restoreFocus) {
+  const root = win.document.documentElement;
+  const st = ideState.get(win);
+  if (st) { try { win.clearTimeout(st.blurTimer); } catch (_e) {} }
+  if (!root.hasAttribute("nixfox-prompt")) return false;
+  root.removeAttribute("nixfox-prompt");
+  try { win.gURLBar.view.close(); } catch (_e) {}
+  try { win.gURLBar.handleRevert(); } catch (_e) {}
+  if (restoreFocus) {
+    try { win.gBrowser.selectedBrowser.focus(); } catch (_e) {}
+  }
+  return true;
+}
+
+function promptShow(win, initial) {
+  const root = win.document.documentElement;
+  root.setAttribute("nixfox-prompt", "1");
+  const u = win.gURLBar;
+  u.focus();
+  if (typeof initial === "string") {
+    u.value = initial;
+    u.startQuery && u.startQuery({ searchString: initial });
+    try { u.inputField.setSelectionRange(initial.length, initial.length); } catch (_e) {}
+  } else {
+    try { u.select(); } catch (_e) {}
+  }
+  return { ok: true, visible: true };
+}
+
+function addressPrompt(win, action, initial) {
+  const visible = win.document.documentElement.hasAttribute("nixfox-prompt");
+  if (action === "toggle") action = visible ? "hide" : "show";
+  if (action === "hide") return { ok: true, visible: false, was: promptHide(win, true) };
+  if (action === "show") return promptShow(win, initial);
+  return { ok: false, error: "bad action " + action };
+}
+
+function setupIde(win) {
+  if (ideState.has(win)) return;
+  const doc = win.document;
+  const toolbox = doc.getElementById("navigator-toolbox");
+  const nav = doc.getElementById("nav-bar");
+  if (!toolbox || !win.gBrowser) return;
+  const bar = doc.createElementNS(XHTML_NS, "div");
+  bar.id = "nixfox-bufferline";
+  toolbox.insertBefore(bar, nav || toolbox.firstChild);
+  const st = { bar, listeners: [], raf: 0, blurTimer: 0 };
+  ideState.set(win, st);
+  const on = (target, type, fn, cap) => {
+    target.addEventListener(type, fn, cap);
+    st.listeners.push([target, type, fn, cap]);
+  };
+  const rebuild = () => scheduleBufferline(win);
+  const tc = win.gBrowser.tabContainer;
+  for (const ev of BUF_EVENTS) on(tc, ev, rebuild, false);
+  on(bar, "click", ev => {
+    const b = ev.target.closest && ev.target.closest(".nf-buf");
+    if (!b || ev.button !== 0) return;
+    if (ev.target.classList.contains("nf-buf-close")) win.gBrowser.removeTab(b._nfTab, { animate: false });
+    else win.gBrowser.selectedTab = b._nfTab;
+  }, false);
+  on(bar, "auxclick", ev => {
+    const b = ev.target.closest && ev.target.closest(".nf-buf");
+    if (b && ev.button === 1) { ev.preventDefault(); win.gBrowser.removeTab(b._nfTab, { animate: false }); }
+  }, false);
+  // Address prompt: Enter / Escape / blur dismiss it; Cmd/Ctrl+L opens it.
+  const hideSoon = () => {
+    try { win.clearTimeout(st.blurTimer); } catch (_e) {}
+    st.blurTimer = win.setTimeout(() => promptHide(win, true), 60);
+  };
+  on(win, "keydown", ev => {
+    const root = doc.documentElement;
+    if (root.hasAttribute("nixfox-prompt")) {
+      if (ev.key === "Escape") { promptHide(win, true); ev.preventDefault(); ev.stopPropagation(); }
+      else if (ev.key === "Enter") hideSoon();
+      return;
+    }
+    if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey && ev.code === "KeyL") {
+      ev.preventDefault(); ev.stopPropagation();
+      promptShow(win);
+    }
+  }, true);
+  const input = win.gURLBar && win.gURLBar.inputField;
+  if (input) {
+    on(input, "blur", () => {
+      if (!doc.documentElement.hasAttribute("nixfox-prompt")) return;
+      try { win.clearTimeout(st.blurTimer); } catch (_e) {}
+      st.blurTimer = win.setTimeout(() => {
+        if (win.gURLBar.focused) return;
+        promptHide(win, false);
+      }, 120);
+    }, false);
+  }
+  renderBufferline(win);
+}
+
+// gBrowser/gURLBar exist only after the window's delayed startup; the first
+// window is usually seen by onStartup before that.
+function whenBrowserReady(win, fn) {
+  if (win.gBrowserInit && win.gBrowserInit.delayedStartupFinished) {
+    fn();
+    return;
+  }
+  const obs = {
+    observe(subject, topic) {
+      if (subject !== win) return;
+      try { Services.obs.removeObserver(obs, "browser-delayed-startup-finished"); } catch (_e) {}
+      pendingReady.delete(win);
+      if (!win.closed) fn();
+    },
+  };
+  pendingReady.set(win, obs);
+  Services.obs.addObserver(obs, "browser-delayed-startup-finished");
+}
+
+function teardownIde(win) {
+  const pend = pendingReady.get(win);
+  if (pend) {
+    pendingReady.delete(win);
+    try { Services.obs.removeObserver(pend, "browser-delayed-startup-finished"); } catch (_e) {}
+  }
+  const st = ideState.get(win);
+  if (!st) return;
+  ideState.delete(win);
+  try { if (st.raf) win.cancelAnimationFrame(st.raf); } catch (_e) {}
+  try { win.clearTimeout(st.blurTimer); } catch (_e) {}
+  for (const [target, type, fn, cap] of st.listeners) {
+    try { target.removeEventListener(type, fn, cap); } catch (_e) {}
+  }
+  try { win.document.documentElement.removeAttribute("nixfox-prompt"); } catch (_e) {}
+  try { st.bar.remove(); } catch (_e) {}
+}
+
 // --- chrome keys -----------------------------------------------------------
 function makeKeyHandler(win) {
   return ev => {
@@ -401,8 +602,14 @@ function attachWindow(win) {
       try { win.removeEventListener("keydown", h, true); } catch (_e) {}
       windowHandlers.delete(win);
       windowCss.delete(win);
+      teardownIde(win);
     }, { once: true });
     syncWindowCss(win);
+    whenBrowserReady(win, () => {
+      try { setupIde(win); } catch (e) {
+        try { Services.prefs.setStringPref("nixfox.ide.error", String(e)); } catch (_e) {}
+      }
+    });
     applyTransparency();
   } catch (_e) {}
 }
@@ -412,6 +619,251 @@ function detachAll() {
     try { win.removeEventListener("keydown", h, true); } catch (_e) {}
   }
   windowHandlers.clear();
+  for (const win of new Set([...ideState.keys(), ...pendingReady.keys()])) teardownIde(win);
+}
+
+// --- chrome hints (browser UI) ---------------------------------------------
+const HINT_ALPHA = "asdfghjklqwertyuiopzxcvbnm";
+const HINT_TIMEOUT_MS = 10000;
+const HINT_PAGE = 20; // rows of the stacked tab picker per page
+const chromeHintState = new Map(); // win -> state
+const hintEndListeners = new Set();
+
+function hintLabels(n) {
+  const L = HINT_ALPHA.length;
+  let level = HINT_ALPHA.split("");
+  const keep = [];
+  while (keep.length + level.length < n) {
+    const need = n - keep.length - level.length;
+    const m = Math.min(level.length, Math.ceil(need / (L - 1)));
+    for (let i = 0; i < level.length - m; i++) keep.push(level[i]);
+    const next = [];
+    for (let i = level.length - m; i < level.length; i++) {
+      for (let j = 0; j < L; j++) next.push(level[i] + HINT_ALPHA[j]);
+    }
+    level = next;
+  }
+  return keep.concat(level).slice(0, n);
+}
+
+function chromeHintTargets(win) {
+  const doc = win.document;
+  const seen = new Set();
+  const out = [];
+  const add = (el, kind) => {
+    if (!el || seen.has(el)) return false;
+    seen.add(el);
+    try {
+      if (el.hidden || el.disabled || el.collapsed) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.right < 0 ||
+          r.top > win.innerHeight || r.left > win.innerWidth) return false;
+      const cs = win.getComputedStyle(el);
+      if (cs.visibility !== "visible" || cs.display === "none" || cs.opacity === "0") return false;
+      out.push({ el, kind, r });
+      return true;
+    } catch (_e) { return false; }
+  };
+  const tabs = Array.from(win.gBrowser.tabs || []);
+  const listed = [];
+  tabs.forEach((tab, i) => {
+    if (!add(tab, "tab:" + i) && !tab.hidden) listed.push({ el: tab, kind: "tab:" + i, list: true });
+  });
+  add(doc.getElementById("urlbar"), "urlbar");
+  const sel = [
+    "#navigator-toolbox toolbarbutton",
+    "#navigator-toolbox .bookmark-item",
+    "#navigator-toolbox .webextension-browser-action",
+    "#sidebar-box toolbarbutton",
+    "#sidebar-main toolbarbutton",
+  ].join(",");
+  for (const el of doc.querySelectorAll(sel)) {
+    if (el.closest("tab") || el.closest("#urlbar")) continue;
+    add(el, "button");
+  }
+  return { fixed: out, listed };
+}
+
+function chromeHintsHide(win, restoreFocus) {
+  const st = chromeHintState.get(win);
+  if (!st) return false;
+  chromeHintState.delete(win);
+  try { win.clearTimeout(st.timer); } catch (_e) {}
+  for (const [type, fn, cap] of st.listeners) {
+    try { (type === "TabSelect" ? win.gBrowser.tabContainer : win).removeEventListener(type, fn, cap); } catch (_e) {}
+  }
+  try { st.box.remove(); } catch (_e) {}
+  if (restoreFocus) {
+    try { win.gBrowser.selectedBrowser.focus(); } catch (_e) {}
+  }
+  for (const cb of Array.from(hintEndListeners)) {
+    try { cb({}); } catch (_e) {}
+  }
+  return true;
+}
+
+function chromeHintsActivate(win, t) {
+  const el = t.el;
+  if (t.kind.startsWith("tab:")) {
+    win.gBrowser.selectedTab = el;
+    try { win.gBrowser.selectedBrowser.focus(); } catch (_e) {}
+    return;
+  }
+  if (t.kind === "urlbar") {
+    promptShow(win);
+    return;
+  }
+  if (typeof el.doCommand === "function" && (el.hasAttribute("oncommand") || el.hasAttribute("command"))) {
+    el.doCommand();
+  } else {
+    el.click();
+  }
+}
+
+// Rebuild the label overlay for the current page of the tab picker.
+function chromeHintsRender(win, st) {
+  const doc = win.document;
+  while (st.box.firstChild) st.box.firstChild.remove();
+  const pages = Math.max(1, Math.ceil(st.listed.length / HINT_PAGE));
+  st.page = Math.max(0, Math.min(pages - 1, st.page));
+  const rows = st.listed.slice(st.page * HINT_PAGE, (st.page + 1) * HINT_PAGE);
+  const targets = st.fixed.map(t => ({ ...t })).concat(rows.map((t, i) => ({
+    ...t, r: { left: 16, top: 90 + 22 * i, width: 0, height: 0 },
+  })));
+  const labels = hintLabels(targets.length);
+  const X = "http://www.w3.org/1999/xhtml";
+  st.entries = targets.map((t, i) => {
+    const tag = doc.createElementNS(X, "div");
+    tag.className = "nixfox-chrome-hint";
+    tag.setAttribute("data-target", t.kind);
+    tag.textContent = labels[i];
+    tag.style.cssText =
+      "position:absolute;transform:translate(-50%,-50%);padding:1px 4px;font:700 11px monospace;" +
+      "line-height:1.2;white-space:nowrap;background:var(--nf-accent,#ffbb00);color:var(--nf-bg,#0a0a08);" +
+      "border:1px solid var(--nf-bg,#0a0a08);box-shadow:0 0 8px var(--nf-accent,#ffbb00);" +
+      "left:" + Math.round(t.r.left + Math.min(t.r.width / 2, 24)) + "px;" +
+      "top:" + Math.round(t.r.top + t.r.height / 2) + "px;";
+    st.box.appendChild(tag);
+    if (t.list) {
+      const title = doc.createElementNS(X, "div");
+      title.className = "nixfox-chrome-hint-title";
+      title.textContent = String(t.el.label || (t.el.linkedBrowser && t.el.linkedBrowser.currentURI.spec) || "tab").slice(0, 60);
+      title.style.cssText =
+        "position:absolute;transform:translateY(-50%);padding:1px 6px;font:11px monospace;white-space:nowrap;" +
+        "background:var(--nf-bg,#0a0a08);color:var(--nf-accent,#ffbb00);border:1px solid var(--nf-accent,#ffbb00);" +
+        "left:" + (t.r.left + 18) + "px;top:" + Math.round(t.r.top) + "px;";
+      st.box.appendChild(title);
+    }
+    return { label: labels[i], tag, target: t };
+  });
+  if (pages > 1) {
+    const info = doc.createElementNS(X, "div");
+    info.className = "nixfox-chrome-hint-page";
+    info.textContent = "tabs " + (st.page + 1) + "/" + pages + "  (Down/Up: page)";
+    info.style.cssText =
+      "position:absolute;left:16px;top:" + (90 + 22 * rows.length + 8) + "px;padding:1px 6px;font:11px monospace;" +
+      "background:var(--nf-bg,#0a0a08);color:var(--nf-accent,#ffbb00);border:1px solid var(--nf-accent,#ffbb00);";
+    st.box.appendChild(info);
+  }
+  st.buffer = "";
+}
+
+function chromeHintsRefresh(st) {
+  for (const e of st.entries) {
+    e.tag.style.opacity = !st.buffer || e.label.startsWith(st.buffer) ? "1" : "0.25";
+  }
+}
+
+function chromeHintsArm(win, st) {
+  try { win.clearTimeout(st.timer); } catch (_e) {}
+  st.timer = win.setTimeout(() => chromeHintsHide(win, true), HINT_TIMEOUT_MS);
+}
+
+// Feed one key to the active chrome hints (from the chrome capture listener,
+// or forwarded by the content script that owns keyboard focus).
+function chromeHintsKey(win, key) {
+  const st = chromeHintState.get(win);
+  if (!st) return { ok: true, active: false };
+  chromeHintsArm(win, st);
+  if (key === "Escape") {
+    chromeHintsHide(win, true);
+    return { ok: true, active: false };
+  }
+  if (key === "ArrowDown" || key === "PageDown" || key === "ArrowUp" || key === "PageUp") {
+    st.page += key === "ArrowDown" || key === "PageDown" ? 1 : -1;
+    chromeHintsRender(win, st);
+    return { ok: true, active: true };
+  }
+  if (key === "Backspace") {
+    if (st.buffer) {
+      st.buffer = st.buffer.slice(0, -1);
+      chromeHintsRefresh(st);
+      return { ok: true, active: true };
+    }
+    chromeHintsHide(win, true);
+    return { ok: true, active: false };
+  }
+  if (typeof key !== "string" || key.length !== 1) return { ok: true, active: true };
+  const next = st.buffer + key.toLowerCase();
+  const hits = st.entries.filter(e => e.label.startsWith(next));
+  if (!hits.length) return { ok: true, active: true };
+  const exact = hits.find(e => e.label === next);
+  if (exact) {
+    chromeHintsHide(win, false);
+    try { chromeHintsActivate(win, exact.target); } catch (_e) {}
+    return { ok: true, active: false };
+  }
+  st.buffer = next;
+  chromeHintsRefresh(st);
+  return { ok: true, active: true };
+}
+
+function chromeHintsShow(win) {
+  chromeHintsHide(win, false);
+  const doc = win.document;
+  const { fixed, listed } = chromeHintTargets(win);
+  if (!fixed.length && !listed.length) return { ok: false, error: "no chrome targets" };
+  const cmp = (a, b) => (Math.abs(a.r.top - b.r.top) > 6 ? a.r.top - b.r.top : a.r.left - b.r.left);
+  fixed.sort(cmp);
+  const box = doc.createXULElement("box");
+  box.id = "nixfox-chrome-hints";
+  box.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;";
+  const sel = win.gBrowser.selectedTab;
+  const selIdx = listed.findIndex(t => t.el === sel);
+  const st = {
+    box, fixed, listed, entries: [], buffer: "", timer: 0, listeners: [],
+    page: selIdx < 0 ? 0 : Math.floor(selIdx / HINT_PAGE),
+  };
+  const end = () => chromeHintsHide(win, false);
+  const onKey = ev => {
+    try {
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      const k = ev.key;
+      const nav = k === "ArrowDown" || k === "ArrowUp" || k === "PageDown" || k === "PageUp";
+      if (k !== "Escape" && k !== "Backspace" && !nav && (typeof k !== "string" || k.length !== 1)) return;
+      ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
+      chromeHintsKey(win, k);
+    } catch (_e) {}
+  };
+  // Any mouse press, window deactivation or tab switch ends the mode.
+  st.listeners = [
+    ["keydown", onKey, true],
+    ["mousedown", end, true],
+    ["deactivate", end, true],
+    ["TabSelect", end, false],
+  ];
+  chromeHintsRender(win, st);
+  doc.documentElement.appendChild(box);
+  for (const [type, fn, cap] of st.listeners) {
+    (type === "TabSelect" ? win.gBrowser.tabContainer : win).addEventListener(type, fn, cap);
+  }
+  chromeHintState.set(win, st);
+  chromeHintsArm(win, st);
+  // Key events from remote content reach chrome capture listeners only when
+  // the chrome side has focus; otherwise the content script forwards keys.
+  try { win.focus(); } catch (_e) {}
+  try { Services.focus.clearFocus(win); } catch (_e) {}
+  return { ok: true, count: st.entries.length };
 }
 
 this.nixfox = class extends ExtensionAPI {
@@ -434,6 +886,8 @@ this.nixfox = class extends ExtensionAPI {
     if (isAppShutdown) return;
     try { if (observer) Services.obs.removeObserver(observer, "domwindowopened"); } catch (_e) {}
     observer = null;
+    for (const win of Array.from(chromeHintState.keys())) chromeHintsHide(win, false);
+    hintEndListeners.clear();
     detachAll();
     keyListeners.clear();
     clearChromeCss();
@@ -462,7 +916,7 @@ this.nixfox = class extends ExtensionAPI {
             return { ok: true, target };
           }
           if (target === "urlbar") {
-            win.gURLBar.focus();
+            promptShow(win);
             return { ok: true, target };
           }
           win.gBrowser.selectedBrowser.focus();
@@ -498,10 +952,25 @@ this.nixfox = class extends ExtensionAPI {
           await addon.uninstall();
           return { ok: true };
         }),
+        chromeHints: withWin(async (win, action, key) => {
+          if (action === "key") return chromeHintsKey(win, key);
+          if (action === "hide") return { ok: true, hidden: chromeHintsHide(win, true) };
+          return chromeHintsShow(win);
+        }),
+        addressPrompt: withWin(async (win, action, initial) => addressPrompt(win, action, initial)),
         setWindowTransparent: guard(async enabled => {
           transparent = !!enabled;
           return { ok: applyTransparency() };
         }),
+        onChromeHintsEnd: new ExtensionCommon.EventManager({
+          context,
+          name: "nixfox.onChromeHintsEnd",
+          register: fire => {
+            const cb = info => fire.async(info);
+            hintEndListeners.add(cb);
+            return () => hintEndListeners.delete(cb);
+          },
+        }).api(),
         onChromeKey: new ExtensionCommon.EventManager({
           context,
           name: "nixfox.onChromeKey",

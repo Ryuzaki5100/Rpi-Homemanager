@@ -6,12 +6,16 @@
     <title>NIXFOX // tty0</title>
     <script src="../shared/themes.js"></script>
     <script src="../shared/common.js"></script>
+    <script src="../shared/start-config.js"></script>
     <script src="../shared/boot.js"></script>
+    <script src="boot-skip.js"></script>
     <link rel="stylesheet" href="../shared/vim.css" />
     <link rel="stylesheet" href="start.css" />
   </head>
   <body data-nixfox-surface="start">
-    <div id="power-on" class="power-on" aria-hidden="true"></div>
+    <div id="boot" class="boot" aria-hidden="true">
+      <div class="boot-crt"><pre id="boot-post" class="boot-post"></pre></div>
+    </div>
 
     <div class="desktop">
       <header class="topbar">
@@ -29,34 +33,42 @@
       </header>
 
       <main class="stage">
-        <section class="terminal-panel">
-          <span class="corner tl">┌</span>
-          <span class="corner tr">┐</span>
-          <span class="corner bl">└</span>
-          <span class="corner br">┘</span>
-
-          <div class="panel-bar">
-            <span class="dim">──</span>
-            <span class="accent">SYS://FETCH</span>
-            <span class="dim">────────────────────────────────────────────────</span>
-            <span class="bar-right dim">[ <span id="panel-theme">retro-orange</span> ]</span>
-          </div>
-
-          <div class="panel-grid">
-            <div class="art-wrap" id="art-wrap">
-              <pre id="gothic-l" class="gothic-l" aria-label="Animated blackletter L"></pre>
+        <div id="panes" class="panes" data-layout="three-columns">
+          <section class="pane" data-pane="fetch">
+            <div class="panel-bar">
+              <span class="dim">──</span><span class="accent">SYS://FETCH</span>
+              <span class="rule">────────────────────────</span>
+              <span class="tag">[ <span id="panel-theme">retro-orange</span> ]</span>
             </div>
+            <div class="pane-body fetch-body">
+              <pre id="fetch-logo" class="fetch-logo" aria-hidden="true"></pre>
+              <aside class="fetch">
+                <div class="fetch-head"><span id="fetch-who" class="accent">user@host</span></div>
+                <div class="fetch-rule" aria-hidden="true">────────────────────────────</div>
+                <dl class="fetch-rows" id="fetch-rows"></dl>
+                <div class="swatches" id="swatches" aria-label="Active palette swatches"></div>
+              </aside>
+            </div>
+          </section>
 
-            <aside class="fetch">
-              <div class="fetch-head">
-                <span id="fetch-who" class="accent">user@host</span>
-              </div>
-              <div class="fetch-rule" aria-hidden="true">────────────────────────────</div>
-              <dl class="fetch-rows" id="fetch-rows"></dl>
-              <div class="swatches" id="swatches" aria-label="Active palette swatches"></div>
-            </aside>
-          </div>
-        </section>
+          <section class="pane" data-pane="github">
+            <div class="panel-bar">
+              <span class="dim">──</span><span class="accent">NET://GITHUB</span>
+              <span class="rule">────────────────────────</span>
+              <span class="tag" id="gh-tag">[ … ]</span>
+            </div>
+            <div class="pane-body gh-body" id="gh-body"><span class="gh-off">contacting github…</span></div>
+          </section>
+
+          <section class="pane" data-pane="matrix">
+            <div class="panel-bar">
+              <span class="dim">──</span><span class="accent">TTY://MATRIX</span>
+              <span class="rule">────────────────────────</span>
+              <span class="tag" id="matrix-tag">[ rain ]</span>
+            </div>
+            <div class="pane-body"><canvas id="matrix" class="matrix-canvas"></canvas></div>
+          </section>
+        </div>
       </main>
 
       <footer class="bottombar">
@@ -82,7 +94,11 @@
 
     <script src="../shared/keymap.js"></script>
     <script src="../shared/glyph-data.js"></script>
-    <script src="../shared/gothic-l.js"></script>
+    <script src="../shared/saver.js"></script>
+    <script src="../shared/saver-engine.js"></script>
+    <script src="../shared/saver-scenes/gothic-l.js"></script>
+    <script src="../shared/saver-scenes/drift.js"></script>
+    <script src="../shared/saver-scenes/level-0.js"></script>
     <script src="../shared/modes.js"></script>
     <script src="../shared/overlay.js"></script>
     <script src="../shared/vim.js"></script>

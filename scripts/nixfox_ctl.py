@@ -717,6 +717,72 @@ def _battery() -> str | None:
     return None
 
 
+_SYSINFO_STATIC: dict = {}
+
+
+def _count_dir(path: str) -> int | None:
+    try:
+        return sum(1 for _ in os.scandir(path))
+    except OSError:
+        return None
+
+
+def _packages() -> str | None:
+    """Cheap package counts (directory listings only, no package manager runs)."""
+    parts = []
+    n = _count_dir("/opt/homebrew/Cellar") or _count_dir("/usr/local/Cellar")
+    if n:
+        parts.append(f"{n} (brew)")
+    n = _count_dir("/var/lib/pacman/local")
+    if n:
+        parts.append(f"{n} (pacman)")
+    try:
+        text = Path("/var/lib/dpkg/status").read_text(errors="replace")
+        n = text.count("\nStatus: install ok installed")
+        if n:
+            parts.append(f"{n} (dpkg)")
+    except OSError:
+        pass
+    for prof in (Path.home() / ".nix-profile", Path("/run/current-system/sw")):
+        n = _count_dir(str(prof / "bin"))
+        if n:
+            parts.append(f"{n} (nix {prof.name if prof.name != 'sw' else 'system'} bins)")
+    return ", ".join(parts) or None
+
+
+def _sysinfo_static(system: str) -> dict:
+    """Fields that never change while the host runs; computed once per process."""
+    if _SYSINFO_STATIC:
+        return _SYSINFO_STATIC
+    st: dict = {}
+    if system == "Darwin":
+        st["model"] = _run(["sysctl", "-n", "hw.model"])
+        st["gpu"] = None  # system_profiler costs ~1 s; skipped on purpose
+    else:
+        for name in ("product_name", "board_name"):
+            try:
+                v = Path(f"/sys/devices/virtual/dmi/id/{name}").read_text().strip()
+                if v:
+                    st["model"] = v
+                    break
+            except OSError:
+                pass
+        gpu = None
+        try:
+            for card in sorted(Path("/sys/class/drm").glob("card[0-9]")):
+                vendor = (card / "device" / "vendor").read_text().strip()
+                gpu = {"0x10de": "NVIDIA", "0x1002": "AMD", "0x8086": "Intel", "0x1af4": "virtio"}.get(vendor, vendor)
+                break
+        except OSError:
+            pass
+        st["gpu"] = gpu
+    st["shell"] = Path(os.environ.get("SHELL", "")).name or None
+    st["terminal"] = os.environ.get("TERM_PROGRAM") or os.environ.get("TERMINAL") or None
+    st["packages"] = _packages()
+    _SYSINFO_STATIC.update(st)
+    return _SYSINFO_STATIC
+
+
 def sysinfo() -> dict:
     system = platform.system()
     user = ""
@@ -782,7 +848,163 @@ def sysinfo() -> dict:
         info["uptime"] = _human_uptime(uptime)
 
     info["battery"] = _battery()
+    info.update(_sysinfo_static(system))
+    try:
+        du = shutil.disk_usage("/")
+        info["disk"] = f"{_human_bytes(du.used)} / {_human_bytes(du.total)} ({round(100.0 * du.used / du.total)}%)"
+    except OSError:
+        info["disk"] = None
     return info
+
+
+# ---------------------------------------------------------------------------
+# GitHub (start page pane): contribution calendar + top repos through `gh`
+# ---------------------------------------------------------------------------
+
+GITHUB_TTL = 30 * 60
+_GH_QUERY = """
+query($login: String!) {
+  user(login: $login) {
+    login
+    followers { totalCount }
+    contributionsCollection {
+      contributionCalendar {
+        totalContributions
+        weeks { contributionDays { date contributionCount contributionLevel } }
+      }
+    }
+    repositories(first: 6, orderBy: {field: STARGAZERS, direction: DESC}, ownerAffiliations: OWNER, privacy: PUBLIC, isFork: false) {
+      nodes { name stargazerCount pushedAt primaryLanguage { name } }
+    }
+  }
+}
+"""
+_GH_LEVELS = {"NONE": 0, "FIRST_QUARTILE": 1, "SECOND_QUARTILE": 2, "THIRD_QUARTILE": 3, "FOURTH_QUARTILE": 4}
+
+
+def _find_gh() -> str | None:
+    user = os.environ.get("USER", "")
+    path = os.pathsep.join(
+        [
+            os.environ.get("PATH", ""),
+            str(Path.home() / ".nix-profile" / "bin"),
+            f"/etc/profiles/per-user/{user}/bin",
+            "/run/current-system/sw/bin",
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+        ]
+    )
+    return shutil.which("gh", path=path)
+
+
+def _github_cache_file() -> Path:
+    return state_dir() / "github-cache.json"
+
+
+_GH_LOGIN_RE = re.compile(r"^[A-Za-z0-9-]{1,39}$")
+GITHUB_FAIL_TTL = 5 * 60
+
+
+def _github_fetch(user: str | None) -> dict:
+    gh = _find_gh()
+    if not gh:
+        return {"ok": False, "error": "gh not found"}
+    if user is not None and not _GH_LOGIN_RE.match(user):
+        return {"ok": False, "error": "invalid github user name"}
+    if not user:
+        try:
+            who = subprocess.run(
+                [gh, "api", "user", "--jq", ".login"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=6,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "error": "gh timed out (network?)"}
+        except (OSError, subprocess.SubprocessError) as exc:
+            return {"ok": False, "error": f"gh: {exc}"}
+        user = who.stdout.decode("utf-8", "replace").strip()
+        if who.returncode != 0 or not _GH_LOGIN_RE.match(user):
+            return {"ok": False, "error": "gh not logged in (run: gh auth login)"}
+    try:
+        out = subprocess.run(
+            [gh, "api", "graphql", "-f", f"query={_GH_QUERY}", "-f", f"login={user}"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "gh timed out (network?)"}
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"ok": False, "error": f"gh: {exc}"}
+    if out.returncode != 0:
+        return {"ok": False, "error": out.stderr.decode("utf-8", "replace").strip()[:200] or "gh failed"}
+    try:
+        node = json.loads(out.stdout.decode("utf-8", "replace"))["data"]["user"]
+        cal = node["contributionsCollection"]["contributionCalendar"]
+        days = [
+            {"date": d["date"], "count": d["contributionCount"], "level": _GH_LEVELS.get(d["contributionLevel"], 0)}
+            for w in cal["weeks"]
+            for d in w["contributionDays"]
+        ]
+        repos = [
+            {
+                "name": r["name"],
+                "stars": r["stargazerCount"],
+                "lang": (r.get("primaryLanguage") or {}).get("name"),
+                "pushed": r.get("pushedAt"),
+            }
+            for r in node["repositories"]["nodes"]
+        ]
+        return {
+            "ok": True,
+            "user": node["login"],
+            "calendar": days,
+            "totals": {"contributions": cal["totalContributions"]},
+            "repos": repos,
+            "followers": node["followers"]["totalCount"],
+            "fetched": int(time.time()),
+        }
+    except (ValueError, KeyError, TypeError) as exc:
+        return {"ok": False, "error": f"bad gh response: {exc}"}
+
+
+def github_info(message: dict | None = None) -> dict:
+    want = str((message or {}).get("user") or "").strip() or None
+    cache = _github_cache_file()
+    fail = cache.with_name("github-fail.json")
+    cached = None
+    try:
+        cached = json.loads(cache.read_text())
+        fresh = time.time() - cached.get("fetched", 0) < GITHUB_TTL
+        if cached.get("ok") and fresh and (not want or want.lower() == cached.get("user", "").lower()):
+            return cached
+    except (OSError, ValueError, AttributeError):
+        cached = None
+    stale = None
+    if isinstance(cached, dict) and cached.get("ok") and (not want or want.lower() == cached.get("user", "").lower()):
+        stale = {**cached, "stale": True}  # offline: show the last good data
+    try:  # recent failure: don't spawn gh again on every new tab
+        f = json.loads(fail.read_text())
+        if time.time() - f.get("at", 0) < GITHUB_FAIL_TTL and f.get("user") == (want or ""):
+            return stale or {"ok": False, "error": f.get("error", "github unavailable")}
+    except (OSError, ValueError, AttributeError):
+        pass
+    res = _github_fetch(want)
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        if res.get("ok"):
+            atomic_write(cache, json.dumps(res))
+            fail.unlink(missing_ok=True)
+        else:
+            atomic_write(fail, json.dumps({"at": time.time(), "user": want or "", "error": res.get("error")}))
+    except OSError:
+        pass
+    if res.get("ok"):
+        return res
+    return stale or res
 
 
 # ---------------------------------------------------------------------------
@@ -1197,6 +1419,8 @@ def native_handle(message: dict) -> dict:
             return chrome_css_payload()
         if cmd == "sysinfo":
             return {"ok": True, "sysinfo": sysinfo()}
+        if cmd == "github":
+            return github_info(message)
         if cmd == "termOpen":
             return term_open(message)
         if cmd == "termWrite":
@@ -1363,6 +1587,7 @@ USAGE = """nixfox-ctl — NIXFOX runtime control
   nixfox-ctl toggle <knob>         flip a boolean knob
   nixfox-ctl reset                 remove runtime override
   nixfox-ctl sysinfo [--json]      fastfetch-style host information
+  nixfox-ctl github [user]         contribution calendar + top repos (via gh, cached 30 min)
   nixfox-ctl native                native-messaging host (internal)
 
 Knobs: scanlines bloom vignette transparency_level (0-100)
@@ -1466,6 +1691,9 @@ def main(argv: list[str]) -> int:
                 print(f"nixfox-ctl: {res.get('error')}", file=sys.stderr)
                 return 1
             print(f"NIXFOX chrome action: {res['action']}")
+            return 0
+        if cmd == "github":
+            print(json.dumps(github_info({"user": rest[0] if rest else None}), indent=2))
             return 0
         if cmd == "sysinfo":
             info = sysinfo()

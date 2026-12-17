@@ -17,7 +17,7 @@
   --nf-bezel-w: 10px;
   --nf-bezel-r: 16px;
 
-  --nf-mono: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
+  --nf-mono: var(--nf-font-family, "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace);
 
   /* Firefox chrome theme variables, mapped onto the phosphor palette. */
   --lwt-accent-color: var(--nf-bg) !important;
@@ -607,4 +607,151 @@ browser[type="content-primary"] {
 
 #tabbrowser-tabpanels[splitview] > .split-view-panel.split-view-panel-active > .browserContainer {
   border-color: var(--nf-border) !important;
+}
+
+/* ----------------------------------------------------------------------- */
+/* IDE shell (nvim look): UI font, bufferline, floating address prompt      */
+/* ----------------------------------------------------------------------- */
+
+/* JetBrains Mono at a firm weight for ALL browser UI (never page content:
+ * these selectors are chrome documents only). */
+#main-window,
+#navigator-toolbox,
+#nav-bar,
+#urlbar,
+#urlbar-input,
+.urlbarView,
+.urlbarView-row,
+#sidebar-box,
+menupopup,
+panel,
+tooltip,
+findbar,
+#statuspanel-label,
+#nixfox-bufferline,
+toolbarbutton,
+menuitem,
+menu {
+  font-family: var(--nf-mono) !important;
+  font-weight: var(--nf-font-weight, 500) !important;
+}
+
+/* Bufferline (nvim-bufferline): numbered buffers, active one underlined. */
+#nixfox-bufferline {
+  display: flex;
+  align-items: stretch;
+  box-sizing: border-box;
+  height: 26px;
+  min-height: 26px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  font-size: 12px;
+  line-height: 26px;
+  color: var(--nf-fg-dim);
+  background: color-mix(in srgb, var(--nf-bg-alt) var(--nf-glass-pct-strong, 100%), transparent);
+  border-bottom: 1px solid var(--nf-border);
+  user-select: none;
+  -moz-window-dragging: drag;
+}
+
+@media (-moz-platform: macos) {
+  #nixfox-bufferline {
+    padding-inline-start: 84px;
+  }
+
+  .titlebar-buttonbox-container {
+    transform: translateY(1px) !important;
+  }
+}
+
+#nixfox-bufferline .nf-buf {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 0 10px;
+  max-width: 260px;
+  color: var(--nf-fg-dim);
+  border-inline-end: 1px solid color-mix(in srgb, var(--nf-border) 60%, transparent);
+  cursor: pointer;
+  white-space: nowrap;
+  -moz-window-dragging: no-drag;
+}
+
+#nixfox-bufferline .nf-buf:hover {
+  background: color-mix(in srgb, var(--nf-selection-bg) 70%, transparent);
+  color: var(--nf-fg);
+}
+
+#nixfox-bufferline .nf-buf.active {
+  color: var(--nf-fg-bright);
+  background: color-mix(in srgb, var(--nf-bg) var(--nf-glass-pct, 100%), transparent);
+  box-shadow: inset 0 -2px 0 var(--nf-accent), 0 0 calc(var(--nf-bloom) * 8px) var(--nf-glow);
+  font-weight: 700;
+}
+
+#nixfox-bufferline .nf-buf.discarded .nf-buf-title {
+  font-style: italic;
+  opacity: 0.7;
+}
+
+#nixfox-bufferline .nf-buf-num { color: var(--nf-fg-muted); }
+#nixfox-bufferline .nf-buf.active .nf-buf-num { color: var(--nf-accent); }
+#nixfox-bufferline .nf-buf-mk { font-size: 11px; }
+#nixfox-bufferline .nf-buf-busy { color: var(--nf-warn); }
+#nixfox-bufferline .nf-buf-audio { color: var(--nf-accent-alt); }
+#nixfox-bufferline .nf-buf-pin { color: var(--nf-accent); }
+#nixfox-bufferline .nf-buf-mod { color: var(--nf-accent-alt); }
+#nixfox-bufferline .nf-buf-close { opacity: 0.35; padding-inline: 2px; }
+#nixfox-bufferline .nf-buf:hover .nf-buf-close,
+#nixfox-bufferline .nf-buf.active .nf-buf-close { opacity: 0.9; }
+#nixfox-bufferline .nf-buf-close:hover { color: var(--nf-accent); opacity: 1; }
+
+/* No permanent toolbar: the navbar only exists as a floating address prompt. */
+#nav-bar,
+#PersonalToolbar {
+  display: none !important;
+}
+
+#main-window[nixfox-prompt] #nav-bar {
+  display: flex !important;
+  position: fixed !important;
+  top: 14vh !important;
+  left: 0 !important;
+  right: 0 !important;
+  margin-inline: auto !important;
+  width: min(640px, 80vw) !important;
+  min-height: 0 !important;
+  height: auto !important;
+  padding: 6px 8px !important;
+  z-index: 2147483000 !important;
+  box-sizing: border-box !important;
+  border: 1px solid var(--nf-accent) !important;
+  border-radius: 12px !important;
+  background: var(--nf-bg-float) !important;
+  box-shadow:
+    0 8px 28px rgba(0, 0, 0, 0.75),
+    0 0 calc(var(--nf-bloom) * 16px) var(--nf-glow) !important;
+}
+
+#main-window[nixfox-prompt] #nav-bar > :not(#nav-bar-customization-target),
+#main-window[nixfox-prompt] #nav-bar-customization-target > :not(#urlbar-container) {
+  display: none !important;
+}
+
+#main-window[nixfox-prompt] #nav-bar-customization-target {
+  flex: 1 1 auto !important;
+  padding: 0 !important;
+}
+
+#main-window[nixfox-prompt] #urlbar-container {
+  flex: 1 1 auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  width: auto !important;
+}
+
+#main-window[nixfox-prompt] #urlbar-background {
+  border-radius: 8px !important;
 }

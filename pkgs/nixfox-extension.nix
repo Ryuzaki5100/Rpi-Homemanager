@@ -6,6 +6,8 @@
   themesJs,
   keymapJs,
   glyphJs,
+  startConfigJs,
+  fontCss,
   xtermJs,
   xtermAddonFit,
   addonId ? "nixfox@ryuzaki.dev",
@@ -24,6 +26,8 @@ stdenv.mkDerivation {
     cp ${themesJs} build/shared/themes.js
     cp ${keymapJs} build/shared/keymap.js
     cp ${glyphJs} build/shared/glyph-data.js
+    cp ${startConfigJs} build/shared/start-config.js
+    cp ${fontCss} build/shared/font.css
     mkdir -p build/vendor/xterm
     tar -xzf ${xtermJs} -C build/vendor/xterm --strip-components=2 \
       package/lib/xterm.js package/css/xterm.css

@@ -184,6 +184,8 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
       --nf-glass-pct-weak: ${toString glassWeak}%;
       --nf-page-alpha: ${toString pageAlpha}%;
       --nf-page-alpha-strong: ${toString pageAlphaStrong}%;
+      --nf-font-family: ${fontStack};
+      --nf-font-weight: ${toString cfg.font.weight};
     }
   '';
 
@@ -324,6 +326,25 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     }
   ];
 
+  # Browser-UI font (never page content): quoted family first, then fallbacks.
+  fontStack = "${builtins.toJSON cfg.font.family}, \"JetBrainsMono Nerd Font\", ui-monospace, monospace";
+
+  # Start-page settings (shape documented in firefox/extension/shared/start-config.js).
+  startConfigJs = pkgs.writeText "nixfox-start-config.js" ''
+    window.NIXFOX_START = ${builtins.toJSON {
+      inherit (cfg.start) layout panes;
+      boot = { inherit (cfg.start.boot) enabled minMs; };
+      github = { inherit (cfg.start.github) user enabled; };
+      matrix = { inherit (cfg.start.matrix) speed density charset; };
+      saver = { inherit (cfg.start.saver) enabled idleMinutes scene; };
+    }};
+  '';
+
+  # Extension pages share this one-rule stylesheet (imported by shared/vim.css).
+  fontCss = pkgs.writeText "nixfox-font.css" ''
+    :root { --nf-font-family: ${fontStack}; --nf-font-weight: ${toString cfg.font.weight}; }
+  '';
+
   keymapJs = pkgs.writeText "nixfox-keymap.js" ''
     window.NIXFOX_KEYMAP = ${builtins.toJSON keymap};
     window.NIXFOX_PASSTHROUGH = ${builtins.toJSON cfg.passthroughSites};
@@ -368,7 +389,7 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
 
   nixfoxExtension = pkgs.callPackage ../../pkgs/nixfox-extension.nix {
     srcDir = firefoxSrcDir + "/extension";
-    inherit themesJs keymapJs glyphJs addonId xtermJs xtermAddonFit;
+    inherit themesJs keymapJs glyphJs startConfigJs fontCss addonId xtermJs xtermAddonFit;
     version = "0.1.0";
   };
 
@@ -433,6 +454,56 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
 in
 {
   options.nixfox = {
+    font = {
+      family = mkOption {
+        type = types.str;
+        default = "JetBrains Mono";
+        description = "Font family for ALL browser UI (chrome, sidebar, palette, statusbar, start page, terminal chrome). Never applied to web page content.";
+      };
+      weight = mkOption {
+        type = types.ints.between 100 900;
+        default = 500;
+        description = "Font weight for the browser UI (500-600 keeps it bold, not thin).";
+      };
+    };
+    start = {
+      boot = {
+        enabled = mkOption { type = types.bool; default = true; description = "Play the boot sequence on the start page."; };
+        minMs = mkOption { type = types.ints.positive; default = 3000; description = "Minimum boot sequence duration (ms)."; };
+      };
+      layout = mkOption {
+        type = types.enum [ "three-columns" "left-stack" "top-wide" ];
+        default = "three-columns";
+        description = "Start page pane layout.";
+      };
+      panes = mkOption {
+        type = types.listOf (types.enum [ "fetch" "github" "matrix" ]);
+        default = [ "fetch" "github" "matrix" ];
+        description = "Start page panes; order is slot order.";
+      };
+      github = {
+        enabled = mkOption { type = types.bool; default = true; description = "Show the GitHub pane."; };
+        user = mkOption { type = types.str; default = ""; description = "GitHub user for the GitHub pane (empty: pane stays idle)."; };
+      };
+      matrix = {
+        speed = mkOption { type = types.numbers.positive; default = 1; description = "Matrix rain speed multiplier."; };
+        density = mkOption { type = types.numbers.positive; default = 1; description = "Matrix rain density multiplier."; };
+        charset = mkOption {
+          type = types.enum [ "katakana" "binary" "ascii" ];
+          default = "katakana";
+          description = "Matrix rain character set.";
+        };
+      };
+      saver = {
+        enabled = mkOption { type = types.bool; default = true; description = "Idle screensaver."; };
+        idleMinutes = mkOption { type = types.numbers.positive; default = 5; description = "Idle minutes before the screensaver."; };
+        scene = mkOption {
+          type = types.enum [ "random" "gothic-l" "drift" "level-0" ];
+          default = "random";
+          description = "Screensaver scene.";
+        };
+      };
+    };
     passthroughSites = mkOption {
       type = types.listOf types.str;
       default = [ ];
@@ -577,10 +648,8 @@ in
           "widget.macos.titlebar-blend-mode.behind-window" = true;
           "browser.tabs.allow_transparent_browser" = true;
 
-          # Typography.
-          "font.name.monospace.x-western" = "JetBrainsMono Nerd Font";
-          "font.name.sans-serif.x-western" = "JetBrainsMono Nerd Font";
-          "font.name.serif.x-western" = "JetBrainsMono Nerd Font";
+          # Typography: web page fonts stay at Firefox defaults; the UI font
+          # (nixfox.font.*) is applied to browser chrome only (chrome.css).
 
           # Light debloat: telemetry, studies, Pocket, sponsored content.
           "toolkit.telemetry.enabled" = false;
@@ -613,6 +682,7 @@ in
 
     home.packages = [
       pkgs.nerd-fonts.jetbrains-mono
+      pkgs.jetbrains-mono
       nixfoxCtl
     ];
 

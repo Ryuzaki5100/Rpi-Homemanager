@@ -1,14 +1,12 @@
-/* gothic-l: a faithful JS port of ~/nixvim's screensaver scene
- * (plugins/ide-lua/lua/retro/scenes/gothic-l.lua).
- *
- * A blackletter capital L floats in the dark while three parallax star layers
- * drift past. Light circles the letter once per 40 s loop; a diagonal sheen
- * sweeps across it. Rendered as braille dot art (2x4 dots per terminal cell)
- * in three phosphor tones, using the Cloister Black L outline generated at
- * Nix build time into shared/glyph-data.js.
+/* gothic-l: a blackletter capital L floats in the dark while three parallax
+ * star layers drift past. Light circles the letter once per 40 s loop; a
+ * diagonal sheen sweeps across it. Port of ~/nixvim retro/scenes/gothic-l.lua,
+ * using the Cloister Black L outline generated at Nix build time into
+ * shared/glyph-data.js (window.NIXFOX_GOTHIC_L).
  */
 (function (root) {
   "use strict";
+  if (!root.NixfoxSaver) return;
 
   const floor = Math.floor;
   const sqrt = Math.sqrt;
@@ -17,30 +15,19 @@
   const pi = Math.PI;
   const min = Math.min;
   const max = Math.max;
+  const S = { name: "gothic-l", fps: 15, period: 40 };
+  let G = null;
 
-  function hash(x, y, seed) {
-    const v = Math.sin(x * 12.9898 + y * 78.233 + (seed || 0) * 37.719) * 43758.5453;
-    return v - floor(v);
-  }
+  S.available = () => !!(root.NIXFOX_GOTHIC_L && root.NIXFOX_GOTHIC_L.outline);
 
-  const BRAILLE = [];
-  for (let i = 0; i < 256; i++) BRAILLE.push(String.fromCodePoint(0x2800 + i));
-  const DOTBIT = [
-    [0x01, 0x02, 0x04, 0x40],
-    [0x08, 0x10, 0x20, 0x80],
-  ];
-
-  function create(cols, rows, options) {
+  S.init = function (ctx) {
     const glyph = root.NIXFOX_GOTHIC_L;
-    if (!glyph || !glyph.outline) return null;
-    options = options || {};
-    const seed = options.seed != null ? options.seed : 3;
-    const period = 40;
-    const dw = cols * 2;
-    const dh = rows * 4;
+    const hash = ctx.hash;
+    const seed = ctx.seed;
+    const dw = ctx.dw;
+    const dh = ctx.dh;
     const aspect = glyph.aspect;
     const outline = glyph.outline;
-
     // --- geometry ---------------------------------------------------------
     const gh = min(dh * 0.80, (dw * 0.62) / aspect);
     const gwid = gh * aspect;
@@ -160,6 +147,7 @@
       }
     }
 
+
     // Stars: three parallax layers, hidden behind the letter.
     const stars = [];
     const starCount = floor((dw * dh) / 260);
@@ -170,117 +158,64 @@
         depth: 1 + floor(hash(i, 1, seed) * 3),
       });
     }
+    G = { gwid, gh, pad, mw, mh, mask, LX, LY, NX, NY, DE, TH, SH, stars };
+  };
 
-    // --- render -----------------------------------------------------------
-    function renderHtml(t) {
-      const loop = ((t / period) % 1 + 1) % 1;
-      const wave = sin(2 * pi * (t / period));
-      const ox = floor(dw / 2 - gwid / 2 - pad + 0.5);
-      const oy = floor(dh / 2 - gh / 2 - pad + wave * dh * 0.015 + 0.5);
+  S.draw = function (c, t, ctx) {
+    const { gwid, gh, pad, mw, mh, mask, LX, LY, NX, NY, DE, TH, SH, stars } = G;
+    const dw = ctx.dw;
+    const dh = ctx.dh;
+    const hash = ctx.hash;
+    const d = ctx.d;
+    const loop = d.loop(t, S.period);
+    const wave = d.wave(t, S.period);
+    const ox = floor(dw / 2 - gwid / 2 - pad + 0.5);
+    const oy = floor(dh / 2 - gh / 2 - pad + wave * dh * 0.015 + 0.5);
 
-      const dots = new Uint8Array(dw * dh);
-      const plot = (x, y, level) => {
-        x = floor(x + 0.5);
-        y = floor(y + 0.5);
-        if (x < 0 || y < 0 || x >= dw || y >= dh) return;
-        const k = y * dw + x;
-        if (dots[k] < level) dots[k] = level;
-      };
-
-      // Stars.
-      const t3 = floor(t * 3);
-      for (let i = 0; i < stars.length; i++) {
-        const s = stars[i];
-        let x = floor(s.x - loop * s.depth * dw) % dw;
-        if (x < 0) x += dw;
-        const y = floor(s.y);
-        const lx = x - ox;
-        const ly = y - oy;
-        const behind =
-          lx >= 0 && lx < mw && ly >= 0 && ly < mh && mask[ly * mw + lx] === 1;
-        if (!behind && hash(i + 1, t3, 5) > 0.06) plot(x, y, s.depth);
-      }
-
-      // Orbiting light + sheen.
-      const a = 2 * pi * loop;
-      const lx = cos(a);
-      const ly = sin(a) * 0.8 - 0.2;
-      const sp = loop * 1.8 - 0.4;
-
-      for (let i = 0; i < LX.length; i++) {
-        const x = ox + LX[i];
-        const y = oy + LY[i];
-        const de = DE[i];
-        if (de <= 1.5) {
-          const lam = NX[i] * lx + NY[i] * ly;
-          plot(x, y, lam > 0.25 ? 3 : lam > -0.45 ? 2 : 1);
-        } else {
-          let band = SH[i] - sp;
-          if (band < 0) band = -band;
-          const th = TH[i];
-          if (band < 0.05) {
-            if (th < 0.6) plot(x, y, band < 0.02 ? 3 : 2);
-          } else if (de < 4) {
-            const lam = NX[i] * lx + NY[i] * ly;
-            if (th < 0.4 + 0.35 * max(0, lam)) {
-              plot(x, y, lam > 0.4 ? 2 : 1);
-            }
-          } else if (th < 0.34) {
-            plot(x, y, 1);
-          }
-        }
-      }
-
-      // Braille cell packing.
-      const bits = new Uint8Array(cols * rows);
-      const levels = new Uint8Array(cols * rows);
-      for (let y = 0; y < dh; y++) {
-        for (let x = 0; x < dw; x++) {
-          const level = dots[y * dw + x];
-          if (!level) continue;
-          const cx = floor(x / 2);
-          const cy = floor(y / 4);
-          const ci = cy * cols + cx;
-          bits[ci] |= DOTBIT[x % 2][y % 4];
-          if (level > levels[ci]) levels[ci] = level;
-        }
-      }
-
-      // Build HTML: one span per run of equal level.
-      const lines = [];
-      for (let row = 0; row < rows; row++) {
-        let html = "";
-        let runLevel = 0;
-        let runText = "";
-        const flush = () => {
-          if (!runText) return;
-          if (runLevel > 0) html += '<span class="nf-gl' + runLevel + '">' + runText + "</span>";
-          else html += runText;
-          runText = "";
-        };
-        for (let col = 0; col < cols; col++) {
-          const ci = row * cols + col;
-          const level = levels[ci];
-          const ch = level > 0 ? BRAILLE[bits[ci]] : " ";
-          if (level !== runLevel) {
-            flush();
-            runLevel = level;
-          }
-          runText += ch;
-        }
-        flush();
-        lines.push(html);
-      }
-      return lines.join("\n");
+    // Stars: nearer layers move faster and shine brighter; hidden behind the letter.
+    const t3 = floor(t * 3);
+    for (let i = 0; i < stars.length; i++) {
+      const s = stars[i];
+      let x = floor(s.x - loop * s.depth * dw) % dw;
+      if (x < 0) x += dw;
+      const y = floor(s.y);
+      const lx = x - ox;
+      const ly = y - oy;
+      const behind = lx >= 0 && lx < mw && ly >= 0 && ly < mh && mask[ly * mw + lx] === 1;
+      if (!behind && hash(i + 1, t3, 5) > 0.06) c.dot(x, y, s.depth);
     }
 
-    return {
-      cols,
-      rows,
-      period,
-      renderHtml,
-    };
-  }
+    // Orbiting light + sheen.
+    const a = 2 * pi * loop;
+    const lx = cos(a);
+    const ly = sin(a) * 0.8 - 0.2;
+    const sp = loop * 1.8 - 0.4;
 
-  root.NixfoxGothicL = { create };
+    for (let i = 0; i < LX.length; i++) {
+      const x = ox + LX[i];
+      const y = oy + LY[i];
+      const de = DE[i];
+      if (de <= 1.5) {
+        const lam = NX[i] * lx + NY[i] * ly;
+        c.dot(x, y, lam > 0.25 ? 3 : lam > -0.45 ? 2 : 1);
+      } else {
+        let band = SH[i] - sp;
+        if (band < 0) band = -band;
+        const th = TH[i];
+        if (band < 0.05) {
+          if (th < 0.6) c.dot(x, y, band < 0.02 ? 3 : 2);
+        } else if (de < 4) {
+          const lam = NX[i] * lx + NY[i] * ly;
+          if (th < 0.4 + 0.35 * max(0, lam)) c.dot(x, y, lam > 0.4 ? 2 : 1);
+        } else if (th < 0.34) {
+          c.dot(x, y, 1);
+        }
+      }
+    }
+
+    const now = new Date();
+    ctx.text(String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0"), 0.012, 0.975, 1);
+  };
+
+  root.NixfoxSaver.register(S);
 })(typeof window !== "undefined" ? window : globalThis);

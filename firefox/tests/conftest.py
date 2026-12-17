@@ -36,16 +36,32 @@ def site(tmp_path_factory):
              "-pix_fmt", "yuv420p", str(root / "solid.webm")],
             check=False,
         )
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
-    handler.log_message = lambda *a, **k: None
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    srv = serve(root)
+    _SITE_ROOT.append(root)
     yield f"http://127.0.0.1:{srv.server_address[1]}"
     srv.shutdown()
 
 
+_SITE_ROOT = []
+
+
+def serve(root):
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
+    handler.log_message = lambda *a, **k: None
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
 @pytest.fixture(scope="session")
-def driver():
+def site_x(site):
+    """Same server under `localhost`: a different site from 127.0.0.1 (so an
+    out-of-process, cross-origin frame under Fission)."""
+    return site.replace("127.0.0.1", "localhost")
+
+
+@pytest.fixture(scope="session")
+def driver(tmp_path_factory):
     binary = os.environ.get("NIXFOX_FIREFOX_BIN")
     profile = os.environ.get("NIXFOX_PROFILE")
     if not binary or not profile:
@@ -101,11 +117,30 @@ def driver():
     opts.set_preference("xpinstall.signatures.required", False)
     opts.set_preference("media.autoplay.default", 0)
     # Chrome-context scripts (privileged checks) need system access.
-    svc = Service(env={**os.environ, "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1"})
+    # NIXFOX_STATE_DIR keeps the extension's native host off the real state.
+    state = tmp_path_factory.mktemp("nixfox-state")
+    svc = Service(env={**os.environ, "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1",
+                       "NIXFOX_STATE_DIR": str(state)})
     d = webdriver.Firefox(options=opts, service=svc)
     d.set_window_size(1000, 700)
     yield d
     d.quit()
+
+
+def hint_tags(d):
+    """Hint labels live in a CLOSED shadow root; WebDriver can still reach it.
+    Returns [[text, cx, cy, left, top, right, bottom], ...] (top-frame coords)."""
+    try:
+        host = d.find_elements("id", "nf-vim-hints")
+        if not host:
+            return []
+        sr = host[0].shadow_root
+    except Exception:
+        return []
+    return d.execute_script(
+        "return Array.from(arguments[0].querySelectorAll('.nf-vim-hint')).map(h=>{"
+        "var b=h.getBoundingClientRect();"
+        "return [h.textContent,b.left+b.width/2,b.top+b.height/2,b.left,b.top,b.right,b.bottom]})", sr)
 
 
 @pytest.fixture

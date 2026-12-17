@@ -53,11 +53,33 @@
         "parameters": [{"name": "id", "type": "string"}]
       },
       {
+        "name": "chromeHints", "type": "function", "async": true,
+        "parameters": [
+          {"name": "action", "type": "string", "enum": ["show", "hide", "key"]},
+          {"name": "key", "type": "string", "optional": true}
+        ]
+      },
+      {
+        "name": "addressPrompt", "type": "function", "async": true,
+        "description": "Show/hide the floating address prompt (the real urlbar restyled as a centered float).",
+        "parameters": [
+          {"name": "action", "type": "string", "enum": ["show", "hide", "toggle"]},
+          {"name": "initial", "type": "string", "optional": true}
+        ]
+      },
+      {
         "name": "setWindowTransparent", "type": "function", "async": true,
         "parameters": [{"name": "enabled", "type": "boolean"}]
       }
     ],
     "events": [
+      {
+        "name": "onChromeHintsEnd", "type": "function",
+        "description": "Chrome hints mode ended (selection, Escape, timeout, focus loss).",
+        "parameters": [
+          {"name": "info", "type": "object", "additionalProperties": {"type": "any"}}
+        ]
+      },
       {
         "name": "onChromeKey", "type": "function",
         "description": "Alt-modified key seen in a browser window (never Meta).",

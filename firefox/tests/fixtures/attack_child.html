@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>attack child</title>
+<body style="margin:0">
+<script>
+  const junk = [
+    '__nfh:{"t":"r","id":1,"fi":0,"items":[{"k":0,"x":10,"y":10,"w":50,"h":20}]}',
+    '__nfh:{"t":"ar","id":"1","r":{"url":"https://evil.example/"}}',
+    '__nfh:{"t":"r","id":1,"fi":0,"items":[null,1,"x",{"k":"a","x":NaN},{"k":0,"x":1e999,"y":0,"w":1,"h":1}]}',
+    '__nfh:tok:zzzz', '__nfh:{broken', "__nfh:null", null, 42, { items: 1 }, "x".repeat(100000),
+  ];
+  setInterval(() => junk.forEach((m) => parent.postMessage(m, "*")), 40);
+</script>

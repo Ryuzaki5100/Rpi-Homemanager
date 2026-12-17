@@ -129,7 +129,8 @@
   let cmdInputEl = null;
   let cmdStatusEl = null;
   let compEl = null;
-  let hintsEl = null;
+  let hintsEl = null; // container inside the closed shadow root
+  let hintsHostEl = null; // opaque host element in the page DOM
   let toastEl = null;
   let whichKeyEl = null;
   let passthrough = false;
@@ -186,7 +187,19 @@
     cmdInputEl = rootEl.querySelector("#nf-vim-cmdinput");
     cmdStatusEl = rootEl.querySelector("#nf-vim-cmdstatus");
     compEl = rootEl.querySelector("#nf-vim-completions");
-    hintsEl = rootEl.querySelector("#nf-vim-hints");
+    hintsHostEl = rootEl.querySelector("#nf-vim-hints");
+    // Hint labels live in a CLOSED shadow root: the page (and other frames'
+    // pages) can neither read nor observe label text or positions.
+    const hintShadow = hintsHostEl.attachShadow({ mode: "closed" });
+    hintShadow.innerHTML =
+      "<style>" +
+      ".nf-vim-hint{position:fixed;display:inline-flex;align-items:center;justify-content:center;" +
+      "padding:1px 4px;background:var(--nf-fg-bright,#ffcc00);color:var(--nf-bg,#0a0a08);" +
+      "border:1px solid var(--nf-bg,#0a0a08);box-shadow:0 0 8px var(--nf-glow,rgba(255,176,0,.55));" +
+      "font:700 11px/1.2 monospace;letter-spacing:.03em;transform:translate(-50%,-50%);white-space:nowrap}" +
+      ".nf-vim-hint.matched{background:var(--nf-accent,#ffbb00)}" +
+      '</style><div id="layer"></div>';
+    hintsEl = hintShadow.getElementById("layer");
     toastEl = rootEl.querySelector("#nf-vim-toast");
     whichKeyEl = rootEl.querySelector("#nf-vim-whichkey");
     if (cmdInputEl) {
@@ -1348,79 +1361,85 @@
   // Hints
   // -----------------------------------------------------------------------
 
-  const HINT_CHARS = "asdfghjklqwertyuiopzxcvbnm";
+  const HINT_MODES = {
+    click: "f",
+    tab: "F",
+    yank: "yf",
+    inputs: "gf",
+    bg: ";b",
+    hover: ";h",
+    rclick: ";r",
+  };
+  let hintSeq = 0;
 
-  function makeHintLabel(index, count) {
-    const width = count <= HINT_CHARS.length ? 1 : count <= HINT_CHARS.length * HINT_CHARS.length ? 2 : 3;
-    let n = index;
-    let label = "";
-    for (let i = 0; i < width; i++) {
-      label = HINT_CHARS[n % HINT_CHARS.length] + label;
-      n = Math.floor(n / HINT_CHARS.length);
-    }
-    return label;
+  function hintsEngine() {
+    return window.NixfoxHints || null;
   }
 
-  function hintCandidates() {
-    const selector =
-      'a[href], button, input:not([type="hidden"]), textarea, select, summary, [role="button"], [role="link"], [onclick], [tabindex]:not([tabindex="-1"]), [contenteditable="true"], [contenteditable=""]';
-    const seen = new Set();
-    const out = [];
-    for (const el of Array.from(document.querySelectorAll(selector))) {
-      if (seen.has(el)) continue;
-      seen.add(el);
-      if (el.disabled) continue;
-      if (isVimUiNode(el)) continue;
-      if (!isVisible(el)) continue;
-      const rect = el.getBoundingClientRect();
-      if (
-        rect.bottom < 0 ||
-        rect.right < 0 ||
-        rect.top > window.innerHeight ||
-        rect.left > window.innerWidth
-      ) {
-        continue;
-      }
-      if (el.tagName === "A" && !el.getAttribute("href")) continue;
-      out.push(el);
-    }
-    out.sort((a, b) => {
-      const ra = a.getBoundingClientRect();
-      const rb = b.getBoundingClientRect();
-      return Math.abs(ra.top - rb.top) > 6 ? ra.top - rb.top : ra.left - rb.left;
-    });
-    return out;
+  function hintSortKey(a, b) {
+    const ra = Math.floor(a.y / 6);
+    const rb = Math.floor(b.y / 6);
+    return ra !== rb ? ra - rb : a.x - b.x;
   }
 
-  function startHints(newTab) {
+  // mode: click | tab | yank | inputs | bg | hover | rclick (or boolean = newTab).
+  function startHints(mode) {
+    if (mode === true) mode = "tab";
+    if (!mode || typeof mode !== "string") mode = "click";
     cancelHints();
     if (visualState) exitVisual(true);
     ensureUi();
-    if (!hintsEl) return;
-    const els = hintCandidates();
-    if (!els.length) {
-      showToast("no hints on screen", true, 1400);
-      return;
-    }
-    const entries = [];
-    const fragment = document.createDocumentFragment();
-    els.forEach((el, idx) => {
-      const label = makeHintLabel(idx, els.length);
-      if (entries.some((entry) => entry.label === label)) return;
-      const rect = el.getBoundingClientRect();
-      const tag = document.createElement("div");
-      tag.className = "nf-vim-hint";
-      tag.textContent = label;
-      tag.style.left = Math.max(6, Math.min(window.innerWidth - 6, rect.left + rect.width / 2)) + "px";
-      tag.style.top = Math.max(6, Math.min(window.innerHeight - 6, rect.top + rect.height / 2)) + "px";
-      fragment.appendChild(tag);
-      entries.push({ label, el, tag });
-    });
-    hintsEl.innerHTML = "";
-    hintsEl.appendChild(fragment);
-    hintsEl.classList.remove("nf-vim-hidden");
-    hintState = { entries, buffer: "", newTab: !!newTab };
-    setModeBadge("hint");
+    const engine = hintsEngine();
+    if (!hintsEl || !engine) return;
+    const seq = ++hintSeq;
+    try { performance.mark("nixfox-hints-start"); } catch (_e) {}
+    const all = [];
+    const render = (items) => {
+      if (seq !== hintSeq) return;
+      const prev = hintState;
+      if (prev && prev.buffer) return; // user already typing: keep labels stable
+      if (!items.length) {
+        if (!prev) showToast("no hints on screen", true, 1400);
+        return;
+      }
+      items.sort(hintSortKey);
+      const labels = engine.makeLabels(items.length);
+      const entries = [];
+      const fragment = document.createDocumentFragment();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      items.forEach((it, idx) => {
+        const tag = document.createElement("div");
+        tag.className = "nf-vim-hint";
+        tag.textContent = labels[idx];
+        tag.style.left = Math.max(6, Math.min(vw - 6, it.x + it.w / 2)) + "px";
+        tag.style.top = Math.max(6, Math.min(vh - 6, it.y + it.h / 2)) + "px";
+        fragment.appendChild(tag);
+        entries.push({ label: labels[idx], k: it.k, tag });
+      });
+      hintsEl.textContent = "";
+      hintsEl.appendChild(fragment);
+      hintsHostEl.classList.remove("nf-vim-hidden");
+      hintState = { entries, buffer: "", mode };
+      setModeBadge("hint");
+      try { performance.mark("nixfox-hints-end"); } catch (_e) {}
+      try {
+        requestAnimationFrame(() => {
+          try { performance.mark("nixfox-hints-painted"); } catch (_e) {}
+        });
+      } catch (_e) {}
+    };
+    engine
+      .collect({ inputs: mode === "inputs" }, (more) => {
+        // frame hints arrive later; merge them into the visible set
+        for (const m of more) all.push(m);
+        render(all.slice());
+      })
+      .then((items) => {
+        for (const it of items) all.push(it);
+        render(all.slice());
+      })
+      .catch(() => showToast("hints failed", true, 1400));
   }
 
   function updateHintMatches() {
@@ -1434,11 +1453,12 @@
   }
 
   function cancelHints() {
+    hintSeq++;
     if (!hintState && !hintsEl) return;
     hintState = null;
     if (hintsEl) {
-      hintsEl.innerHTML = "";
-      hintsEl.classList.add("nf-vim-hidden");
+      hintsEl.textContent = "";
+      hintsHostEl.classList.add("nf-vim-hidden");
     }
     setModeBadge(computeMode());
   }
@@ -1464,57 +1484,126 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (typeof e.key !== "string" || e.key.length !== 1) return;
     consume(e);
-    const ch = e.key.toLowerCase();
-    const next = hintState.buffer + ch;
+    const next = hintState.buffer + e.key.toLowerCase();
     const matches = hintState.entries.filter((entry) => entry.label.startsWith(next));
     if (!matches.length) {
       hintState.buffer = "";
       updateHintMatches();
       return;
     }
-    const maxWidth = hintState.entries[0] ? hintState.entries[0].label.length : 1;
-    if (next.length >= maxWidth) {
-      const exact = matches.find((entry) => entry.label === next);
-      if (exact) {
-        const { el, newTab } = { el: exact.el, newTab: hintState.newTab };
-        cancelHints();
-        activateHintTarget(el, newTab);
-        return;
-      }
-      hintState.buffer = "";
-      updateHintMatches();
+    // Labels are prefix-free: an exact match is final.
+    const exact = matches.find((entry) => entry.label === next);
+    if (exact) {
+      const { k } = exact;
+      const mode = hintState.mode;
+      cancelHints();
+      activateHintTarget(k, mode);
       return;
     }
     hintState.buffer = next;
     updateHintMatches();
   }
 
-  function activateHintTarget(el, newTab) {
-    if (!el) return;
-    const isLink = el.tagName === "A" && el.href;
-    if (isLink && newTab) {
-      sendBackground({
-        type: "runPaletteAction",
-        action: { type: "open-url", url: el.href },
-      });
-      return;
-    }
-    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable) {
-      try {
-        el.focus({ preventScroll: false });
-      } catch (_e) {}
-      updateMode();
-      return;
-    }
+  // The URL never touches the page DOM (no textarea, no copy event): write
+  // from the content script, else let the background page copy it.
+  function copyText(text) {
+    const viaBackground = () =>
+      sendBackground({ type: "copyText", text }).then((res) => !!(res && res.ok));
     try {
-      el.click();
+      return navigator.clipboard.writeText(text).then(() => true, viaBackground);
     } catch (_e) {
-      try {
-        el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
-      } catch (_e2) {}
+      return viaBackground();
     }
-    updateMode();
   }
+
+  function activateHintTarget(k, mode) {
+    const engine = hintsEngine();
+    if (!engine) return;
+    engine.activate(k, mode).then((res) => {
+      res = res || {};
+      if (res.url && engine.safeUrl(res.url)) {
+        if (mode === "yank") {
+          copyText(res.url).then((ok) =>
+            showToast(ok ? "yanked link" : "clipboard unavailable", !ok, 1800)
+          );
+        } else {
+          sendBackground({
+            type: "runPaletteAction",
+            action: { type: "open-url", url: res.url, active: mode !== "bg" },
+          });
+        }
+      } else if (res.error && mode === "yank") {
+        showToast("no link there", true, 1400);
+      }
+      updateMode();
+    });
+  }
+
+  // Browser-UI hints: the chrome draws them; while active this frame keeps
+  // keyboard focus, so typed keys are forwarded to the chrome.
+  let chromeHintsOn = false;
+  let chromeHintsTimer = 0;
+
+  function endChromeHints() {
+    if (!chromeHintsOn) return;
+    chromeHintsOn = false;
+    clearTimeout(chromeHintsTimer);
+    setModeBadge(computeMode());
+  }
+
+  function armChromeHints() {
+    clearTimeout(chromeHintsTimer);
+    chromeHintsTimer = setTimeout(() => {
+      if (chromeHintsOn) sendBackground({ type: "chromeHints", action: "hide" });
+      endChromeHints();
+    }, 10000);
+  }
+
+  function chromeHints() {
+    sendBackground({ type: "chromeHints", action: "show" }).then((res) => {
+      if (res && res.ok) {
+        chromeHintsOn = true;
+        armChromeHints();
+        setModeBadge("hint");
+      } else {
+        showToast("chrome hints unavailable", true, 1400);
+      }
+    });
+  }
+
+  function handleChromeHintKey(e) {
+    if (e.isComposing) return;
+    const key = e.key;
+    if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") return;
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      sendBackground({ type: "chromeHints", action: "hide" });
+      endChromeHints();
+      return;
+    }
+    consume(e);
+    armChromeHints();
+    sendBackground({ type: "chromeHints", action: "key", key }).then((res) => {
+      if (!res || !res.ok || res.active !== true) endChromeHints();
+    });
+  }
+
+  try {
+    browser.runtime.onMessage.addListener((msg, sender) => {
+      if (msg && msg.type === "nfhChromeHintsEnd" && sender && sender.id === browser.runtime.id && !sender.tab) {
+        endChromeHints();
+      }
+    });
+  } catch (_e) {}
+  window.addEventListener(
+    "mousedown",
+    () => {
+      if (chromeHintsOn) {
+        sendBackground({ type: "chromeHints", action: "hide" });
+        endChromeHints();
+      }
+    },
+    true
+  );
 
   // -----------------------------------------------------------------------
   // Insert-mode chords (held j/k, engine in shared/modes.js)
@@ -1898,6 +1987,8 @@
   // -----------------------------------------------------------------------
 
   let pendingGAt = 0;
+  let pendingPrefix = "";
+  let pendingPrefixAt = 0;
   let leaderPending = false;
   let leaderTimer = 0;
   let whichKeyTimer = 0;
@@ -1937,6 +2028,7 @@
 
   function clearPrefixes() {
     pendingGAt = 0;
+    pendingPrefix = "";
     leaderPending = false;
     clearTimeout(leaderTimer);
     hideWhichKey();
@@ -2038,12 +2130,44 @@
         focusFirstInput();
         return;
       }
+      if (key === "f") {
+        consume(e);
+        startHints("inputs");
+        return;
+      }
+      if (key === "u") {
+        consume(e);
+        chromeHints();
+        return;
+      }
       // fall through: treat this key normally after an unmatched g prefix.
     }
+
+    if (pendingPrefix && now - pendingPrefixAt <= 800) {
+      const p = pendingPrefix;
+      pendingPrefix = "";
+      let mode = "";
+      if (p === "y" && key === "f") mode = "yank";
+      else if (p === ";" && key === "b") mode = "bg";
+      else if (p === ";" && key === "h") mode = "hover";
+      else if (p === ";" && key === "r") mode = "rclick";
+      if (mode) {
+        consume(e);
+        startHints(mode);
+        return;
+      }
+    }
+    pendingPrefix = "";
 
     if (key === "g" && !e.shiftKey) {
       consume(e);
       pendingGAt = now;
+      return;
+    }
+    if ((key === "y" || key === ";") && !e.shiftKey) {
+      consume(e);
+      pendingPrefix = key;
+      pendingPrefixAt = now;
       return;
     }
 
@@ -2234,6 +2358,10 @@
       handleHintKey(e);
       return;
     }
+    if (chromeHintsOn) {
+      handleChromeHintKey(e);
+      return;
+    }
     if (e.isComposing) return;
     if (visualState) {
       if (handleVisualKeydown(e)) return;
@@ -2376,6 +2504,8 @@
     runCommandLine,
     focusFirstInput,
     startHints,
+    chromeHints,
+    HINT_MODES,
     setContext,
     updateMode,
     isCommandOpen: () => commandOpen,

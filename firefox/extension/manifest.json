@@ -21,14 +21,22 @@
     "history",
     "storage",
     "nativeMessaging",
-    "contextualIdentities"
+    "contextualIdentities",
+    "clipboardWrite",
+    "webNavigation",
+    "idle",
+    "http://*/*",
+    "https://*/*",
+    "file:///*"
   ],
   "background": {
     "scripts": [
       "shared/themes.js",
       "shared/common.js",
       "shared/keymap.js",
-      "background.js"
+      "background.js",
+      "shared/start-config.js",
+      "background-saver.js"
     ],
     "persistent": true
   },
@@ -36,10 +44,18 @@
     "nixfox": {
       "schema": "experiments/nixfox/schema.json",
       "parent": {
-        "scopes": ["addon_parent"],
+        "scopes": [
+          "addon_parent"
+        ],
         "script": "experiments/nixfox/parent.js",
-        "paths": [["nixfox"]],
-        "events": ["startup"]
+        "paths": [
+          [
+            "nixfox"
+          ]
+        ],
+        "events": [
+          "startup"
+        ]
       }
     }
   },
@@ -57,6 +73,19 @@
     "default_icon": "icons/nixfox.svg"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*",
+        "file:///*"
+      ],
+      "js": [
+        "shared/hints-inject.js",
+        "shared/hints.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
     {
       "matches": [
         "http://*/*",
@@ -87,7 +116,8 @@
         "shared/themes.js",
         "shared/common.js",
         "shared/modes.js",
-        "shared/overlay.js"
+        "shared/overlay.js",
+        "shared/saver.js"
       ],
       "run_at": "document_idle",
       "all_frames": false

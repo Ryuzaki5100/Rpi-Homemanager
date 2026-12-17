@@ -23,7 +23,8 @@ body {
   overflow: hidden;
   background: var(--nf-bg, #0a0a08);
   color: var(--nf-fg, #ffb000);
-  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
+  font-family: var(--nf-font-family, "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace);
+  font-weight: var(--nf-font-weight, 500);
   font-size: 12px;
 }
 

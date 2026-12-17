@@ -226,6 +226,97 @@
     });
   }
 
+  // -----------------------------------------------------------------------
+  // Hint frame relay: the parent frame names child frames by frameId (from
+  // browser.runtime.getFrameId); all hint data travels over extension
+  // messaging only (never window.postMessage).
+  // -----------------------------------------------------------------------
+
+  let chromeHintsTab = null;
+
+  browser.tabs.onRemoved.addListener((tabId) => {
+    if (chromeHintsTab === tabId) chromeHintsTab = null;
+  });
+
+  // The frame must be a direct child of the asking frame, same tab.
+  async function nfhResolve(sender, frameId) {
+    if (!sender || !sender.tab || !Number.isInteger(frameId) || frameId <= 0) return null;
+    try {
+      const f = await browser.webNavigation.getFrame({ tabId: sender.tab.id, frameId });
+      if (!f || f.parentFrameId !== sender.frameId) return null;
+    } catch (_e) {
+      return null;
+    }
+    return { tabId: sender.tab.id, frameId };
+  }
+
+  function nfhRace(promise, ms, fallback) {
+    return Promise.race([
+      promise.catch(() => fallback),
+      new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
+    ]);
+  }
+
+  // Clipboard writes happen here so the text never enters a page document.
+  async function copyTextBackground(message, sender) {
+    const text = message && typeof message.text === "string" ? message.text : "";
+    if (!sender || !sender.tab || !text || text.length > 8192) return { ok: false };
+    try {
+      await navigator.clipboard.writeText(text);
+      return { ok: true };
+    } catch (_e) {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return { ok };
+    } catch (_e) {
+      return { ok: false };
+    }
+  }
+
+  async function nfhCollect(message, sender) {
+    const ids = Array.isArray(message.frameIds) ? message.frameIds.slice(0, 32) : [];
+    const opts = message.opts && typeof message.opts === "object" ? { inputs: !!message.opts.inputs } : null;
+    const replies = await Promise.all(
+      ids.map(async (id) => {
+        const ent = await nfhResolve(sender, id);
+        if (!ent) return [];
+        return nfhRace(
+          browser.tabs.sendMessage(ent.tabId, { type: "nfhCollect", opts }, { frameId: ent.frameId }),
+          700,
+          []
+        );
+      })
+    );
+    return { ok: true, replies };
+  }
+
+  async function nfhAct(message, sender) {
+    const ent = await nfhResolve(sender, message.frameId);
+    if (!ent) return { error: "no such frame" };
+    return nfhRace(
+      browser.tabs.sendMessage(
+        ent.tabId,
+        { type: "nfhAct", k: message.k, mode: message.mode },
+        { frameId: ent.frameId }
+      ),
+      1500,
+      { error: "timeout" }
+    );
+  }
+
+  if (browser.nixfox && browser.nixfox.onChromeHintsEnd) {
+    browser.nixfox.onChromeHintsEnd.addListener(() => {
+      const id = chromeHintsTab;
+      chromeHintsTab = null;
+      if (id != null) browser.tabs.sendMessage(id, { type: "nfhChromeHintsEnd" }).catch(() => {});
+    });
+  }
+
   browser.runtime.onConnect.addListener((port) => {
     if (
       port.name === "start" ||
@@ -719,7 +810,7 @@
         await browser.tabs.create({ url: "https://duckduckgo.com/?q=" + encodeURIComponent(action.query || "") });
         return { ok: true };
       case "open-url":
-        await browser.tabs.create({ url: normaliseUrl(action.url) });
+        await browser.tabs.create({ url: normaliseUrl(action.url), active: action.active !== false });
         return { ok: true };
       case "restore": {
         if (!action.sessionId) {
@@ -977,7 +1068,7 @@
     return { ok: true };
   }
 
-  async function handleInternal(message) {
+  async function handleInternal(message, sender) {
     if (!message || typeof message !== "object") return undefined;
     switch (message.type) {
       case "getState":
@@ -1050,6 +1141,22 @@
         await browser.storage.local.set({ nixfoxPassthroughHosts: map });
         return { ok: true };
       }
+      case "chromeHints": {
+        if (message.action !== "hide" && message.action !== "key" && sender && sender.tab) {
+          chromeHintsTab = sender.tab.id;
+        }
+        return await chromeCall(
+          "chromeHints",
+          message.action === "hide" || message.action === "key" ? message.action : "show",
+          message.key == null ? undefined : String(message.key)
+        );
+      }
+      case "copyText":
+        return await copyTextBackground(message, sender);
+      case "nfhFrames":
+        return await nfhCollect(message, sender);
+      case "nfhAct":
+        return await nfhAct(message, sender);
       case "toggleSidebar":
         return await toggleSidebarSmart();
       case "focusSidebar":
@@ -1085,7 +1192,7 @@
     }
   }
 
-  browser.runtime.onMessage.addListener((message, _sender) => handleInternal(message));
+  browser.runtime.onMessage.addListener((message, sender) => handleInternal(message, sender));
 
   browser.runtime.onMessageExternal.addListener(async (message, _sender) => {
     if (!message || typeof message !== "object") return { ok: false };
