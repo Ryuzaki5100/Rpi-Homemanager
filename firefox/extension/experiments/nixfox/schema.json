@@ -53,6 +53,13 @@
         "parameters": [{"name": "id", "type": "string"}]
       },
       {
+        "name": "setAddonEnabled", "type": "function", "async": true,
+        "parameters": [
+          {"name": "id", "type": "string"},
+          {"name": "enabled", "type": "boolean"}
+        ]
+      },
+      {
         "name": "chromeHints", "type": "function", "async": true,
         "parameters": [
           {"name": "action", "type": "string", "enum": ["show", "hide", "key"]},

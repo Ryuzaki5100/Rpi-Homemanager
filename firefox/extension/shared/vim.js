@@ -124,6 +124,8 @@
   let themeEl = null;
   let presetEl = null;
   let glassEl = null;
+  let scrollEl = null;
+  let scrollRaf = 0;
   let glassWrapEl = null;
   let cmdWrapEl = null;
   let cmdInputEl = null;
@@ -160,6 +162,7 @@
       '<span class="nf-vim-mode" id="nf-vim-mode" data-mode="normal">NORMAL</span>' +
       '<span class="nf-vim-st-context" id="nf-vim-context"></span>' +
       '<span class="nf-vim-st-right">' +
+      '<span class="nf-vim-st-scroll"><b id="nf-vim-scroll">Top</b></span>' +
       '<span class="nf-vim-st-theme"><b id="nf-vim-theme">—</b></span>' +
       '<span class="nf-vim-st-preset"><b id="nf-vim-preset">—</b></span>' +
       '<span class="nf-vim-st-glass" id="nf-vim-glass-wrap" data-on="0"><b id="nf-vim-glass">off</b></span>' +
@@ -182,6 +185,8 @@
     themeEl = rootEl.querySelector("#nf-vim-theme");
     presetEl = rootEl.querySelector("#nf-vim-preset");
     glassEl = rootEl.querySelector("#nf-vim-glass");
+    scrollEl = rootEl.querySelector("#nf-vim-scroll");
+    updateScrollPct();
     glassWrapEl = rootEl.querySelector("#nf-vim-glass-wrap");
     cmdWrapEl = rootEl.querySelector("#nf-vim-cmdwrap");
     cmdInputEl = rootEl.querySelector("#nf-vim-cmdinput");
@@ -259,6 +264,26 @@
     if (glassWrapEl) glassWrapEl.setAttribute("data-on", on ? "1" : "0");
   }
 
+  // nvim-style ruler: Top / Bot / NN% of the root scroller. (No tab n/N: the
+  // background offers no tab-index message and content scripts lack tabs API.)
+  function updateScrollPct() {
+    scrollRaf = 0;
+    if (!scrollEl) return;
+    const de = document.scrollingElement || document.documentElement;
+    const max = Math.max(0, (de.scrollHeight || 0) - (de.clientHeight || window.innerHeight || 0));
+    const y = de.scrollTop || 0;
+    let text;
+    if (max <= 1 || y <= 0) text = "Top";
+    else if (y >= max - 1) text = "Bot";
+    else text = Math.round((y / max) * 100) + "%";
+    if (scrollEl.textContent !== text) scrollEl.textContent = text;
+  }
+
+  function scheduleScrollPct() {
+    if (scrollRaf) return;
+    scrollRaf = requestAnimationFrame(updateScrollPct);
+  }
+
   function pageContextText() {
     if (contextOverride != null) return contextOverride;
     if (surface === "start") return "tty0 · NIXFOX";
@@ -271,7 +296,11 @@
         base = decodeURIComponent(location.pathname || "");
       } else {
         const host = (location.hostname || "").replace(/^www\./, "");
-        const path = location.pathname && location.pathname !== "/" ? location.pathname : "";
+        let path = location.pathname && location.pathname !== "/" ? location.pathname : "";
+        try {
+          path = decodeURIComponent(path);
+        } catch (_e) {}
+        if (path.length > 40) path = path.slice(0, 39) + "…";
         base = host + path;
       }
     } catch (_e) {
@@ -712,7 +741,18 @@
     sendBackground({ type: "vimCommand", line: "terminal" });
   }
 
+  // Floating address prompt (background -> browser.nixfox.addressPrompt).
+  function addressPrompt(initial) {
+    const msg = { type: "addressPrompt", action: "show" };
+    if (initial != null) msg.initial = initial;
+    return sendBackground(msg).then((r) => {
+      if (!r || r.ok === false) showToast((r && r.error) || "address prompt unavailable", true);
+      return r;
+    });
+  }
+
   function runCommandLine(line) {
+    if (/^\s*open\s*$/.test(String(line || ""))) return addressPrompt();
     const res = sendBackground({ type: "vimCommand", line });
     res.then((r) => {
       if (r && r.ok && r.notice) showToast(r.notice, false);
@@ -2000,6 +2040,7 @@
     { key: " ", desc: "command palette", run: () => openPalette() },
     { key: "t", desc: "embedded terminal tab", run: () => openTerminalTab() },
     { key: "p", desc: "command palette", run: () => openPalette() },
+    { key: "o", desc: "open URL (address prompt); O edits current URL", run: () => addressPrompt() },
     { key: "s", desc: "split (side by side)", run: () => runCommandLine("split") },
     { key: "v", desc: "vsplit (top/bottom)", run: () => runCommandLine("vsplit") },
   ];
@@ -2194,6 +2235,17 @@
           return;
         }
         break;
+      case "o":
+        if (!e.shiftKey) {
+          consume(e);
+          addressPrompt();
+          return;
+        }
+        break;
+      case "O":
+        consume(e);
+        addressPrompt(location.href);
+        return;
       case "f":
         consume(e);
         startHints(false);
@@ -2396,6 +2448,9 @@
         titleMo.observe(head, { childList: true, subtree: true, characterData: true });
       }
     } catch (_e) {}
+    window.addEventListener("scroll", scheduleScrollPct, { passive: true, capture: true });
+    window.addEventListener("resize", scheduleScrollPct, { passive: true });
+    window.addEventListener("load", scheduleScrollPct);
     window.addEventListener("popstate", renderStatusContext);
     window.addEventListener("hashchange", renderStatusContext);
     window.addEventListener("pageshow", renderStatusContext);

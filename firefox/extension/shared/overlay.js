@@ -31,6 +31,12 @@
   let pickerCountEl = null;
   let pickerCurrentEl = null;
   let pickerSourceEl = null;
+  let extEl = null;
+  let extInputEl = null;
+  let extListEl = null;
+  let extDetailEl = null;
+  let extMsgEl = null;
+  let extCountEl = null;
   let paletteInput = null;
   let resultsEl = null;
   let noticeEl = null;
@@ -747,6 +753,77 @@
 #nixfox-overlay-root .nf-cs-foot b { color: var(--nf-fg-dim, #996600) !important; }
 #nixfox-overlay-root .nf-cs-source { margin-left: auto !important; color: var(--nf-accent-alt, #ff8800) !important; }
 
+/* Extension manager (reuses the picker frame) */
+#nixfox-overlay-root .nf-ext-tabs {
+  flex: 0 0 auto !important;
+  display: flex !important;
+  gap: 14px !important;
+  padding: 5px 12px 0 !important;
+  border-bottom: 1px solid var(--nf-border, #805500) !important;
+  font-size: 12px !important;
+}
+#nixfox-overlay-root .nf-ext-tab {
+  padding: 2px 4px 4px !important;
+  color: var(--nf-fg-muted, #805500) !important;
+  cursor: pointer !important;
+  user-select: none !important;
+}
+#nixfox-overlay-root .nf-ext-tab.nf-ext-tab-on {
+  color: var(--nf-accent, #ffbb00) !important;
+  font-weight: bold !important;
+  border-bottom: 2px solid var(--nf-accent, #ffbb00) !important;
+}
+#nixfox-overlay-root .nf-ext-body { flex: 1 1 auto !important; min-height: 0 !important; display: flex !important; }
+#nixfox-overlay-root .nf-ext-list {
+  flex: 0 0 42% !important;
+  min-width: 0 !important;
+  overflow-y: auto !important;
+  border-right: 1px solid var(--nf-border, #805500) !important;
+  background: color-mix(in srgb, var(--nf-bg, #0a0a08) 62%, transparent) !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: var(--nf-fg-muted, #805500) var(--nf-bg, #0a0a08) !important;
+}
+#nixfox-overlay-root .nf-ext-row {
+  padding: 5px 10px !important;
+  border-left: 3px solid transparent !important;
+  cursor: pointer !important;
+  user-select: none !important;
+}
+#nixfox-overlay-root .nf-ext-row.nf-ext-selected {
+  border-left-color: var(--nf-accent, #ffbb00) !important;
+  background: color-mix(in srgb, var(--nf-accent, #ffbb00) 14%, transparent) !important;
+}
+#nixfox-overlay-root .nf-ext-row-top { display: flex !important; justify-content: space-between !important; gap: 8px !important; font-size: 12.5px !important; }
+#nixfox-overlay-root .nf-ext-row-top b { overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; color: var(--nf-fg-bright, #ffcc00) !important; }
+#nixfox-overlay-root .nf-ext-row-top span { flex: 0 0 auto !important; color: var(--nf-fg-dim, #996600) !important; font-size: 10.5px !important; }
+#nixfox-overlay-root .nf-ext-row-sub { font-size: 10.5px !important; color: var(--nf-fg-muted, #805500) !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+#nixfox-overlay-root .nf-ext-off b { opacity: 0.5 !important; text-decoration: line-through !important; }
+#nixfox-overlay-root .nf-ext-detail {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow-y: auto !important;
+  padding: 12px 14px !important;
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: var(--nf-fg-muted, #805500) var(--nf-bg, #0a0a08) !important;
+}
+#nixfox-overlay-root .nf-ext-name { color: var(--nf-accent, #ffbb00) !important; font-size: 18px !important; font-weight: bold !important; overflow-wrap: anywhere !important; }
+#nixfox-overlay-root .nf-ext-dim { color: var(--nf-fg-dim, #996600) !important; }
+#nixfox-overlay-root .nf-ext-kick { margin-top: 10px !important; color: var(--nf-fg-muted, #805500) !important; font-size: 10px !important; letter-spacing: 0.14em !important; text-transform: uppercase !important; }
+#nixfox-overlay-root .nf-ext-stars { color: var(--nf-accent, #ffbb00) !important; letter-spacing: 1px !important; }
+#nixfox-overlay-root .nf-ext-bar { color: var(--nf-fg, #ffb000) !important; }
+#nixfox-overlay-root .nf-ext-review { margin: 4px 0 !important; overflow-wrap: anywhere !important; }
+#nixfox-overlay-root .nf-ext-msg {
+  flex: 0 0 auto !important;
+  min-height: 1.5em !important;
+  padding: 3px 12px !important;
+  border-top: 1px solid var(--nf-border, #805500) !important;
+  color: var(--nf-accent-alt, #ff8800) !important;
+  font-size: 11px !important;
+}
+#nixfox-overlay-root .nf-ext-msg.nf-ext-confirm { color: var(--nf-fg-bright, #ffcc00) !important; font-weight: bold !important; }
+
 #nixfox-overlay-root .nf-hidden.nf-hidden {
   display: none !important;
   visibility: hidden !important;
@@ -844,6 +921,37 @@
     <span><b>g/G</b> first/last</span>
     <span class="nf-cs-source" data-nf-cs-source></span>
   </div>
+</div>
+<div class="nf-cs-picker nf-ext nf-hidden" role="dialog" aria-label="NIXFOX extension manager" tabindex="-1" data-nf-ext>
+  <div class="nf-cs-head">
+    <span class="nf-cs-title">◈ NIXFOX://EXTENSIONS</span>
+    <span class="nf-cs-count" data-nf-ext-count></span>
+  </div>
+  <div class="nf-ext-tabs">
+    <span class="nf-ext-tab" data-nf-ext-tab="installed">[installed]</span>
+    <span class="nf-ext-tab" data-nf-ext-tab="search">[search]</span>
+  </div>
+  <div class="nf-cs-filterbar">
+    <span class="nf-cs-filterprompt">/</span>
+    <input class="nf-cs-filter" data-nf-ext-input type="text" spellcheck="false" autocomplete="off" placeholder="filter installed" aria-label="Extension filter or search" />
+    <span class="nf-mode-tag" data-nf-ext-mode-tag>INSERT</span>
+  </div>
+  <div class="nf-ext-body">
+    <div class="nf-ext-list" data-nf-ext-list role="listbox" aria-label="Extensions"></div>
+    <aside class="nf-ext-detail" data-nf-ext-detail></aside>
+  </div>
+  <div class="nf-ext-msg" data-nf-ext-msg></div>
+  <div class="nf-cs-foot">
+    <span><b>Tab [ ]</b> installed/search</span>
+    <span><b>j/k</b> move</span>
+    <span><b>Enter/i</b> install</span>
+    <span><b>dd</b> remove</span>
+    <span><b>e</b> on/off</span>
+    <span><b>r</b> reload</span>
+    <span><b>o</b> AMO page</span>
+    <span><b>?</b> help</span>
+    <span><b>Esc</b> close</span>
+  </div>
 </div>`;
 
   function ensureRoot() {
@@ -884,6 +992,12 @@
     pickerCountEl = rootEl.querySelector("[data-nf-cs-count]");
     pickerCurrentEl = rootEl.querySelector("[data-nf-cs-current]");
     pickerSourceEl = rootEl.querySelector("[data-nf-cs-source]");
+    extEl = rootEl.querySelector("[data-nf-ext]");
+    extInputEl = rootEl.querySelector("[data-nf-ext-input]");
+    extListEl = rootEl.querySelector("[data-nf-ext-list]");
+    extDetailEl = rootEl.querySelector("[data-nf-ext-detail]");
+    extMsgEl = rootEl.querySelector("[data-nf-ext-msg]");
+    extCountEl = rootEl.querySelector("[data-nf-ext-count]");
     paletteInput = rootEl.querySelector(".nf-input");
     resultsEl = rootEl.querySelector("[data-nf-results]");
     noticeEl = rootEl.querySelector("[data-nf-notice]");
@@ -897,6 +1011,7 @@
     backdropEl.addEventListener("click", () => {
       if (glassOpen) closeGlass();
       else if (pickerOpen) closeColorschemePicker(true);
+      else if (extOpen) closeExtensions();
       else if (paletteOpen) closePalette();
     }, true);
     paletteEl.addEventListener("mousedown", (e) => e.stopPropagation(), true);
@@ -942,6 +1057,21 @@
       pickerListEl.addEventListener("mousemove", onPickerListHover);
       pickerListEl.addEventListener("mousedown", onPickerListMouseDown);
       pickerListEl.addEventListener("dblclick", onPickerListDblClick);
+    }
+    if (extInputEl) {
+      extInputEl.addEventListener("input", onExtInput);
+      extInputEl.addEventListener("focus", () => notifyPaletteMode());
+      extInputEl.addEventListener("blur", () => setTimeout(notifyPaletteMode, 0));
+    }
+    if (extEl) {
+      extEl.addEventListener("mousedown", (e) => {
+        onExtListMouseDown(e);
+        e.stopPropagation();
+      }, true);
+      extEl.addEventListener("click", (e) => {
+        const t = e.target && e.target.closest && e.target.closest("[data-nf-ext-tab]");
+        if (t) setExtTab(t.getAttribute("data-nf-ext-tab"));
+      });
     }
     if (pickerEl) {
       pickerEl.addEventListener("mousedown", (e) => e.stopPropagation(), true);
@@ -1223,6 +1353,16 @@
       scoreSeed: 300,
     });
 
+    items.push({
+      cat: "COMMANDS",
+      title: "Extensions: manage",
+      subtitle: "search addons.mozilla.org · install · remove · enable/disable",
+      badge: "GUI",
+      keyhint: ":ext",
+      action: { type: "extensions-view" },
+      order: 6,
+    });
+
     (data.themes || []).forEach((theme) => {
       const active = current && current.state && current.state.theme === theme.name;
       items.push({
@@ -1424,6 +1564,7 @@
   function openPalette() {
     ensureRoot();
     if (pickerOpen) closeColorschemePicker(true);
+    if (extOpen) closeExtensions();
     paletteNotice = "";
     paletteOpen = true;
     paletteNormal = false;
@@ -1507,6 +1648,7 @@
   function openGlass() {
     ensureRoot();
     if (pickerOpen) closeColorschemePicker(true);
+    if (extOpen) closeExtensions();
     if (paletteOpen) closePalette();
     if (mruState) hideMru();
     glassOpen = true;
@@ -1573,6 +1715,13 @@
       const m = paletteNormal ? "normal" : "insert";
       pt.textContent = m.toUpperCase();
       pt.setAttribute("data-mode", m);
+    }
+    const et = rootEl.querySelector("[data-nf-ext-mode-tag]");
+    if (et) {
+      const m = extInputEl && document.activeElement === extInputEl ? "insert" : "normal";
+      et.textContent = m.toUpperCase();
+      et.setAttribute("data-mode", m);
+      if (extEl) extEl.setAttribute("data-mode", m);
     }
     const ct = rootEl.querySelector("[data-nf-cs-mode-tag]");
     if (ct) {
@@ -1788,6 +1937,10 @@
   }
 
   function onPaletteWindowKeydown(e) {
+    if (extOpen) {
+      onExtWindowKeydown(e);
+      return;
+    }
     if (pickerOpen) {
       onPickerWindowKeydown(e);
       return;
@@ -1950,6 +2103,11 @@
     if (action.type === "colorscheme-picker") {
       closePalette();
       openColorschemePicker();
+      return;
+    }
+    if (action.type === "extensions-view") {
+      closePalette();
+      openExtensions();
       return;
     }
     const sticky = action.type === "set-theme" || action.type === "command";
@@ -2284,6 +2442,7 @@
     if (glassOpen) closeGlass();
     if (mruState) hideMru();
     if (paletteOpen) closePalette();
+    if (extOpen) closeExtensions();
     if (!pickerEl) return;
     const data = paletteData && Array.isArray(paletteData.themes) && paletteData.themes.length
       ? paletteData.themes
@@ -2525,12 +2684,588 @@
   }
 
   // -----------------------------------------------------------------------
+  // Extension manager (AMO search / install / remove / toggle)
+  // -----------------------------------------------------------------------
+
+  const EXT_MAX_ROWS = 200;
+  const EXT_RECORDED = "recorded in ~/dotfiles/firefox/extensions.json — commit & home-manager switch to make it permanent";
+  const extChord = Modes ? Modes.createChord({ onJK: () => focusExtRoot() }) : null;
+  const extDetailCache = new Map();
+  const extReviewCache = new Map();
+  let extOpen = false;
+  let extTab = "installed";
+  let extInstalledList = [];
+  let extResults = [];
+  let extFilter = "";
+  let extQuery = "";
+  let extSelected = 0;
+  let extStatus = "";
+  let extNotice = "";
+  let extConfirm = null;
+  let extBusy = false;
+  let extHelp = false;
+  let extDdAt = 0;
+  let extRaf = 0;
+  let extSearchTimer = 0;
+  let extDetailTimer = 0;
+  let extSearchSeq = 0;
+  let extDotPath = "";
+
+  function extStars(score) {
+    const n = Math.max(0, Math.min(5, Math.round(Number(score) || 0)));
+    return "★".repeat(n) + "☆".repeat(5 - n);
+  }
+
+  function extBar(score) {
+    const n = Math.max(0, Math.min(10, Math.round((Number(score) || 0) * 2)));
+    return "[" + "█".repeat(n) + "░".repeat(10 - n) + "]";
+  }
+
+  function extFmtUsers(n) {
+    n = Number(n) || 0;
+    if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+    if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "k";
+    return String(n);
+  }
+
+  function extItems() {
+    if (extTab === "installed") {
+      const q = extFilter.trim().toLowerCase();
+      if (!q) return extInstalledList;
+      return extInstalledList.filter((a) => (a.name + " " + a.id).toLowerCase().indexOf(q) >= 0);
+    }
+    return extResults;
+  }
+
+  function extCurrent() {
+    return extItems()[extSelected] || null;
+  }
+
+  function extInstalledFor(item) {
+    if (!item) return null;
+    if (item.inDotfiles !== undefined) return item;
+    const key = item.guid || "";
+    return extInstalledList.find((a) => a.id === key) || null;
+  }
+
+  function extKeyOf(item) {
+    return extTab === "installed" ? item.id : item.slug || item.guid;
+  }
+
+  function extSetNotice(text) {
+    extNotice = text || "";
+    scheduleExtRender();
+  }
+
+  function scheduleExtRender() {
+    if (extRaf || !extOpen) return;
+    extRaf = requestAnimationFrame(() => {
+      extRaf = 0;
+      renderExt();
+    });
+  }
+
+  function renderExt() {
+    if (!extOpen || !extEl) return;
+    const items = extItems();
+    if (extSelected >= items.length) extSelected = Math.max(0, items.length - 1);
+    extEl.setAttribute("data-tab", extTab);
+    extEl.querySelectorAll("[data-nf-ext-tab]").forEach((t) => {
+      t.classList.toggle("nf-ext-tab-on", t.getAttribute("data-nf-ext-tab") === extTab);
+    });
+    if (extCountEl) {
+      extCountEl.textContent = extTab === "installed"
+        ? items.length + " / " + extInstalledList.length + " installed"
+        : extResults.length + " results";
+    }
+    extInputEl.placeholder = extTab === "installed" ? "filter installed" : "search addons.mozilla.org";
+    // Windowed rendering: never more than EXT_MAX_ROWS rows, kept around the selection.
+    let from = 0;
+    if (items.length > EXT_MAX_ROWS) from = Math.max(0, Math.min(items.length - EXT_MAX_ROWS, extSelected - (EXT_MAX_ROWS >> 1)));
+    const slice = items.slice(from, from + EXT_MAX_ROWS);
+    if (!items.length) {
+      extListEl.innerHTML = '<div class="nf-cs-empty">' + Nixfox.escapeHtml(
+        extStatus || (extTab === "installed" ? "no installed extensions" : (extQuery ? "no results" : "type to search addons.mozilla.org"))
+      ) + "</div>";
+    } else {
+      extListEl.innerHTML = slice.map((a, i) => {
+        const idx = from + i;
+        const sel = idx === extSelected ? " nf-ext-selected" : "";
+        let top;
+        let sub;
+        let off = "";
+        if (extTab === "installed") {
+          top = "v" + (a.version || "?") + " · " + (a.enabled ? "on" : "off");
+          sub = a.inDotfiles ? "● in dotfiles" : "○ not in dotfiles";
+          if (!a.enabled) off = " nf-ext-off";
+        } else {
+          top = "★" + (Number(a.rating) || 0).toFixed(1) + " · " + extFmtUsers(a.users) + " users";
+          sub = (extInstalledFor(a) ? "✓ installed · " : "") + (a.summary || "");
+        }
+        return '<div class="nf-ext-row' + sel + off + '" role="option" data-nf-ext-index="' + idx + '">' +
+          '<div class="nf-ext-row-top"><b>' + Nixfox.escapeHtml(a.name || a.id || a.slug) + "</b><span>" +
+          Nixfox.escapeHtml(top) + '</span></div><div class="nf-ext-row-sub">' + Nixfox.escapeHtml(sub) + "</div></div>";
+      }).join("");
+      const row = extListEl.querySelector(".nf-ext-selected");
+      if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+    }
+    renderExtDetail();
+    if (extMsgEl) {
+      extMsgEl.classList.toggle("nf-ext-confirm", !!extConfirm);
+      extMsgEl.textContent = extConfirm
+        ? extConfirm.kind + " " + extConfirm.name + "? y/n"
+        : extNotice || (extBusy ? "working…" : "");
+    }
+    updateModeTags();
+  }
+
+  function extHelpHtml() {
+    return '<div class="nf-ext-name">help</div><div class="nf-ext-dim">' + [
+      "Tab / [ ]  installed ⇄ search",
+      "j k  ↑ ↓  move · g G  first/last",
+      "Enter / i  install the selected search result (y/n)",
+      "dd  remove the selected add-on (y/n)",
+      "e  enable / disable · r  reload · o  open AMO page",
+      "/  focus the input · jk or Tab leaves it · Esc  close",
+      "Installs and removals are recorded in ~/dotfiles/firefox/extensions.json.",
+    ].map((l) => Nixfox.escapeHtml(l)).join("<br/>") + "</div>";
+  }
+
+  function renderExtDetail() {
+    if (!extDetailEl) return;
+    if (extHelp) {
+      extDetailEl.innerHTML = extHelpHtml();
+      return;
+    }
+    const item = extCurrent();
+    if (!item) {
+      extDetailEl.innerHTML = '<div class="nf-ext-dim">' + Nixfox.escapeHtml(extStatus || "nothing selected") + "</div>";
+      return;
+    }
+    const key = extKeyOf(item);
+    const fetched = extDetailCache.get(key) || null;
+    const d = Object.assign({}, item, fetched || {});
+    const inst = extInstalledFor(item);
+    const lines = [];
+    lines.push('<div class="nf-ext-name">' + Nixfox.escapeHtml(d.name || d.id) + "</div>");
+    lines.push('<div class="nf-ext-dim">' + (d.author ? "by " + Nixfox.escapeHtml(d.author) + " · " : "") +
+      "v" + Nixfox.escapeHtml(d.version || "?") + "</div>");
+    if (fetched || extTab === "search") {
+      lines.push('<div><span class="nf-ext-stars">' + extStars(d.rating) + '</span> <span class="nf-ext-bar">' +
+        extBar(d.rating) + "</span> " + (Number(d.rating) || 0).toFixed(1) + " (" + (Number(d.ratingCount) || 0) +
+        ") · " + extFmtUsers(d.users) + " users</div>");
+    }
+    if (inst) {
+      lines.push("<div>" + (inst.enabled ? "enabled" : "disabled") + " · " +
+        (inst.inDotfiles ? "● in dotfiles" : "○ not in dotfiles") + "</div>");
+    }
+    const summary = d.summary || d.description || "";
+    if (summary) lines.push('<div style="margin-top:8px">' + Nixfox.escapeHtml(summary) + "</div>");
+    const perms = d.permissions || [];
+    lines.push('<div class="nf-ext-kick">permissions</div><div>' +
+      (perms.length ? Nixfox.escapeHtml(perms.slice(0, 14).join(", ") + (perms.length > 14 ? " … +" + (perms.length - 14) : "")) : "none declared") + "</div>");
+    const revs = extReviewCache.get(key);
+    lines.push('<div class="nf-ext-kick">reviews</div>');
+    if (!revs) {
+      lines.push('<div class="nf-ext-dim">' + (extTab === "installed" && !fetched ? "not on AMO or loading…" : "loading…") + "</div>");
+    } else if (!revs.length) {
+      lines.push('<div class="nf-ext-dim">no reviews</div>');
+    } else {
+      revs.slice(0, 5).forEach((r) => {
+        const body = (r.title ? r.title + " — " : "") + r.body;
+        lines.push('<div class="nf-ext-review"><span class="nf-ext-stars">' + extStars(r.score) + "</span> " +
+          '<span class="nf-ext-dim">' + Nixfox.escapeHtml(r.user) + "</span> " +
+          Nixfox.escapeHtml(body.length > 220 ? body.slice(0, 219) + "…" : body) + "</div>");
+      });
+    }
+    extDetailEl.innerHTML = lines.join("");
+  }
+
+  function scheduleExtDetail() {
+    if (extDetailTimer) clearTimeout(extDetailTimer);
+    extDetailTimer = setTimeout(async () => {
+      extDetailTimer = 0;
+      const item = extCurrent();
+      if (!extOpen || !item) return;
+      const key = extKeyOf(item);
+      if (extDetailCache.has(key) && extReviewCache.has(key)) return;
+      if (!extDetailCache.has(key)) {
+        const res = await sendBackground({ type: "extDetail", slug: key });
+        if (res && res.ok && res.addon) extDetailCache.set(key, res.addon);
+        else extDetailCache.set(key, { _missing: true });
+        scheduleExtRender();
+      }
+      const found = extDetailCache.get(key);
+      if (!extReviewCache.has(key)) {
+        if (found && !found._missing) {
+          const rev = await sendBackground({ type: "extReviews", id: found.guid || found.slug || key });
+          extReviewCache.set(key, rev && rev.ok ? rev.reviews || [] : []);
+        } else {
+          extReviewCache.set(key, []);
+        }
+        scheduleExtRender();
+      }
+    }, 120);
+  }
+
+  function selectExt(index, scroll) {
+    const n = extItems().length;
+    if (!n) return;
+    extSelected = (((Number(index) || 0) % n) + n) % n;
+    extHelp = false;
+    scheduleExtRender();
+    scheduleExtDetail();
+  }
+
+  async function extLoadInstalled() {
+    const res = await sendBackground({ type: "extInstalled" });
+    if (!extOpen) return;
+    if (res && res.ok) {
+      extInstalledList = res.extensions || [];
+      extDotPath = res.dotfilesPath || "";
+      if (res.dotfilesError && !extNotice) extNotice = "dotfiles: " + res.dotfilesError;
+      if (extTab === "installed") extStatus = "";
+    } else {
+      extStatus = (res && res.error) || "could not list extensions";
+    }
+    scheduleExtRender();
+    scheduleExtDetail();
+  }
+
+  async function extRunSearch() {
+    if (extSearchTimer) {
+      clearTimeout(extSearchTimer);
+      extSearchTimer = 0;
+    }
+    const q = extQuery.trim();
+    const seq = ++extSearchSeq;
+    if (!q) {
+      extResults = [];
+      extStatus = "";
+      scheduleExtRender();
+      return;
+    }
+    extStatus = "searching…";
+    scheduleExtRender();
+    const res = await sendBackground({ type: "extSearch", q });
+    if (!extOpen || seq !== extSearchSeq) return;
+    if (res && res.ok) {
+      extResults = res.results || [];
+      extStatus = extResults.length ? "" : "no results for “" + q + "”";
+      extSelected = 0;
+    } else {
+      extResults = [];
+      extStatus = "search failed: " + ((res && res.error) || "unknown");
+    }
+    scheduleExtRender();
+    scheduleExtDetail();
+  }
+
+  function onExtInput() {
+    if (!extOpen) return;
+    if (extTab === "installed") {
+      extFilter = extInputEl.value;
+      extSelected = 0;
+      scheduleExtRender();
+      scheduleExtDetail();
+      return;
+    }
+    extQuery = extInputEl.value;
+    if (extSearchTimer) clearTimeout(extSearchTimer);
+    extSearchTimer = setTimeout(extRunSearch, 250);
+  }
+
+  function setExtTab(tab) {
+    if (tab !== "installed" && tab !== "search") return;
+    if (tab === extTab) return;
+    if (extTab === "installed") extFilter = extInputEl.value;
+    else extQuery = extInputEl.value;
+    extTab = tab;
+    extInputEl.value = tab === "installed" ? extFilter : extQuery;
+    extSelected = 0;
+    extHelp = false;
+    extConfirm = null;
+    scheduleExtRender();
+    scheduleExtDetail();
+  }
+
+  function focusExtRoot() {
+    if (!extEl) return;
+    try {
+      extEl.focus({ preventScroll: true });
+    } catch (_e) {
+      extEl.focus();
+    }
+    notifyPaletteMode();
+    updateModeTags();
+  }
+
+  function focusExtInput() {
+    if (!extInputEl) return;
+    try {
+      extInputEl.focus({ preventScroll: true });
+      extInputEl.select();
+    } catch (_e) {
+      extInputEl.focus();
+    }
+    notifyPaletteMode();
+    updateModeTags();
+  }
+
+  function openExtensions() {
+    ensureRoot();
+    if (glassOpen) closeGlass();
+    if (mruState) hideMru();
+    if (paletteOpen) closePalette();
+    if (pickerOpen) closeColorschemePicker(true);
+    if (!extEl) return;
+    extOpen = true;
+    extTab = "installed";
+    extFilter = "";
+    extQuery = "";
+    extResults = [];
+    extSelected = 0;
+    extStatus = "loading…";
+    extNotice = "";
+    extConfirm = null;
+    extBusy = false;
+    extHelp = false;
+    extInputEl.value = "";
+    backdropEl.classList.remove("nf-hidden");
+    paletteEl.classList.add("nf-hidden");
+    glassPanelEl.classList.add("nf-hidden");
+    mruEl.classList.add("nf-hidden");
+    if (pickerEl) pickerEl.classList.add("nf-hidden");
+    extEl.classList.remove("nf-hidden");
+    if (rootEl) rootEl.style.pointerEvents = "";
+    renderExt();
+    focusExtInput();
+    extLoadInstalled();
+    notifyPaletteMode();
+  }
+
+  function closeExtensions() {
+    if (!extOpen) return;
+    extOpen = false;
+    extConfirm = null;
+    if (extSearchTimer) clearTimeout(extSearchTimer);
+    if (extDetailTimer) clearTimeout(extDetailTimer);
+    extSearchTimer = extDetailTimer = 0;
+    extSearchSeq++;
+    if (extInputEl) {
+      try { extInputEl.blur(); } catch (_e) {}
+    }
+    if (extEl) extEl.classList.add("nf-hidden");
+    if (backdropEl && !paletteOpen && !glassOpen && !mruState && !pickerOpen) backdropEl.classList.add("nf-hidden");
+    if (rootEl && !paletteOpen && !glassOpen && !mruState && !pickerOpen) rootEl.style.pointerEvents = "none";
+    notifyPaletteMode();
+    try {
+      window.dispatchEvent(new CustomEvent("nixfox-overlay-closed"));
+    } catch (_e) {}
+  }
+
+  function extAfterChange(res, verb, name) {
+    if (!res || !res.ok) return "failed: " + ((res && res.error) || "unknown error");
+    if (res.recorded === false) return verb + " " + name + " — NOT recorded in dotfiles: " + res.recordError;
+    return verb + " " + name + " — " + EXT_RECORDED;
+  }
+
+  async function extDoInstall(item) {
+    extBusy = true;
+    extSetNotice("installing " + item.name + "…");
+    const res = await sendBackground({ type: "extInstall", slug: item.slug });
+    extBusy = false;
+    if (!extOpen) return;
+    extSetNotice(extAfterChange(res, "installed", item.name));
+    await extLoadInstalled();
+  }
+
+  async function extDoRemove(inst) {
+    extBusy = true;
+    extSetNotice("removing " + inst.name + "…");
+    const res = await sendBackground({ type: "extRemove", id: inst.id });
+    extBusy = false;
+    if (!extOpen) return;
+    extSetNotice(extAfterChange(res, "removed", inst.name));
+    await extLoadInstalled();
+  }
+
+  async function extDoToggle(inst) {
+    const res = await sendBackground({ type: "extToggle", id: inst.id, enabled: !inst.enabled });
+    if (!extOpen) return;
+    if (res && res.ok) {
+      inst.enabled = !inst.enabled;
+      extSetNotice((inst.enabled ? "enabled " : "disabled ") + inst.name);
+    } else {
+      extSetNotice("toggle failed: " + ((res && res.error) || "unknown"));
+    }
+  }
+
+  function extAskInstall() {
+    const item = extCurrent();
+    if (!item) return;
+    if (extTab !== "search") {
+      extSetNotice("already installed (Tab → search to find more)");
+      return;
+    }
+    if (extInstalledFor(item)) {
+      extSetNotice(item.name + " is already installed");
+      return;
+    }
+    extConfirm = { kind: "install", name: item.name, item };
+    scheduleExtRender();
+  }
+
+  function extAskRemove() {
+    const item = extCurrent();
+    const inst = extInstalledFor(item);
+    if (!inst) {
+      extSetNotice("not installed");
+      return;
+    }
+    extConfirm = { kind: "remove", name: inst.name, item: inst };
+    scheduleExtRender();
+  }
+
+  function extRunConfirm() {
+    const c = extConfirm;
+    extConfirm = null;
+    if (!c) return;
+    if (c.kind === "install") extDoInstall(c.item);
+    else extDoRemove(c.item);
+  }
+
+  function onExtListMouseDown(e) {
+    const row = e.target && e.target.closest && e.target.closest("[data-nf-ext-index]");
+    if (!row) return;
+    e.preventDefault();
+    e.stopPropagation();
+    selectExt(Number(row.getAttribute("data-nf-ext-index")));
+    focusExtRoot();
+  }
+
+  function onExtWindowKeydown(e) {
+    if (extChord && e.target === extInputEl && !extBusy) {
+      if (extChord.handle(e, extInputEl)) return;
+    } else if (extChord) {
+      extChord.flush();
+    }
+    if (e.metaKey) return;
+    const key = e.key;
+    if (extConfirm) {
+      consumePaletteEvent(e);
+      if (key === "y" || key === "Y" || key === "Enter") extRunConfirm();
+      else if (key === "n" || key === "N" || key === "Escape") {
+        extConfirm = null;
+        scheduleExtRender();
+      }
+      return;
+    }
+    if (e.target === extInputEl) {
+      if (key === "Escape") {
+        consumePaletteEvent(e);
+        closeExtensions();
+        return;
+      }
+      if (key === "Enter") {
+        consumePaletteEvent(e);
+        if (extTab === "search") extRunSearch();
+        focusExtRoot();
+        return;
+      }
+      if (key === "Tab") {
+        consumePaletteEvent(e);
+        setExtTab(extTab === "installed" ? "search" : "installed");
+        return;
+      }
+      if (key === "ArrowDown" || key === "ArrowUp") {
+        consumePaletteEvent(e);
+        selectExt(extSelected + (key === "ArrowDown" ? 1 : -1));
+        return;
+      }
+      return;
+    }
+    consumePaletteEvent(e);
+    if (key !== "d") extDdAt = 0;
+    if (key === "Escape") {
+      closeExtensions();
+      return;
+    }
+    if (extBusy) return;
+    const plain = !e.ctrlKey && !e.altKey;
+    if (key === "j" || key === "ArrowDown") return selectExt(extSelected + 1);
+    if (key === "k" || key === "ArrowUp") return selectExt(extSelected - 1);
+    if (key === "PageDown") return selectExt(extSelected + 8);
+    if (key === "PageUp") return selectExt(extSelected - 8);
+    if (key === "Home" || (key === "g" && !e.shiftKey)) return selectExt(0);
+    if (key === "End" || key === "G") return selectExt(extItems().length - 1);
+    if (key === "Tab" || key === "[" || key === "]") {
+      setExtTab(extTab === "installed" ? "search" : "installed");
+      return;
+    }
+    if (!plain) return;
+    if (key === "/" || key === "f") {
+      focusExtInput();
+      return;
+    }
+    if (key === "Enter" || key === "i") {
+      extAskInstall();
+      return;
+    }
+    if (key === "d") {
+      const now = Date.now();
+      if (extDdAt && now - extDdAt < 700) {
+        extDdAt = 0;
+        extAskRemove();
+      } else {
+        extDdAt = now;
+      }
+      return;
+    }
+    if (key === "e") {
+      const inst = extInstalledFor(extCurrent());
+      if (inst) extDoToggle(inst);
+      else extSetNotice("not installed");
+      return;
+    }
+    if (key === "r") {
+      extDetailCache.clear();
+      extReviewCache.clear();
+      extNotice = "";
+      extLoadInstalled();
+      if (extTab === "search") extRunSearch();
+      return;
+    }
+    if (key === "o") {
+      const item = extCurrent();
+      const slug = item && (extTab === "search" ? item.slug : (extDetailCache.get(item.id) || {}).slug);
+      if (slug) sendBackground({ type: "extOpen", slug });
+      else extSetNotice("no AMO page known for this add-on");
+      return;
+    }
+    if (key === "?") {
+      extHelp = !extHelp;
+      scheduleExtRender();
+    }
+  }
+
+  function onExtFocusIn(e) {
+    if (!extOpen) return;
+    const t = e.target;
+    if (!t || (rootEl && rootEl.contains(t))) return;
+    setTimeout(() => {
+      if (extOpen && !(rootEl && rootEl.contains(document.activeElement))) focusExtRoot();
+    }, 0);
+  }
+
+  // -----------------------------------------------------------------------
   // MRU HUD
   // -----------------------------------------------------------------------
 
   function showMru(payload) {
     ensureRoot();
     if (pickerOpen) closeColorschemePicker(true);
+    if (extOpen) closeExtensions();
     mruState = payload;
     if (paletteOpen) closePalette();
     glassOpen = false;
@@ -2616,10 +3351,15 @@
       action === "theme-picker"
     ) {
       openColorschemePicker();
+    } else if (action === "extensions" || action === "extensions-open") {
+      openExtensions();
+    } else if (action === "extensions-close") {
+      closeExtensions();
     } else if (action === "colorscheme-picker-close") {
       closeColorschemePicker(true);
     } else if (action === "escape") {
       if (pickerOpen) closeColorschemePicker(true);
+    if (extOpen) closeExtensions();
       else if (glassOpen) closeGlass();
       else if (paletteOpen) closePalette();
       else if (mruState) hideMru();
@@ -2651,17 +3391,24 @@
     isGlassOpen: () => glassOpen,
     openColorschemePicker,
     closeColorschemePicker,
-    isColorschemePickerOpen: () => pickerOpen,
+    // vim.js treats these as "a modal list owns the keyboard"; the extension
+    // manager is one, so it piggybacks on the picker predicates.
+    isColorschemePickerOpen: () => pickerOpen || extOpen,
+    openExtensions,
+    closeExtensions,
+    isExtensionsOpen: () => extOpen,
     getColorschemePreviewName: () =>
       pickerOpen && pickerPreviewTheme ? pickerPreviewTheme.name : null,
     isColorschemeFilterFocused: () =>
-      pickerOpen && !!pickerFilterEl && document.activeElement === pickerFilterEl,
+      (pickerOpen && !!pickerFilterEl && document.activeElement === pickerFilterEl) ||
+      (extOpen && !!extInputEl && document.activeElement === extInputEl),
   };
 
   if (typeof window !== "undefined" && typeof document !== "undefined") {
     window.addEventListener("keydown", onPaletteWindowKeydown, true);
     document.addEventListener("focusin", onPaletteFocusIn, true);
     document.addEventListener("focusin", onPickerFocusIn, true);
+    document.addEventListener("focusin", onExtFocusIn, true);
   }
 
   function bootOverlay() {

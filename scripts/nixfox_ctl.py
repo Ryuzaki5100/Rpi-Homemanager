@@ -1376,6 +1376,116 @@ def open_external_terminal(message: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# extension manager: dotfiles-persisted add-on list (firefox/extensions.json)
+# ---------------------------------------------------------------------------
+
+EXT_ID_RE = re.compile(r"^[A-Za-z0-9@._{}-]{1,200}$")
+EXT_URL_PREFIX = "https://addons.mozilla.org/"
+
+
+def dotfiles_dir() -> Path:
+    root = Path(os.environ.get("NIXFOX_DOTFILES") or (Path.home() / "dotfiles")).expanduser()
+    root = root.resolve()
+    if not (root / "flake.nix").is_file():
+        raise ValueError(f"not a dotfiles checkout (no flake.nix): {root}")
+    return root
+
+
+def extensions_path() -> Path:
+    return dotfiles_dir() / "firefox" / "extensions.json"
+
+
+def ext_load(path: Path) -> list:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    if not isinstance(data, list):
+        raise ValueError(f"{path}: expected a JSON list")
+    return [e for e in data if isinstance(e, dict)]
+
+
+def ext_save(path: Path, entries: list) -> bool:
+    entries = sorted(entries, key=lambda e: (str(e.get("name", "")).lower(), str(e.get("id", ""))))
+    text = json.dumps(entries, indent=2, ensure_ascii=False) + "\n"
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return False
+    except FileNotFoundError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".extensions.", suffix=".json", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return True
+
+
+def ext_sri(value: str) -> str:
+    value = str(value or "").strip()
+    if value.startswith("sha256:"):
+        value = value[7:]
+    if re.fullmatch(r"[0-9a-fA-F]{64}", value):
+        return "sha256-" + base64.b64encode(bytes.fromhex(value)).decode("ascii")
+    if value.startswith("sha256-"):
+        try:
+            if len(base64.b64decode(value[7:], validate=True)) == 32:
+                return value
+        except Exception:  # noqa: BLE001
+            pass
+    raise ValueError("sha256 must be 64 hex chars")
+
+
+def ext_valid_id(value) -> str:
+    value = str(value or "")
+    if not EXT_ID_RE.match(value):
+        raise ValueError("invalid add-on id")
+    return value
+
+
+def ext_add(message: dict) -> dict:
+    ext_id = ext_valid_id(message.get("id"))
+    url = str(message.get("url") or "")
+    # NIXFOX_EXT_TEST=1 (test harness only) also admits the loopback fixture server.
+    test_ok = os.environ.get("NIXFOX_EXT_TEST") == "1" and re.match(r"^http://127\.0\.0\.1:\d+/", url)
+    if not ((url.startswith(EXT_URL_PREFIX) or test_ok) and url.endswith(".xpi")) or any(c in url for c in " \t\r\n\"'\\"):
+        raise ValueError("url must be an https://addons.mozilla.org/ .xpi")
+    slug = str(message.get("slug") or "")
+    if not re.fullmatch(r"[A-Za-z0-9._~%-]{1,200}", slug):
+        raise ValueError("invalid slug")
+    name = str(message.get("name") or slug)[:200]
+    entry = {"id": ext_id, "slug": slug, "name": name, "url": url, "sha256": ext_sri(message.get("sha256"))}
+    version = str(message.get("version") or "")
+    if re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", version):
+        entry["version"] = version
+    path = extensions_path()
+    entries = [e for e in ext_load(path) if e.get("id") != ext_id]
+    entries.append(entry)
+    return {"ok": True, "path": str(path), "changed": ext_save(path, entries)}
+
+
+def ext_remove(message: dict) -> dict:
+    ext_id = ext_valid_id(message.get("id"))
+    path = extensions_path()
+    entries = ext_load(path)
+    kept = [e for e in entries if e.get("id") != ext_id]
+    changed = ext_save(path, kept) if len(kept) != len(entries) else False
+    return {"ok": True, "path": str(path), "changed": changed}
+
+
+def ext_list(_message: dict | None = None) -> dict:
+    path = extensions_path()
+    return {"ok": True, "path": str(path), "extensions": ext_load(path)}
+
+
+# ---------------------------------------------------------------------------
 # native messaging host
 # ---------------------------------------------------------------------------
 
@@ -1431,6 +1541,12 @@ def native_handle(message: dict) -> dict:
             return term_close(message)
         if cmd == "openTerminal":
             return open_external_terminal(message)
+        if cmd == "extAdd":
+            return ext_add(message)
+        if cmd == "extRemove":
+            return ext_remove(message)
+        if cmd == "extList":
+            return ext_list(message)
         return {"ok": False, "error": f"unknown command: {cmd}"}
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}

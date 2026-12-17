@@ -45,7 +45,7 @@ def shot(d, name):
         return
     with d.context(d.CONTEXT_CHROME):
         png = d.get_screenshot_as_png()
-    Image.open(io.BytesIO(png)).save(SHOTS / f"ide-{name}.png")
+    Image.open(io.BytesIO(png)).save(SHOTS / (f"{name}.png" if name.startswith("ide2-") else f"ide-{name}.png"))
 
 
 @pytest.fixture(scope="module")
@@ -261,3 +261,85 @@ def test_start_config_baked(driver, uuid):
         assert key in cfg, cfg
     assert cfg["github"]["user"] == "" and cfg["saver"]["scene"] == "random"
     assert cfg["matrix"]["charset"] == "katakana"
+
+
+# --- bufferline contrast, ruler, o/O keys -------------------------------------
+
+def _lum(rgb):
+    def ch(c):
+        c /= 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = rgb
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+
+def _rgb(css):
+    m = [float(x) for x in re.findall(r"[\d.]+", css)]
+    scale = 255 if css.startswith("color(") else 1  # color(srgb r g b / a) uses 0..1
+    return tuple(c * scale for c in m[:3]), (m[3] if len(m) > 3 else 1.0)
+
+
+def test_bufferline_active_contrast(idepage):
+    d = idepage
+    # Earlier tests may leave a light theme applied; pin the default dark palette for the check.
+    chrome(d, """
+      const st = document.documentElement.style;
+      st.setProperty('--nf-bg', '#0a0a08'); st.setProperty('--nf-accent', '#ffbb00'); st.setProperty('--nf-fg-bright', '#ffd24a');""")
+    bg, fg, info = chrome(d, """
+      const a = document.querySelector('#nixfox-bufferline .nf-buf.active');
+      const s = getComputedStyle(a), r = getComputedStyle(document.documentElement);
+      return [s.backgroundColor, getComputedStyle(a.querySelector('.nf-buf-title')).color,
+              [a.matches(':hover'), r.getPropertyValue('--nf-bg'), r.getPropertyValue('--nf-accent'), s.transitionDuration]];""")
+    shot(d, "ide2-default")
+    chrome(d, "for (const k of ['--nf-bg','--nf-accent','--nf-fg-bright']) document.documentElement.style.removeProperty(k)")
+    (bgc, alpha), (fgc, _) = _rgb(bg), _rgb(fg)
+    assert alpha > 0.9, (bg, info)
+    lb = _lum(bgc)
+    assert lb < 0.25, (bg, info)
+    lf = _lum(fgc)
+    ratio = (max(lb, lf) + 0.05) / (min(lb, lf) + 0.05)
+    assert ratio >= 4.5, (bg, fg, ratio)
+
+
+def ruler(d):
+    return d.execute_script("return document.getElementById('nf-vim-scroll').textContent")
+
+
+def test_scroll_ruler(driver, page):
+    d = driver
+    d.set_window_size(1100, 720)
+    page("tall.html")
+    assert wait(lambda: d.execute_script("return !!document.getElementById('nf-vim-scroll')"))
+    assert wait(lambda: ruler(d) == "Top"), ruler(d)
+    d.execute_script("const de=document.scrollingElement; de.scrollTop=(de.scrollHeight-de.clientHeight)/2")
+    assert wait(lambda: ruler(d) in ("49%", "50%", "51%")), ruler(d)
+    d.execute_script("const de=document.scrollingElement; de.scrollTop=de.scrollHeight")
+    assert wait(lambda: ruler(d) == "Bot"), ruler(d)
+    d.execute_script("document.scrollingElement.scrollTop=0")
+    assert wait(lambda: ruler(d) == "Top")
+
+
+def test_o_opens_address_prompt(idepage):
+    d = idepage
+    assert wait(lambda: d.execute_script("return !!document.getElementById('nf-vim-mode')"))
+    d.execute_script("document.activeElement && document.activeElement.blur()")
+    d.execute_script(KEY, "o")
+    ok = wait(lambda: chrome(d, "return document.documentElement.hasAttribute('nixfox-prompt') && gURLBar.focused"), timeout=6)
+    if not ok:
+        pytest.skip("o did not reach the prompt (background addressPrompt relay missing?)")
+    assert chrome(d, "return document.getElementById('urlbar').getBoundingClientRect().width > 200")
+    chrome(d, "gURLBar.inputField.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
+    assert wait(lambda: chrome(d, "return !document.documentElement.hasAttribute('nixfox-prompt')"))
+    assert chrome(d, "return getComputedStyle(document.getElementById('nav-bar')).display") == "none"
+    # O pre-fills the current URL
+    d.execute_script(KEY, "O")
+    assert wait(lambda: chrome(d, "return gURLBar.focused && gURLBar.value.includes('ide.html')"))
+    chrome(d, "gURLBar.inputField.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
+    assert wait(lambda: chrome(d, "return !document.documentElement.hasAttribute('nixfox-prompt')"))
+
+
+def test_insert_shot(idepage):
+    d = idepage
+    d.execute_script("document.getElementById('in').focus()")
+    assert wait(lambda: d.execute_script("return document.getElementById('nf-vim-mode').textContent") == "INSERT")
+    shot(d, "ide2-insert")

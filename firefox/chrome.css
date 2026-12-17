@@ -649,10 +649,19 @@ menu {
   font-size: 12px;
   line-height: 26px;
   color: var(--nf-fg-dim);
-  background: color-mix(in srgb, var(--nf-bg-alt) var(--nf-glass-pct-strong, 100%), transparent);
+  /* Opaque on purpose: a glass-translucent strip turns pale grey over a light
+   * backdrop and made the active entry unreadable. */
+  background: var(--nf-bg) !important;
   border-bottom: 1px solid var(--nf-border);
   user-select: none;
   -moz-window-dragging: drag;
+}
+
+/* The (collapsed) tab row above the bufferline only carries the window
+ * controls: paint it like the strip so no translucent/light band shows. */
+#TabsToolbar {
+  background: var(--nf-bg) !important;
+  background-image: none !important;
 }
 
 @media (-moz-platform: macos) {
@@ -673,6 +682,7 @@ menu {
   padding: 0 10px;
   max-width: 260px;
   color: var(--nf-fg-dim);
+  background: transparent;
   border-inline-end: 1px solid color-mix(in srgb, var(--nf-border) 60%, transparent);
   cursor: pointer;
   white-space: nowrap;
@@ -680,13 +690,13 @@ menu {
 }
 
 #nixfox-bufferline .nf-buf:hover {
-  background: color-mix(in srgb, var(--nf-selection-bg) 70%, transparent);
+  background: color-mix(in srgb, var(--nf-bg) 80%, var(--nf-accent));
   color: var(--nf-fg);
 }
 
 #nixfox-bufferline .nf-buf.active {
   color: var(--nf-fg-bright);
-  background: color-mix(in srgb, var(--nf-bg) var(--nf-glass-pct, 100%), transparent);
+  background: color-mix(in srgb, var(--nf-bg) 88%, var(--nf-accent)) !important;
   box-shadow: inset 0 -2px 0 var(--nf-accent), 0 0 calc(var(--nf-bloom) * 8px) var(--nf-glow);
   font-weight: 700;
 }
@@ -698,6 +708,7 @@ menu {
 
 #nixfox-bufferline .nf-buf-num { color: var(--nf-fg-muted); }
 #nixfox-bufferline .nf-buf.active .nf-buf-num { color: var(--nf-accent); }
+#nixfox-bufferline .nf-buf.active .nf-buf-title { color: var(--nf-fg-bright); }
 #nixfox-bufferline .nf-buf-mk { font-size: 11px; }
 #nixfox-bufferline .nf-buf-busy { color: var(--nf-warn); }
 #nixfox-bufferline .nf-buf-audio { color: var(--nf-accent-alt); }

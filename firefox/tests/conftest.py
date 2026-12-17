@@ -5,11 +5,15 @@ Env (set by scripts/nixfox-dev.sh test):
   NIXFOX_PROFILE      assembled, writable copy of the nixfox profile
 """
 import functools
+import hashlib
 import http.server
+import io
+import json
 import os
 import shutil
 import subprocess
 import threading
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -61,7 +65,105 @@ def site_x(site):
 
 
 @pytest.fixture(scope="session")
-def driver(tmp_path_factory):
+def ext_dotfiles(tmp_path_factory):
+    """Temp stand-in for ~/dotfiles (NIXFOX_DOTFILES): the extension manager
+    records installs in <dir>/firefox/extensions.json."""
+    root = tmp_path_factory.mktemp("dotfiles")
+    (root / "flake.nix").write_text("{}\n")
+    (root / "firefox").mkdir()
+    (root / "firefox" / "extensions.json").write_text("[]\n")
+    return root
+
+
+def build_test_xpi():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json", json.dumps({
+            "manifest_version": 2, "name": "NF Test Addon", "version": "1.0",
+            "browser_specific_settings": {"gecko": {
+                "id": "nf-test@example.com",
+                "data_collection_permissions": {"required": ["none"]}}},
+        }))
+    return buf.getvalue()
+
+
+TEST_ADDON_ID = "nf-test@example.com"
+
+
+@pytest.fixture(scope="session")
+def amo_mock():
+    """Network-free addons.mozilla.org API v5 stand-in on 127.0.0.1."""
+    from urllib.parse import parse_qs, urlparse
+
+    xpi = build_test_xpi()
+    sha = hashlib.sha256(xpi).hexdigest()
+    state = {"base": "", "hits": []}
+
+    def addon(slug="nf-test", url=None, guid=TEST_ADDON_ID, name="NF Test Addon"):
+        return {
+            "id": 4242, "guid": guid, "slug": slug, "name": {"en-US": name},
+            "summary": {"en-US": "A tiny test extension"},
+            "authors": [{"name": "Test Author"}],
+            "average_daily_users": 12345,
+            "ratings": {"average": 4.5, "count": 99},
+            "icon_url": "", "url": f"https://addons.mozilla.org/en-US/firefox/addon/{slug}/",
+            "homepage": {"url": {"en-US": "https://example.com/"}},
+            "current_version": {"version": "1.0", "file": {
+                "url": url or state["base"] + "xpi/nf-test.xpi", "hash": "sha256:" + sha,
+                "permissions": ["storage", "tabs"], "host_permissions": ["*://example.com/*"]}},
+        }
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a, **k):
+            pass
+
+        def reply(self, body, ctype="application/json"):
+            if not isinstance(body, bytes):
+                body = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            q = parse_qs(u.query)
+            state["hits"].append(self.path)
+            if u.path == "/xpi/nf-test.xpi":
+                return self.reply(xpi, "application/x-xpinstall")
+            if u.path == "/api/v5/addons/search/":
+                term = (q.get("q") or [""])[0].lower()
+                res = []
+                if "test" in term:
+                    res.append(addon())
+                if "evil" in term:
+                    res.append(addon("evil", "https://evil.example.com/x.xpi", "evil@example.com", "Evil Addon"))
+                return self.reply({"count": len(res), "results": res})
+            if u.path.startswith("/api/v5/addons/addon/"):
+                slug = u.path[len("/api/v5/addons/addon/"):].strip("/")
+                if slug in ("nf-test", TEST_ADDON_ID):
+                    return self.reply(addon())
+                if slug == "evil":
+                    return self.reply(addon("evil", "https://evil.example.com/x.xpi", "evil@example.com", "Evil Addon"))
+            if u.path == "/api/v5/ratings/rating/":
+                return self.reply({"count": 7, "results": [
+                    {"score": 5 - i % 5, "title": f"title{i}", "body": f"review body {i}",
+                     "user": {"name": f"user{i}"}, "created": "2026-01-01T00:00:00Z"} for i in range(7)]})
+            self.send_response(404)
+            self.end_headers()
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    state["base"] = f"http://127.0.0.1:{srv.server_address[1]}/"
+    state["sha256_hex"] = sha
+    yield state
+    srv.shutdown()
+
+
+@pytest.fixture(scope="session")
+def driver(tmp_path_factory, ext_dotfiles):
     binary = os.environ.get("NIXFOX_FIREFOX_BIN")
     profile = os.environ.get("NIXFOX_PROFILE")
     if not binary or not profile:
@@ -116,11 +218,26 @@ def driver(tmp_path_factory):
     opts.set_preference("extensions.autoDisableScopes", 0)
     opts.set_preference("xpinstall.signatures.required", False)
     opts.set_preference("media.autoplay.default", 0)
+    opts.set_preference("nixfox.test.allowLoopbackInstall", True)  # test_ext.py fixture XPI
     # Chrome-context scripts (privileged checks) need system access.
     # NIXFOX_STATE_DIR keeps the extension's native host off the real state.
     state = tmp_path_factory.mktemp("nixfox-state")
-    svc = Service(env={**os.environ, "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1",
-                       "NIXFOX_STATE_DIR": str(state)})
+    # Register the WORKING-TREE native host (not the installed, possibly older
+    # one) under a throwaway HOME so extAdd/extList etc. exist in tests.
+    import sys as _sys
+    home = tmp_path_factory.mktemp("home")
+    nm = (home / "Library/Application Support/Mozilla/NativeMessagingHosts"
+          if _sys.platform == "darwin" else home / ".mozilla/native-messaging-hosts")
+    nm.mkdir(parents=True)
+    wrapper = home / "nixfox-native-host"
+    wrapper.write_text(f"#!/bin/sh\nexec {_sys.executable} -B {HERE.parent.parent / 'scripts' / 'nixfox_ctl.py'} native\n")
+    wrapper.chmod(0o755)
+    (nm / "nixfox.json").write_text(json.dumps({
+        "name": "nixfox", "description": "NIXFOX test host", "path": str(wrapper),
+        "type": "stdio", "allowed_extensions": ["nixfox@ryuzaki.dev"]}))
+    svc = Service(env={**os.environ, "HOME": str(home), "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1",
+                       "NIXFOX_STATE_DIR": str(state),
+                       "NIXFOX_DOTFILES": str(ext_dotfiles), "NIXFOX_EXT_TEST": "1"})
     d = webdriver.Firefox(options=opts, service=svc)
     d.set_window_size(1000, 700)
     yield d

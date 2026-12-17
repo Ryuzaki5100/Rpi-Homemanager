@@ -940,7 +940,11 @@ this.nixfox = class extends ExtensionAPI {
           return { ok: true };
         }),
         installAddon: guard(async url => {
-          if (!/^https:\/\//i.test(url)) return { ok: false, error: "https url required" };
+          // Test-only: a loopback fixture server may serve the XPI when the
+          // test harness sets this pref (never set in a real profile).
+          const loopbackOk = /^http:\/\/127\.0\.0\.1:\d+\//.test(url) &&
+            Services.prefs.getBoolPref("nixfox.test.allowLoopbackInstall", false);
+          if (!/^https:\/\//i.test(url) && !loopbackOk) return { ok: false, error: "https url required" };
           const install = await AddonManager.getInstallForURL(url, { telemetryInfo: { source: "nixfox" } });
           const addon = await install.install();
           return { ok: true, id: addon.id, version: addon.version };
@@ -951,6 +955,15 @@ this.nixfox = class extends ExtensionAPI {
           if (!addon) return { ok: false, error: "no such add-on" };
           await addon.uninstall();
           return { ok: true };
+        }),
+        setAddonEnabled: guard(async (id, enabled) => {
+          // browser.management.setEnabled refuses extensions outside enterprise policy.
+          if (id === SELF_ID) return { ok: false, error: "refusing to toggle NIXFOX" };
+          const addon = await AddonManager.getAddonByID(id);
+          if (!addon) return { ok: false, error: "no such add-on" };
+          if (enabled) await addon.enable();
+          else await addon.disable();
+          return { ok: true, enabled: !addon.userDisabled };
         }),
         chromeHints: withWin(async (win, action, key) => {
           if (action === "key") return chromeHintsKey(win, key);

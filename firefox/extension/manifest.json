@@ -25,6 +25,7 @@
     "clipboardWrite",
     "webNavigation",
     "idle",
+    "management",
     "http://*/*",
     "https://*/*",
     "file:///*"

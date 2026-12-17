@@ -393,34 +393,19 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     version = "0.1.0";
   };
 
-  # Pinned AMO extensions (URL + hash from addons.mozilla.org API).
+  # AMO extensions pinned in firefox/extensions.json. The NIXFOX extension
+  # manager (palette: "Extensions: manage") installs live and records the
+  # add-on there through the native host, so they survive a rebuild.
   addon = pkgs.callPackage ../../pkgs/firefox-addon.nix { };
-  addons = {
-    ublock-origin = addon {
-      pname = "ublock-origin";
-      version = "1.77.4";
-      addonId = "uBlock0@raymondhill.net";
-      url = "https://addons.mozilla.org/firefox/downloads/file/5316374/ublock_origin-1.77.4.xpi";
-      hash = "sha256-X/1SuGPVoCpjlCPpAlL3p/iGbFWZ42CXD00fad/Et0o=";
-      description = "uBlock Origin content blocker";
-    };
-    sponsorblock = addon {
-      pname = "sponsorblock";
-      version = "6.1.7";
-      addonId = "sponsorBlocker@ajay.app";
-      url = "https://addons.mozilla.org/firefox/downloads/file/4897574/sponsorblock-6.1.7.xpi";
-      hash = "sha256-DVDhYyxvFe4VpUPmcOHFcpdGBaXAJiKRbgjgJoA9+D8=";
-      description = "SponsorBlock — skip sponsorships on YouTube";
-    };
-    bitwarden = addon {
-      pname = "bitwarden-password-manager";
-      version = "2026.11.1";
-      addonId = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
-      url = "https://addons.mozilla.org/firefox/downloads/file/5382183/bitwarden_password_manager-2026.11.1.xpi";
-      hash = "sha256-74v3nw3rAD/0saiIMn5NxRItTm+MwU5JIOgkYmbIFe4=";
-      description = "Bitwarden Password Manager";
-    };
-  };
+  extensionEntries = builtins.fromJSON (builtins.readFile ../../firefox/extensions.json);
+  addons = map (e: addon {
+    pname = e.slug;
+    version = e.version or "0";
+    addonId = e.id;
+    url = e.url;
+    hash = e.sha256;
+    description = e.name;
+  }) extensionEntries;
 
   # Live chrome theme bridge injected into the Nixpkgs wrapper's AutoConfig
   # (mozilla.cfg). Besides the build-time wrapped app, this lets the URL bar and
@@ -671,12 +656,7 @@ in
           "browser.newtabpage.activity-stream.default.sites" = "";
         };
 
-        extensions.packages = [
-          nixfoxExtension
-          addons.ublock-origin
-          addons.sponsorblock
-          addons.bitwarden
-        ];
+        extensions.packages = [ nixfoxExtension ] ++ addons;
       };
     };
 

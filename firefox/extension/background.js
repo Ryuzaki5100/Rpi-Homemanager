@@ -899,6 +899,13 @@
         });
         return delivered ? { ok: true } : { ok: false, error: "no NIXFOX surface on this tab" };
       }
+      case "extensions":
+      case "extension":
+      case "ext": {
+        if (!active) return { ok: false, error: "no active tab" };
+        const delivered = await deliverOverlay(active.id, { type: "overlay", action: "extensions" });
+        return delivered ? { ok: true } : { ok: false, error: "no NIXFOX surface on this tab" };
+      }
       case "theme": {
         if (!rest) {
           const order = self.NIXFOX_THEME_ORDER || [];
@@ -1042,7 +1049,7 @@
         return {
           ok: true,
           notice:
-            "terminal · terminalapp · ghostty · palette · sidebar · glass · colorscheme (picker) · split [url|terminal|start] · vsplit [...] · unsplit · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · back · forward · tabclose · mru · reset",
+            "terminal · terminalapp · ghostty · palette · sidebar · glass · colorscheme (picker) · extensions · split [url|terminal|start] · vsplit [...] · unsplit · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · back · forward · tabclose · mru · reset",
         };
       default:
         return { ok: false, error: "unknown command: " + cmd + " (try :help)" };
@@ -1068,8 +1075,235 @@
     return { ok: true };
   }
 
+  // -----------------------------------------------------------------------
+  // Extension manager: AMO API v5 client + install/remove/toggle backend
+  // -----------------------------------------------------------------------
+
+  const EXT_MESSAGES = new Set([
+    "extSearch", "extDetail", "extReviews", "extInstalled", "extInstall",
+    "extRemove", "extToggle", "extOpen", "addressPrompt",
+  ]);
+  const AMO_BASE = "https://addons.mozilla.org/";
+  const AMO_TEST_BASE_RE = /^http:\/\/127\.0\.0\.1:\d+\/$/;
+  const AMO_SEARCH_TTL = 5 * 60 * 1000;
+  const amoSearchCache = new Map();
+
+  // Test hook: storage key `nixfoxAmoBase` is honoured only when it points to
+  // a loopback http://127.0.0.1:<port>/ (the fixture server). Production
+  // stays https://addons.mozilla.org/ only.
+  async function amoBase() {
+    try {
+      const got = await browser.storage.local.get("nixfoxAmoBase");
+      const v = got && got.nixfoxAmoBase;
+      if (typeof v === "string" && AMO_TEST_BASE_RE.test(v)) return { base: v, test: true };
+    } catch (_e) {}
+    return { base: AMO_BASE, test: false };
+  }
+
+  async function amoFetch(path) {
+    const { base } = await amoBase();
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const res = await fetch(base + path, { signal: ctl.signal, headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error("AMO " + res.status);
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function amoLoc(v) {
+    if (v == null) return "";
+    if (typeof v === "string") return v;
+    if (typeof v === "object") {
+      const k = v["en-US"] != null ? "en-US" : Object.keys(v)[0];
+      return k ? amoLoc(v[k]) : "";
+    }
+    return String(v);
+  }
+
+  function mapAmoAddon(a) {
+    const cv = a.current_version || {};
+    const file = cv.file || (cv.files && cv.files[0]) || {};
+    const home = a.homepage && (a.homepage.url || a.homepage);
+    return {
+      name: amoLoc(a.name),
+      slug: a.slug || "",
+      guid: a.guid || "",
+      summary: amoLoc(a.summary).replace(/<[^>]*>/g, ""),
+      author: (a.authors && a.authors[0] && a.authors[0].name) || "",
+      users: Number(a.average_daily_users) || 0,
+      rating: a.ratings ? Number(a.ratings.average) || 0 : 0,
+      ratingCount: a.ratings ? Number(a.ratings.count) || 0 : 0,
+      version: cv.version || "",
+      url: file.url || "",
+      hash: file.hash || "",
+      permissions: [].concat(file.permissions || [], file.host_permissions || []),
+      homepage: amoLoc(home),
+      icon: a.icon_url || "",
+      amoUrl: a.url || "",
+    };
+  }
+
+  async function extSearch(q) {
+    q = String(q || "").trim();
+    if (!q) return { ok: true, results: [], count: 0 };
+    const { base } = await amoBase();
+    const key = base + "\n" + q.toLowerCase();
+    const hit = amoSearchCache.get(key);
+    if (hit && Date.now() - hit.t < AMO_SEARCH_TTL) return hit.data;
+    const json = await amoFetch(
+      "api/v5/addons/search/?q=" + encodeURIComponent(q) +
+        "&app=firefox&type=extension&sort=relevance&page_size=25&lang=en-US"
+    );
+    const data = { ok: true, results: (json.results || []).map(mapAmoAddon), count: json.count || 0 };
+    amoSearchCache.set(key, { t: Date.now(), data });
+    if (amoSearchCache.size > 60) amoSearchCache.delete(amoSearchCache.keys().next().value);
+    return data;
+  }
+
+  async function extDetailRaw(slug) {
+    slug = String(slug || "");
+    if (!slug || slug.length > 200) throw new Error("bad slug");
+    return mapAmoAddon(await amoFetch("api/v5/addons/addon/" + encodeURIComponent(slug) + "/?lang=en-US"));
+  }
+
+  async function extReviews(id) {
+    id = String(id || "");
+    if (!id || id.length > 200) throw new Error("bad id");
+    const json = await amoFetch(
+      "api/v5/ratings/rating/?addon=" + encodeURIComponent(id) + "&page_size=10&lang=en-US"
+    );
+    return {
+      ok: true,
+      reviews: (json.results || []).map((r) => ({
+        score: Number(r.score) || 0,
+        title: r.title || "",
+        body: String(r.body || ""),
+        user: (r.user && (r.user.name || r.user.username)) || "",
+        created: r.created || "",
+      })),
+    };
+  }
+
+  function amoUrlAllowed(url, test, base) {
+    url = String(url || "");
+    if (!/\.xpi(\?|$)/.test(url)) return false;
+    if (url.startsWith(AMO_BASE)) return true;
+    return !!(test && url.startsWith(base));
+  }
+
+  async function dotfilesList() {
+    const res = await nativeCall({ cmd: "extList" });
+    return res && res.ok ? res : { ok: false, error: (res && res.error) || "native host failed", extensions: [] };
+  }
+
+  async function extInstalled() {
+    const [all, dot] = await Promise.all([browser.management.getAll(), dotfilesList()]);
+    const inDot = new Set((dot.extensions || []).map((e) => e.id));
+    const list = all
+      .filter((a) => a.type === "extension" && a.id !== EXT_ID)
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        version: a.version,
+        enabled: !!a.enabled,
+        description: a.description || "",
+        homepage: a.homepageUrl || "",
+        permissions: [].concat(a.permissions || [], a.hostPermissions || []),
+        mayDisable: a.mayDisable !== false,
+        inDotfiles: inDot.has(a.id),
+      }))
+      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+    return { ok: true, extensions: list, dotfilesPath: dot.path || "", dotfilesError: dot.ok ? "" : dot.error };
+  }
+
+  async function extInstall(slug) {
+    const { base, test } = await amoBase();
+    const d = await extDetailRaw(slug);
+    if (!amoUrlAllowed(d.url, test, base)) {
+      return { ok: false, error: "refusing non-AMO download url" };
+    }
+    const inst = await browser.nixfox.installAddon(d.url);
+    if (!inst || !inst.ok) return { ok: false, error: (inst && inst.error) || "install failed" };
+    const rec = await nativeCall({
+      cmd: "extAdd",
+      id: inst.id,
+      slug: d.slug || String(slug),
+      name: d.name || inst.id,
+      url: d.url,
+      sha256: d.hash,
+      version: inst.version || d.version,
+    });
+    return {
+      ok: true,
+      id: inst.id,
+      version: inst.version,
+      name: d.name,
+      recorded: !!(rec && rec.ok),
+      path: (rec && rec.path) || "",
+      recordError: rec && rec.ok ? "" : (rec && rec.error) || "native host failed",
+    };
+  }
+
+  async function extRemove(id) {
+    id = String(id || "");
+    if (!id || id === EXT_ID) return { ok: false, error: "refusing to remove NIXFOX" };
+    const res = await browser.nixfox.uninstallAddon(id);
+    if (!res || !res.ok) return { ok: false, error: (res && res.error) || "remove failed" };
+    const rec = await nativeCall({ cmd: "extRemove", id });
+    return {
+      ok: true,
+      recorded: !!(rec && rec.ok),
+      path: (rec && rec.path) || "",
+      recordError: rec && rec.ok ? "" : (rec && rec.error) || "native host failed",
+    };
+  }
+
+  async function handleExtMessage(message, sender) {
+    // Only NIXFOX's own pages / content scripts may drive the manager.
+    if (!sender || sender.id !== browser.runtime.id) return { ok: false, error: "forbidden" };
+    try {
+      switch (message.type) {
+        case "extSearch":
+          return await extSearch(message.q);
+        case "extDetail":
+          return { ok: true, addon: await extDetailRaw(message.slug) };
+        case "extReviews":
+          return await extReviews(message.id);
+        case "extInstalled":
+          return await extInstalled();
+        case "extInstall":
+          return await extInstall(message.slug);
+        case "extRemove":
+          return await extRemove(message.id);
+        case "extToggle": {
+          const id = String(message.id || "");
+          if (!id || id === EXT_ID) return { ok: false, error: "refusing to toggle NIXFOX" };
+          // management.setEnabled is themes/policy-only; the experiment API can toggle.
+          const res = await browser.nixfox.setAddonEnabled(id, !!message.enabled);
+          return res && res.ok ? { ok: true, enabled: !!res.enabled } : { ok: false, error: (res && res.error) || "toggle failed" };
+        }
+        case "extOpen": {
+          const slug = String(message.slug || "");
+          if (!/^[^\s/?#]{1,200}$/.test(slug)) return { ok: false, error: "bad slug" };
+          await browser.tabs.create({ url: AMO_BASE + "firefox/addon/" + encodeURIComponent(slug) + "/" });
+          return { ok: true };
+        }
+        case "addressPrompt":
+          return await browser.nixfox.addressPrompt(message.action, message.initial);
+        default:
+          return undefined;
+      }
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err) };
+    }
+  }
+
   async function handleInternal(message, sender) {
     if (!message || typeof message !== "object") return undefined;
+    if (EXT_MESSAGES.has(message.type)) return await handleExtMessage(message, sender);
     switch (message.type) {
       case "getState":
         return await getState(false);
