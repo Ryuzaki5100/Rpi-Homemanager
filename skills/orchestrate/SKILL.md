@@ -82,15 +82,16 @@ own `.claude/agents` of the same name wins):
 
 | Tier | Typical work | Claude Code agent (model, effort) | OpenCode |
 |---|---|---|---|
-| `search` | where is X defined, which files mention Y | `loop-scout` (Haiku, low) | `explore` |
-| `read` | summarise files, logs, tests, issues, diffs | `loop-scout` (Haiku, low) | `explore` |
+| `search` | where is X defined, which files mention Y | `Explore` or `loop-scout` (Haiku, low) | `explore` |
+| `read` | bulk reading, summarising files, logs, tests, issues, diffs, git history, fetching info from big repos | `Explore` or `loop-scout` (Haiku, low) | `explore` |
 | `chore` | formatting, renames, docs, mechanical edits with an exact spec | `loop-chore` (Haiku, low) | `general` with a cheap/light model |
 | `code` | modules, tests, scripts, clear-spec fixes: the 80% | `loop-builder` (Sonnet, medium) | `general` (standard model) |
 | `expert` | rare escalation: concurrency, tricky determinism/seam bugs, performance, cross-module design | `loop-expert` (Opus, high), logged reason | strongest available model, logged reason |
 | `review` | fresh-eyes review of a large or risky diff | `loop-reviewer` (Opus, medium) | the orchestrator's model |
 
-- Never run a read-only worker (search, read, summarise) on Opus: use `loop-scout`, not the built-in
-  `Explore` or `general-purpose`, which inherit the session model. If you must use a generic agent,
+- Never run a read-only worker (search, read, summarise) on Opus. The dotfiles replace the built-in
+  `Explore` with a Haiku one (read-only Bash for git/`gh`, WebFetch for docs), so `Explore` and
+  `loop-scout` are both cheap; `general-purpose` still inherits the session model. If you must use a generic agent,
   pass `model` explicitly (haiku for search/extract, sonnet for code or clear-spec work).
 - Keep worker effort at low or medium; only `loop-expert` runs high.
 - Every brief, whatever the tier, states: the goal, what done looks like (done-when), the check
@@ -171,7 +172,7 @@ edits there followed by `home-manager switch`, never writes into `~/.claude` sym
 2. For each, say what it's for and where it's weak: vague instructions, workarounds for older
    models, overlap with another skill, "never" rules with no exception.
 3. Flag what costs more than it needs: an agent with no `model` (inherits Opus), a read-only agent on
-   Opus, anything at `xhigh`/`max` effort, briefs that send searches to built-in `Explore`.
+   Opus, anything at `xhigh`/`max` effort, a missing Haiku `Explore` override (searches would then run on Opus).
 4. Give a routing table of the user's regular tasks with the cheapest model and effort that does
    each well, routed by how easy the result is to check.
 5. Rewrite the three weakest items so Sonnet or Haiku could follow them without guessing (goal,

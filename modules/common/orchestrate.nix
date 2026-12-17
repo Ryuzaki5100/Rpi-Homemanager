@@ -8,7 +8,9 @@
 # The loop's worker tiers are user-level Claude Code agents with fixed models
 # (Opus orchestrates and reviews, Sonnet builds, Haiku searches and does chores).
 # They live in skills/orchestrate/agents/*.md and are only used by /orchestrate;
-# a project's own .claude/agents with the same names still wins.
+# a project's own .claude/agents with the same names still wins. The exception is
+# Explore.md, which replaces the built-in Explore agent in every session, so bulk reads,
+# git history and big-repo lookups run on Haiku instead of the session model.
 { lib, ... }:
 
 let
