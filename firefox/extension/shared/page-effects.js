@@ -1,11 +1,13 @@
 /* NIXFOX page effects (document_start):
  *  1. Creates the CRT tint / vignette / scanline layers before first paint so
  *     web pages never flash in normal view before the CRT skin appears.
- *  2. Applies an SVG luminance mask (black holes over visible media rects:
- *     img/video/canvas/iframe/svg/role=img + large photo background images)
- *     to the colour-tint layer, keeping photos/videos sharp and original
- *     while scanlines/vignette stay uniform and avoiding polygon clip-path
- *     triangulation artifacts in Firefox.
+ *  2. Applies a persistent inline SVG luminance mask (black holes over
+ *     visible media rects: img/video/canvas/iframe/svg/role=img + large photo
+ *     background images) to the colour-tint layer, keeping photos/videos
+ *     sharp and original while scanlines/vignette stay uniform and avoiding
+ *     polygon clip-path triangulation artifacts in Firefox. The mask's rects
+ *     are updated in place so scrolling never reloads mask-image as a data:
+ *     URI (which makes Firefox drop the tint layer during smooth scrolling).
  *  3. Applies the GLASS transparency slider to all non-media page elements by
  *     alpha-mixing captured original colours (text, backgrounds, borders,
  *     outlines, gradients) via live CSS variables — without group opacity, so
@@ -19,6 +21,12 @@
   let root = document.documentElement;
 
   const CRT_IDS = ["nixfox-crt-tint", "nixfox-crt-vignette", "nixfox-crt-scan"];
+  const CRT_MASK_SVG_ID = "nixfox-crt-mask-svg";
+  const CRT_MASK_ID = "nixfox-crt-mask-resource";
+  const CRT_MASK_BASE_ID = "nixfox-crt-mask-base";
+  const CRT_MASK_HOLES_ID = "nixfox-crt-mask-holes";
+  const CRT_MASK_VALUE = 'url("#nixfox-crt-mask-resource")';
+  const SVG_NS = "http://www.w3.org/2000/svg";
   const MEDIA_SELECTOR = "img, video, picture, canvas, iframe, embed, object, svg, [role='img']";
   const MEDIA_TAGS = new Set([
     "IMG",
@@ -85,9 +93,60 @@
   // CRT layers + media mask
   // -----------------------------------------------------------------------
 
+  function ensureCrtMaskSvg() {
+    if (!document.documentElement) return null;
+    const doc = document;
+    let svg = doc.getElementById(CRT_MASK_SVG_ID);
+    if (!svg) {
+      svg = doc.createElementNS(SVG_NS, "svg");
+      svg.id = CRT_MASK_SVG_ID;
+      svg.setAttribute("data-nixfox", "crt");
+      svg.setAttribute("aria-hidden", "true");
+      svg.style.cssText =
+        "display:block !important;visibility:visible !important;opacity:1 !important;" +
+        "position:fixed !important;left:0 !important;top:0 !important;" +
+        "width:100vw !important;height:100vh !important;max-width:none !important;" +
+        "max-height:none !important;pointer-events:none !important;" +
+        "overflow:visible !important;z-index:-1 !important;";
+      doc.documentElement.appendChild(svg);
+    }
+    let mask = doc.getElementById(CRT_MASK_ID);
+    let base = doc.getElementById(CRT_MASK_BASE_ID);
+    let holes = doc.getElementById(CRT_MASK_HOLES_ID);
+    if (!mask || !base || !holes) {
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      mask = doc.createElementNS(SVG_NS, "mask");
+      mask.id = CRT_MASK_ID;
+      mask.setAttribute("data-nixfox", "crt");
+      mask.setAttribute("maskUnits", "userSpaceOnUse");
+      mask.setAttribute("maskContentUnits", "userSpaceOnUse");
+      mask.setAttribute("x", "0");
+      mask.setAttribute("y", "0");
+      mask.setAttribute("width", String(Math.max(1, window.innerWidth || 1)));
+      mask.setAttribute("height", String(Math.max(1, window.innerHeight || 1)));
+      base = doc.createElementNS(SVG_NS, "rect");
+      base.id = CRT_MASK_BASE_ID;
+      base.setAttribute("data-nixfox", "crt");
+      base.setAttribute("x", "0");
+      base.setAttribute("y", "0");
+      base.setAttribute("width", "100%");
+      base.setAttribute("height", "100%");
+      base.setAttribute("fill", "white");
+      base.style.setProperty("fill", "#ffffff", "important");
+      holes = doc.createElementNS(SVG_NS, "g");
+      holes.id = CRT_MASK_HOLES_ID;
+      holes.setAttribute("data-nixfox", "crt");
+      mask.appendChild(base);
+      mask.appendChild(holes);
+      svg.appendChild(mask);
+    }
+    return { svg, mask, base, holes };
+  }
+
   function ensureCrtLayers() {
     if (!document.documentElement) return false;
     let changed = false;
+    ensureCrtMaskSvg();
     for (const id of CRT_IDS) {
       let el = document.getElementById(id);
       if (!el) {
@@ -98,7 +157,13 @@
         changed = true;
       }
       if (!el.hasAttribute("data-nixfox")) el.setAttribute("data-nixfox", "crt");
-      if (id !== "nixfox-crt-tint") {
+      if (id === "nixfox-crt-tint") {
+        try {
+          if (el.style.getPropertyValue("--nf-crt-mask") !== CRT_MASK_VALUE) {
+            el.style.setProperty("--nf-crt-mask", CRT_MASK_VALUE);
+          }
+        } catch (_e) {}
+      } else {
         try {
           el.style.removeProperty("--nf-crt-mask");
         } catch (_e) {}
@@ -281,7 +346,10 @@
     for (const r of roots) {
       try {
         const found = r.querySelectorAll(MEDIA_SELECTOR);
-        for (let i = 0; i < found.length; i++) mediaList.push(found[i]);
+        for (let i = 0; i < found.length; i++) {
+          if (isNixfoxUi(found[i])) continue;
+          mediaList.push(found[i]);
+        }
       } catch (_e) {}
     }
     for (const el of Array.from(bgUrlCandidates)) {
@@ -398,42 +466,66 @@
       holes = holes.slice().sort((a, b) => b.area - a.area).slice(0, MAX_HOLES);
     }
     const merged = unionRects(holes);
-    const parts = [];
-    let rectSvg = "";
+    const maskRefs = ensureCrtMaskSvg();
+    if (!maskRefs) return;
+    const setAttr = (el, name, value) => {
+      try {
+        const sv = String(value);
+        if (el.getAttribute(name) !== sv) el.setAttribute(name, sv);
+      } catch (_e) {}
+    };
+    // Keep the persistent inline SVG mask resource in sync with the viewport;
+    // changing its rect geometry avoids reloading a new data: mask-image every
+    // scroll frame, which made Firefox stop painting the tint layer mid-scroll.
+    setAttr(maskRefs.svg, "width", vw);
+    setAttr(maskRefs.svg, "height", vh);
+    setAttr(maskRefs.svg, "viewBox", "0 0 " + vw + " " + vh);
+    setAttr(maskRefs.mask, "x", 0);
+    setAttr(maskRefs.mask, "y", 0);
+    setAttr(maskRefs.mask, "width", vw);
+    setAttr(maskRefs.mask, "height", vh);
+    setAttr(maskRefs.base, "x", 0);
+    setAttr(maskRefs.base, "y", 0);
+    setAttr(maskRefs.base, "width", vw);
+    setAttr(maskRefs.base, "height", vh);
+
+    const parts = [vw + "x" + vh];
     for (const h of merged) {
       const w = round2(h.x2 - h.x1);
       const ht = round2(h.y2 - h.y1);
       parts.push(h.x1 + "," + h.y1 + "," + w + "," + ht);
-      rectSvg +=
-        '<rect x="' + h.x1 + '" y="' + h.y1 + '" width="' + w + '" height="' + ht + '" fill="black"/>';
     }
     const sig = parts.join(";");
     if (sig === lastClipSig) return;
     lastClipSig = sig;
 
-    if (!crtLayers.length) return;
-    const tintLayer = document.getElementById("nixfox-crt-tint");
-    for (const el of crtLayers) {
-      if (el.id === "nixfox-crt-tint") continue;
-      try {
-        el.style.removeProperty("--nf-crt-mask");
-      } catch (_e) {}
+    const holeEls = maskRefs.holes.children;
+    for (let i = 0; i < merged.length; i++) {
+      const h = merged[i];
+      const w = round2(h.x2 - h.x1);
+      const ht = round2(h.y2 - h.y1);
+      let rect = holeEls[i];
+      if (!rect) {
+        rect = document.createElementNS(SVG_NS, "rect");
+        rect.setAttribute("data-nixfox", "crt");
+        rect.setAttribute("fill", "black");
+        rect.style.setProperty("fill", "#000000", "important");
+        maskRefs.holes.appendChild(rect);
+      }
+      // Ensure the page's own rect CSS cannot override the mask holes.
+      if (rect.getAttribute("fill") !== "black") rect.setAttribute("fill", "black");
+      setAttr(rect, "x", h.x1);
+      setAttr(rect, "y", h.y1);
+      setAttr(rect, "width", w);
+      setAttr(rect, "height", ht);
     }
-    if (!tintLayer) return;
-    if (!merged.length) {
-      try {
-        tintLayer.style.removeProperty("--nf-crt-mask");
-      } catch (_e) {}
-      return;
+    for (let i = merged.length; i < maskRefs.holes.children.length; i++) {
+      const rect = maskRefs.holes.children[i];
+      setAttr(rect, "x", 0);
+      setAttr(rect, "y", 0);
+      setAttr(rect, "width", 0);
+      setAttr(rect, "height", 0);
     }
-    const svg =
-      '<svg xmlns="http://www.w3.org/2000/svg" width="' + vw + '" height="' + vh +
-      '" viewBox="0 0 ' + vw + ' ' + vh + '"><rect width="100%" height="100%" fill="white"/>' +
-      rectSvg + "</svg>";
-    const value = 'url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '")';
-    try {
-      tintLayer.style.setProperty("--nf-crt-mask", value);
-    } catch (_e) {}
   }
 
   function scheduleMediaUpdate() {
@@ -475,6 +567,9 @@
     const id = el.id || "";
     if (id === "nixfox-vim-root" || id === "nixfox-overlay-root") return true;
     if (id.indexOf("nixfox-crt-") === 0) return true;
+    try {
+      if (el.closest && el.closest('[data-nixfox="crt"]')) return true;
+    } catch (_e) {}
     return false;
   }
 

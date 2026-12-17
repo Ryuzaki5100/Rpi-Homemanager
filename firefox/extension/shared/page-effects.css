@@ -5,9 +5,25 @@
 
 /* CRT layers --------------------------------------------------------------
  * Mix-blend-mode tint, vignette and scanlines over the whole viewport.
- * page-effects.js applies an SVG luminance mask (--nf-crt-mask) with black
- * holes over visible media rects, so photos/videos stay sharp and original
- * without the polygon clip-path triangulation artifacts. */
+ * page-effects.js points --nf-crt-mask at a persistent inline SVG <mask>
+ * whose black holes over visible media rects are updated in place, so
+ * photos/videos stay sharp and original without polygon clip-path
+ * triangulation artifacts or per-frame data: URI mask reloads. */
+#nixfox-crt-mask-svg {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  max-height: none !important;
+  pointer-events: none !important;
+  overflow: visible !important;
+  z-index: -1 !important;
+}
 #nixfox-crt-tint {
   all: initial !important;
   position: fixed !important;
@@ -18,9 +34,9 @@
   background: var(--nf-accent, #ffbb00) !important;
   mix-blend-mode: color !important;
   opacity: calc(var(--nf-overlay-on, 1) * var(--nf-overlay-strength, 0.35) * 2.2) !important;
-  /* Media-safe CRT mask: an SVG luminance mask (white everywhere, black
-   * rounded media rects) instead of polygon clip-path, which produced
-   * diagonal triangulation artifacts in Firefox's compositor. */
+  /* Media-safe CRT mask: a stable inline SVG luminance mask (white
+   * everywhere, black media rects) instead of polygon clip-path, which
+   * produced diagonal triangulation artifacts in Firefox's compositor. */
   mask-image: var(--nf-crt-mask, none) !important;
   mask-mode: luminance !important;
   mask-repeat: no-repeat !important;

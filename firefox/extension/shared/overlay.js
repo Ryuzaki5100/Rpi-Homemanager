@@ -39,6 +39,9 @@
   let paletteRows = []; // headers + items for rendering
   let paletteSelected = 0;
   let paletteNotice = "";
+  let paletteNormal = false;
+  let paletteSavedCaret = null;
+  let paletteJAt = 0;
   let mruState = null;
   let glassOpen = false;
   const CATEGORY_ORDER = [
@@ -661,6 +664,14 @@
     }, true);
 
     paletteInput.addEventListener("keydown", onInputKeydown, true);
+    paletteInput.addEventListener("focus", () => {
+      if (!paletteOpen) return;
+      if (paletteNormal) {
+        paletteNormal = false;
+        paletteJAt = 0;
+      }
+      notifyPaletteMode();
+    });
     paletteInput.addEventListener("input", () => {
       paletteQuery = paletteInput.value;
       paletteSelected = 0;
@@ -1047,6 +1058,9 @@
     ensureRoot();
     paletteNotice = "";
     paletteOpen = true;
+    paletteNormal = false;
+    paletteSavedCaret = null;
+    paletteJAt = 0;
     glassOpen = false;
     backdropEl.classList.remove("nf-hidden");
     paletteEl.classList.remove("nf-hidden");
@@ -1060,27 +1074,34 @@
     resultsEl.innerHTML = '<div class="nf-empty">loading…</div>';
     noticeEl.textContent = "";
     applyTheme();
-    // Focus synchronously so the NIXFOX Vim layer switches to command/UI
-    // handling while the palette is open.
-    paletteInput.focus({ preventScroll: true });
+    // Focus synchronously and guard against browser-command focus races by
+    // re-asserting focus over the next few frames until the palette is normal.
+    focusPaletteInput(false);
+    schedulePaletteFocus();
+    notifyPaletteMode();
     Promise.all([refreshState(), sendBackground({ type: "paletteData" })]).then(([stateRes, dataRes]) => {
       if (!paletteOpen) return;
       if (dataRes && dataRes.ok) paletteData = dataRes;
       if (dataRes && dataRes.payload && dataRes.payload.ok) current = dataRes.payload;
       applyTheme();
       renderPaletteResults();
-      paletteInput.focus({ preventScroll: true });
+      if (!paletteNormal) focusPaletteInput(false);
+      notifyPaletteMode();
     });
   }
 
   function closePalette() {
     if (!paletteOpen) return;
     paletteOpen = false;
+    paletteNormal = false;
+    paletteSavedCaret = null;
+    paletteJAt = 0;
     paletteNotice = "";
     if (paletteInput) paletteInput.blur();
     if (backdropEl) backdropEl.classList.add("nf-hidden");
     if (paletteEl) paletteEl.classList.add("nf-hidden");
     if (rootEl && !mruState) rootEl.style.pointerEvents = "none";
+    notifyPaletteMode();
     try {
       window.dispatchEvent(new CustomEvent("nixfox-overlay-closed"));
     } catch (_e) {}
@@ -1178,13 +1199,392 @@
     }, delayMs != null ? delayMs : 50);
   }
 
+  function notifyPaletteMode() {
+    try {
+      window.dispatchEvent(new CustomEvent("nixfox-overlay-mode"));
+    } catch (_e) {}
+  }
+
+  function consumePaletteEvent(e) {
+    try {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    } catch (_e) {}
+  }
+
+  function canRemoveTypedPaletteJ() {
+    if (!paletteInput) return false;
+    try {
+      const v = String(paletteInput.value || "");
+      const start = paletteInput.selectionStart;
+      const end = paletteInput.selectionEnd;
+      return (
+        typeof start === "number" &&
+        typeof end === "number" &&
+        start === end &&
+        start > 0 &&
+        v.charAt(start - 1) === "j"
+      );
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  function removeTypedPaletteJ() {
+    if (!paletteInput) return false;
+    try {
+      const el = paletteInput;
+      const v = String(el.value || "");
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      if (
+        typeof start !== "number" ||
+        typeof end !== "number" ||
+        start !== end ||
+        start <= 0 ||
+        v.charAt(start - 1) !== "j"
+      ) {
+        return false;
+      }
+      const next = v.slice(0, start - 1) + v.slice(start);
+      const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      if (desc && desc.set) desc.set.call(el, next);
+      else el.value = next;
+      try {
+        el.setSelectionRange(start - 1, start - 1);
+      } catch (_e) {}
+      try {
+        el.dispatchEvent(
+          new InputEvent("input", {
+            bubbles: true,
+            inputType: "deleteContentBackward",
+            data: null,
+          })
+        );
+      } catch (_e2) {
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      return true;
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  function focusPaletteInput(restoreCaret) {
+    if (!paletteInput) return false;
+    try {
+      paletteInput.focus({ preventScroll: true });
+    } catch (_e) {
+      try {
+        paletteInput.focus();
+      } catch (_e2) {
+        return false;
+      }
+    }
+    if (restoreCaret && paletteSavedCaret) {
+      try {
+        const len = String(paletteInput.value || "").length;
+        let start = Math.max(0, Math.min(Number(paletteSavedCaret.start) || 0, len));
+        let end = Math.max(start, Math.min(Number(paletteSavedCaret.end) || start, len));
+        paletteInput.setSelectionRange(start, end, paletteSavedCaret.direction || "none");
+      } catch (_e) {}
+    }
+    return document.activeElement === paletteInput;
+  }
+
+  function schedulePaletteFocus() {
+    if (!paletteOpen || paletteNormal) return;
+    focusPaletteInput(false);
+    const retry = () => {
+      if (paletteOpen && !paletteNormal) focusPaletteInput(false);
+    };
+    try {
+      requestAnimationFrame(retry);
+    } catch (_e) {}
+    setTimeout(retry, 50);
+    setTimeout(retry, 160);
+  }
+
+  function enterPaletteNormal() {
+    if (!paletteOpen || !paletteInput) return;
+    paletteNormal = true;
+    paletteJAt = 0;
+    try {
+      paletteSavedCaret = {
+        start: paletteInput.selectionStart,
+        end: paletteInput.selectionEnd,
+        direction: paletteInput.selectionDirection || "none",
+      };
+    } catch (_e) {
+      paletteSavedCaret = null;
+    }
+    try {
+      paletteInput.blur();
+    } catch (_e) {}
+    notifyPaletteMode();
+  }
+
+  function enterPaletteInsert() {
+    if (!paletteOpen) return;
+    paletteNormal = false;
+    paletteJAt = 0;
+    focusPaletteInput(true);
+    notifyPaletteMode();
+  }
+
+  function setPaletteSelection(index) {
+    if (!paletteItems.length) return;
+    const n = paletteItems.length;
+    paletteSelected = ((Number(index) || 0) % n + n) % n;
+    updatePaletteSelection();
+  }
+
+  function insertPaletteText(text) {
+    if (!paletteInput) return;
+    try {
+      const el = paletteInput;
+      const v = String(el.value || "");
+      let start = el.selectionStart;
+      let end = el.selectionEnd;
+      if (typeof start !== "number") start = v.length;
+      if (typeof end !== "number") end = start;
+      const next = v.slice(0, start) + text + v.slice(end);
+      const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      if (desc && desc.set) desc.set.call(el, next);
+      else el.value = next;
+      const pos = start + text.length;
+      try {
+        el.setSelectionRange(pos, pos);
+      } catch (_e) {}
+      try {
+        el.dispatchEvent(
+          new InputEvent("input", { bubbles: true, inputType: "insertText", data: text })
+        );
+      } catch (_e2) {
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    } catch (_e) {}
+  }
+
+  function deletePaletteInputBackward() {
+    if (!paletteInput) return;
+    try {
+      const el = paletteInput;
+      const v = String(el.value || "");
+      let start = el.selectionStart;
+      let end = el.selectionEnd;
+      if (typeof start !== "number") start = v.length;
+      if (typeof end !== "number") end = start;
+      let next;
+      let pos;
+      if (end > start) {
+        next = v.slice(0, start) + v.slice(end);
+        pos = start;
+      } else {
+        if (start <= 0) return;
+        next = v.slice(0, start - 1) + v.slice(start);
+        pos = start - 1;
+      }
+      const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      if (desc && desc.set) desc.set.call(el, next);
+      else el.value = next;
+      try {
+        el.setSelectionRange(pos, pos);
+      } catch (_e) {}
+      try {
+        el.dispatchEvent(
+          new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward", data: null })
+        );
+      } catch (_e2) {
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    } catch (_e) {}
+  }
+
+  function handlePaletteNormalKey(e) {
+    const key = e.key;
+    consumePaletteEvent(e);
+    if (key === "Escape") {
+      closePalette();
+      return;
+    }
+    if (key === "Enter") {
+      executeSelected();
+      return;
+    }
+    if (
+      key === "j" ||
+      key === "ArrowDown" ||
+      (key === "Tab" && !e.shiftKey) ||
+      ((e.ctrlKey || e.metaKey) && !e.altKey && (key === "n" || key === "j"))
+    ) {
+      movePaletteSelection(1);
+      return;
+    }
+    if (
+      key === "k" ||
+      key === "ArrowUp" ||
+      (key === "Tab" && e.shiftKey) ||
+      ((e.ctrlKey || e.metaKey) && !e.altKey && (key === "p" || key === "k"))
+    ) {
+      movePaletteSelection(-1);
+      return;
+    }
+    if (key === "PageDown") {
+      movePaletteSelection(8);
+      return;
+    }
+    if (key === "PageUp") {
+      movePaletteSelection(-8);
+      return;
+    }
+    if (key === "Home" || (key === "g" && !e.shiftKey)) {
+      setPaletteSelection(0);
+      return;
+    }
+    if (key === "End" || (key === "g" && e.shiftKey) || key === "G") {
+      setPaletteSelection(paletteItems.length ? paletteItems.length - 1 : 0);
+      return;
+    }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && (key === "i" || key === "/")) {
+      enterPaletteInsert();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && key === "u") {
+      if (paletteInput) {
+        paletteInput.value = "";
+        paletteQuery = "";
+        paletteSelected = 0;
+        renderPaletteResults();
+      }
+      return;
+    }
+  }
+
+  function onPaletteWindowKeydown(e) {
+    if (!paletteOpen) return;
+    if (paletteNormal) {
+      handlePaletteNormalKey(e);
+      return;
+    }
+    // Normally paletteInput receives keys directly. If a browser-command
+    // focus race lets focus escape, keep the modal palette's input focused and
+    // route the keystroke here instead of leaking it into the page.
+    const target = e.target;
+    if (target === paletteInput) return;
+    if (rootEl && target && target.nodeType === 1 && rootEl.contains(target)) return;
+    if (e.key === "Escape") {
+      consumePaletteEvent(e);
+      closePalette();
+      return;
+    }
+    consumePaletteEvent(e);
+    focusPaletteInput(false);
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "u") {
+        if (paletteInput) {
+          paletteInput.value = "";
+          paletteQuery = "";
+          paletteSelected = 0;
+          renderPaletteResults();
+        }
+      }
+      return;
+    }
+    if (e.key === "Enter") {
+      executeSelected();
+      return;
+    }
+    if (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) {
+      movePaletteSelection(1);
+      return;
+    }
+    if (e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) {
+      movePaletteSelection(-1);
+      return;
+    }
+    if (e.key === "PageDown") {
+      movePaletteSelection(8);
+      return;
+    }
+    if (e.key === "PageUp") {
+      movePaletteSelection(-8);
+      return;
+    }
+    if (e.key === "Backspace") {
+      deletePaletteInputBackward();
+      return;
+    }
+    if (typeof e.key === "string" && e.key.length === 1) {
+      insertPaletteText(e.key);
+    }
+  }
+
+  function onPaletteFocusIn(e) {
+    if (!paletteOpen || paletteNormal) return;
+    const t = e.target;
+    if (!t || (rootEl && rootEl.contains(t))) return;
+    setTimeout(() => {
+      if (paletteOpen && !paletteNormal && document.activeElement !== paletteInput) {
+        focusPaletteInput(false);
+      }
+    }, 0);
+  }
+
   function onInputKeydown(e) {
     if (!paletteOpen) return;
     const key = e.key;
+    const now = performance.now();
+    const pendingJ = paletteJAt;
+    if (
+      key !== "j" ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      e.shiftKey ||
+      e.repeat ||
+      e.isComposing
+    ) {
+      paletteJAt = 0;
+    }
     if (key === "Escape") {
+      paletteJAt = 0;
       e.preventDefault();
       e.stopPropagation();
       closePalette();
+      return;
+    }
+    if (
+      key === "j" &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.shiftKey &&
+      !e.repeat &&
+      !e.isComposing
+    ) {
+      paletteJAt = now;
+      // Let the j insert normally; a following k within CHORD_MS removes it.
+      e.stopPropagation();
+      return;
+    }
+    if (
+      key === "k" &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.shiftKey &&
+      !e.isComposing &&
+      pendingJ &&
+      now - pendingJ <= 200 &&
+      canRemoveTypedPaletteJ()
+    ) {
+      paletteJAt = 0;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      if (removeTypedPaletteJ()) enterPaletteNormal();
       return;
     }
     if (key === "ArrowDown" || (key === "Tab" && !e.shiftKey) || (key === "n" && e.ctrlKey) || (key === "j" && e.ctrlKey)) {
@@ -1272,7 +1672,8 @@
       const dataRes = await sendBackground({ type: "paletteData" });
       if (dataRes && dataRes.ok) paletteData = dataRes;
       renderPaletteResults();
-      paletteInput.focus({ preventScroll: true });
+      if (!paletteNormal) focusPaletteInput(false);
+      notifyPaletteMode();
     }
   }
 
@@ -1387,9 +1788,16 @@
     handleMessage: handleOverlayMessage,
     handlePortMessage: handleOverlayMessage,
     isPaletteOpen: () => paletteOpen,
+    isPaletteNormal: () => paletteNormal,
+    getPaletteMode: () => (!paletteOpen ? null : paletteNormal ? "normal" : "insert"),
     isMruOpen: () => !!mruState,
     isGlassOpen: () => glassOpen,
   };
+
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
+    window.addEventListener("keydown", onPaletteWindowKeydown, true);
+    document.addEventListener("focusin", onPaletteFocusIn, true);
+  }
 
   function bootOverlay() {
     try {

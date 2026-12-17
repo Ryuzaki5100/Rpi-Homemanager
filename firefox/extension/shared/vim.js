@@ -261,15 +261,25 @@
 
   function renderStatusContext() {
     if (!statusContextEl) return;
+    const overlay = getOverlay();
     let text = pageContextText();
-    if (isInputNormalActive(deepActiveElement())) text = "input-normal · " + text;
-    if (visualState) {
-      let count = 0;
-      try {
-        const sel = window.getSelection();
-        if (sel) count = sel.toString().length;
-      } catch (_e) {}
-      text = "VISUAL · " + count + " chars" + (text ? " · " + text : "");
+    if (overlay && overlay.isPaletteOpen && overlay.isPaletteOpen()) {
+      const base = text;
+      if (overlay.isPaletteNormal && overlay.isPaletteNormal()) {
+        text = "palette-normal" + (base ? " · " + base : "");
+      } else {
+        text = "palette" + (base ? " · " + base : "");
+      }
+    } else {
+      if (isInputNormalActive(deepActiveElement())) text = "input-normal · " + text;
+      if (visualState) {
+        let count = 0;
+        try {
+          const sel = window.getSelection();
+          if (sel) count = sel.toString().length;
+        } catch (_e) {}
+        text = "VISUAL · " + count + " chars" + (text ? " · " + text : "");
+      }
     }
     statusContextEl.textContent = text;
   }
@@ -299,6 +309,11 @@
     if (commandOpen) return "command";
     if (hintState) return "hint";
     if (visualState) return "visual";
+    const overlay = getOverlay();
+    if (overlay && overlay.isPaletteOpen && overlay.isPaletteOpen()) {
+      if (overlay.isPaletteNormal && overlay.isPaletteNormal()) return "normal";
+      return "insert";
+    }
     if (surface === "terminal") return "terminal";
     const active = deepActiveElement();
     if (isInputNormalActive(active)) return "normal";
@@ -2265,6 +2280,7 @@
     }
   });
 
+  window.addEventListener("nixfox-overlay-mode", () => updateMode());
   connectState();
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initPage, { once: true });

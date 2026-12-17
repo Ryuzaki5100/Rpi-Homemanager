@@ -219,6 +219,14 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
       desc = "Open the NIXFOX command palette";
     }
     {
+      key = "palette input: jk (quick)";
+      desc = "Remove typed j → palette NORMAL (query kept, input blurred); status NORMAL / palette-normal";
+    }
+    {
+      key = "palette NORMAL: j/k · arrows/Tab · g/G/Home/End · Enter · Esc · i or /";
+      desc = "Move selection / first-last / run action / close / return to query input at saved caret";
+    }
+    {
       key = "Space e / Space h / gB";
       desc = "Focus/open or hide the NIXFOX tab-tree sidebar";
     }
@@ -284,7 +292,7 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     }
     {
       key = "Alt+Shift+P";
-      desc = "Open the NIXFOX command palette (browser shortcut)";
+      desc = "Open/toggle the NIXFOX command palette (browser shortcut; focus enforced in palette input)";
     }
     {
       key = "Alt+Shift+M";
