@@ -334,8 +334,12 @@
   function scheduleShadowDiscovery(delay) {
     if (shadowDiscoveryTimer || !domReady) return;
     shadowDiscoveryTimer = setTimeout(() => {
-      shadowDiscoveryTimer = 0;
-      if (domReady) discoverShadowRoots(document);
+      const run = () => {
+        shadowDiscoveryTimer = 0;
+        if (domReady) discoverShadowRoots(document);
+      };
+      if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 1500 });
+      else run();
     }, delay || 400);
   }
 
@@ -701,6 +705,10 @@
     if (mediaRefreshTimer) return;
     mediaRefreshTimer = setTimeout(() => {
       mediaRefreshTimer = 0;
+      try {
+        const d = document.documentElement.dataset;
+        d.nfRescans = String((parseInt(d.nfRescans || "0", 10) || 0) + 1);
+      } catch (_e) {}
       scheduleMediaUpdate();
       scheduleScanSoon();
     }, 80);
@@ -1245,30 +1253,73 @@
     scheduleShadowDiscovery(350);
   }
 
+  const OWN_SELECTOR =
+    '[data-nixfox],#nixfox-vim-root,#nixfox-overlay-root,#nixfox-overlay-style,[id^="nixfox-crt-"]';
+
+  function isOwnNode(n) {
+    if (!n) return false;
+    const el = n.nodeType === 1 ? n : n.parentElement;
+    if (!el) return false;
+    try {
+      return !!(el.closest && el.closest(OWN_SELECTOR));
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  function nodeHasMedia(node) {
+    if (node.nodeType !== 1) return false;
+    try {
+      if (node.shadowRoot) return true;
+      return node.matches(MEDIA_SELECTOR) || !!node.querySelector(MEDIA_SELECTOR);
+    } catch (_e) {
+      return true;
+    }
+  }
+
+  function attrAffectsMedia(t) {
+    if (!t || t.nodeType !== 1) return false;
+    if (nodeHasMedia(t)) return true;
+    for (let i = 0; i < mediaList.length; i++) {
+      try {
+        if (t.contains(mediaList[i])) return true;
+      } catch (_e) {}
+    }
+    return false;
+  }
+
   function onMutations(mutations) {
     let touched = false;
     let added = false;
     for (const m of mutations) {
+      if (isOwnNode(m.target)) continue;
       if (m.type === "childList") {
         if (m.addedNodes && m.addedNodes.length && domReady) {
           for (const node of m.addedNodes) {
-            if (node.nodeType === 1 && !isNixfoxUi(node)) {
+            if (node.nodeType === 1 && !isNixfoxUi(node) && !isOwnNode(node)) {
               queuePending(node, false);
-              discoverShadowRoots(node);
+              if (discoverShadowRoots(node) || nodeHasMedia(node)) touched = true;
               added = true;
             }
           }
         }
-        if (m.removedNodes && m.removedNodes.length) touched = true;
+        if (m.removedNodes && m.removedNodes.length && !touched) {
+          for (const node of m.removedNodes) {
+            if (node.nodeType === 1 && !isOwnNode(node) && nodeHasMedia(node)) {
+              touched = true;
+              break;
+            }
+          }
+        }
       } else if (m.type === "attributes") {
-        touched = true;
+        if (!touched && attrAffectsMedia(m.target)) touched = true;
       }
     }
-    if (added || touched) {
+    if (touched) {
       mediaListDirty = true;
       scheduleMediaRefresh();
-      scheduleShadowDiscovery(350);
     }
+    if (added || touched) scheduleShadowDiscovery(350);
   }
 
   function onDomReady() {
@@ -1324,7 +1375,28 @@
     } catch (_e) {}
 
     try {
-      rootStyleObserver = new MutationObserver(() => syncGlassFromCss());
+      let rootSnap = "";
+      let rootRaf = 0;
+      const snap = () => {
+        const st = root.style;
+        return (
+          (st.getPropertyValue("--nf-transparency-on") || "") + "|" +
+          (st.getPropertyValue("--nf-page-alpha") || "") + "|" +
+          (st.getPropertyValue("--nf-page-alpha-strong") || "") + "|" +
+          (root.className || "")
+        );
+      };
+      rootSnap = snap();
+      rootStyleObserver = new MutationObserver(() => {
+        if (rootRaf) return;
+        rootRaf = requestAnimationFrame(() => {
+          rootRaf = 0;
+          const n = snap();
+          if (n === rootSnap) return;
+          rootSnap = n;
+          syncGlassFromCss();
+        });
+      });
       rootStyleObserver.observe(root, { attributes: true, attributeFilter: ["style", "class"] });
     } catch (_e) {}
 

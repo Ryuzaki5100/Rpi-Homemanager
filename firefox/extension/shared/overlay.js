@@ -41,6 +41,7 @@
 
   let paletteOpen = false;
   let paletteData = null;
+  let paletteRenderRaf = 0;
   let paletteQuery = "";
   let paletteItems = []; // flattened actionable items
   let paletteRows = []; // headers + items for rendering
@@ -59,6 +60,8 @@
   let pickerPreviewTheme = null;
   let pickerChromeTimer = 0;
   let pickerHeartbeat = 0;
+  let pickerLastPreviewSent = 0;
+  let pickerApplyRaf = 0;
   let pickerCommitting = false;
   let pickerNotice = "";
   const CATEGORY_ORDER = [
@@ -935,7 +938,11 @@
     paletteInput.addEventListener("input", () => {
       paletteQuery = paletteInput.value;
       paletteSelected = 0;
-      renderPaletteResults();
+      if (paletteRenderRaf) return;
+      paletteRenderRaf = requestAnimationFrame(() => {
+        paletteRenderRaf = 0;
+        if (paletteOpen) renderPaletteResults();
+      });
     });
     resultsEl.addEventListener("mousedown", (e) => {
       const row = e.target.closest(".nf-row[data-nf-index]");
@@ -963,6 +970,33 @@
     });
   }
 
+  const appliedVars = new WeakMap();
+  function applyThemeDiff(el, theme, knobs) {
+    if (!el) return;
+    if (!Nixfox.cssVars) {
+      Nixfox.applyTheme(el, theme, knobs);
+      return;
+    }
+    const vars = Nixfox.cssVars(theme, knobs);
+    let prev = appliedVars.get(el);
+    if (!prev) {
+      prev = Object.create(null);
+      appliedVars.set(el, prev);
+    }
+    for (const key in prev) {
+      if (!(key in vars)) {
+        el.style.removeProperty(key);
+        delete prev[key];
+      }
+    }
+    for (const key in vars) {
+      const value = vars[key];
+      if (prev[key] === value && el.style.getPropertyValue(key) === String(value)) continue;
+      el.style.setProperty(key, value);
+      prev[key] = value;
+    }
+  }
+
   function applyTheme() {
     if (!rootEl) return;
     const p = current || window.__nixfoxCachedPayload || null;
@@ -974,10 +1008,10 @@
     const theme = preview || p.theme;
     const knobs = (p.state && p.state.knobs) || {};
     if (Nixfox.applyTheme && theme) {
-      Nixfox.applyTheme(rootEl, theme, knobs);
+      applyThemeDiff(rootEl, theme, knobs);
       // Keep :root in sync on every surface so website CRT/glass and
       // extension pages preview/restore the palette immediately.
-      Nixfox.applyTheme(document.documentElement, theme, knobs);
+      applyThemeDiff(document.documentElement, theme, knobs);
     }
     const themeName = preview
       ? preview.name
@@ -1017,8 +1051,21 @@
   // Palette
   // -----------------------------------------------------------------------
 
+  let paletteBaseCache = null;
   function buildPaletteItems(data) {
     const q = paletteQuery.trim();
+    if (
+      !paletteBaseCache ||
+      paletteBaseCache.data !== data ||
+      paletteBaseCache.current !== current
+    ) {
+      paletteBaseCache = { data, current, items: buildPaletteBaseItems(data), norm: new WeakMap() };
+    }
+    const base = paletteBaseCache.items;
+    return q ? buildPaletteQueryItems(q).concat(base) : base.slice();
+  }
+
+  function buildPaletteQueryItems(q) {
     const items = [];
     if (q) {
       items.push({
@@ -1041,6 +1088,11 @@
         });
       }
     }
+    return items;
+  }
+
+  function buildPaletteBaseItems(data) {
+    const items = [];
     const terminalItems = [
       ["terminal-tab", "Open NIXFOX terminal tab", "embedded shell · PTY · tmux splits", ":terminal"],
       ["terminal-external", "Launch external terminal", "Terminal.app / default terminal", ":terminalapp"],
@@ -1199,6 +1251,7 @@
     if (!paletteEl) return;
     const data = paletteData || {};
     const q = paletteQuery.trim();
+    const ql = q.toLowerCase();
     const all = buildPaletteItems(data);
     const groups = new Map();
     for (const item of all) {
@@ -1206,6 +1259,18 @@
       if (!q) {
         score = item.order != null ? 1000 - item.order : 1;
       } else {
+        let norm = paletteBaseCache && paletteBaseCache.norm.get(item);
+        if (!norm) {
+          norm = {
+            title: String(item.title || "").toLowerCase(),
+            all: [item.title, item.subtitle, item.badge, item.cat].map((t) => String(t || "").toLowerCase()).join("\u0000"),
+          };
+          if (paletteBaseCache) paletteBaseCache.norm.set(item, norm);
+        }
+        // Cheap reject: the query's characters must all appear in some field.
+        // (subsequence match is per-field, so test with fuzzyScore only when
+        // the first/last query chars exist in the combined string.)
+        if (norm.all.indexOf(ql[0]) < 0 || norm.all.indexOf(ql[ql.length - 1]) < 0) continue;
         const candidates = [item.title, item.subtitle, item.badge, item.cat];
         let best = null;
         for (const text of candidates) {
@@ -1215,7 +1280,7 @@
         if (best == null) continue;
         score = best + (item.scoreSeed || 0);
         if (item.order != null) score += Math.max(0, 20 - item.order) * 0.5;
-        if (item.title.toLowerCase().includes(q.toLowerCase())) score += 12;
+        if (norm.title.includes(ql)) score += 12;
       }
       if (!groups.has(item.cat)) groups.set(item.cat, []);
       groups.get(item.cat).push(Object.assign({ score }, item));
@@ -1912,6 +1977,11 @@
   }
 
   async function executeSelected() {
+    if (paletteRenderRaf) {
+      cancelAnimationFrame(paletteRenderRaf);
+      paletteRenderRaf = 0;
+      renderPaletteResults();
+    }
     const item = paletteItems[paletteSelected];
     if (!item) return;
     const action = item.action || {};
@@ -2092,17 +2162,22 @@
 
   function updatePickerSelection(scrollToSelected) {
     if (!pickerListEl) return;
-    const cards = pickerListEl.querySelectorAll(".nf-cs-card");
-    for (const card of cards) {
-      const idx = Number(card.getAttribute("data-nf-cs-index"));
-      const selected = idx === pickerSelected;
-      card.classList.toggle("nf-cs-selected", selected);
-      card.setAttribute("aria-selected", selected ? "true" : "false");
-      if (selected && scrollToSelected && card.scrollIntoView) {
-        try {
-          card.scrollIntoView({ block: "nearest", inline: "nearest" });
-        } catch (_e) {}
-      }
+    const prev = pickerListEl.querySelectorAll(".nf-cs-card.nf-cs-selected");
+    for (const card of prev) {
+      if (Number(card.getAttribute("data-nf-cs-index")) === pickerSelected) continue;
+      card.classList.remove("nf-cs-selected");
+      card.setAttribute("aria-selected", "false");
+    }
+    const card = pickerListEl.querySelector(
+      '.nf-cs-card[data-nf-cs-index="' + pickerSelected + '"]'
+    );
+    if (!card) return;
+    card.classList.add("nf-cs-selected");
+    card.setAttribute("aria-selected", "true");
+    if (scrollToSelected && card.scrollIntoView) {
+      try {
+        card.scrollIntoView({ block: "nearest", inline: "nearest" });
+      } catch (_e) {}
     }
   }
 
@@ -2176,6 +2251,7 @@
       sendBackground({ type: "previewTheme", clear: true });
       return;
     }
+    pickerLastPreviewSent = Date.now();
     sendBackground({ type: "previewTheme", theme: theme.name });
   }
 
@@ -2203,7 +2279,9 @@
   function startPickerHeartbeat() {
     if (pickerHeartbeat) clearInterval(pickerHeartbeat);
     pickerHeartbeat = setInterval(() => {
-      if (pickerOpen && pickerPreviewTheme) {
+      // Only keep-alive when nothing was sent recently (idle picker).
+      if (pickerOpen && pickerPreviewTheme && Date.now() - pickerLastPreviewSent > 3000) {
+        pickerLastPreviewSent = Date.now();
         sendBackground({ type: "previewTheme", theme: pickerPreviewTheme.name });
       }
     }, 1500);
@@ -2212,10 +2290,16 @@
   function applyPickerPreview(theme) {
     if (!theme) return;
     pickerPreviewTheme = theme;
-    renderPickerPreview(theme);
-    applyTheme();
-    notifyThemePreview(theme);
-    notifyPaletteMode();
+    if (pickerApplyRaf) return;
+    pickerApplyRaf = requestAnimationFrame(() => {
+      pickerApplyRaf = 0;
+      const t = pickerPreviewTheme;
+      if (!t) return;
+      renderPickerPreview(t);
+      applyTheme();
+      notifyThemePreview(t);
+      notifyPaletteMode();
+    });
     scheduleChromePreview();
   }
 

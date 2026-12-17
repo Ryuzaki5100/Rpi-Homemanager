@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
+from selenium.webdriver.firefox.service import Service
 
 HERE = Path(__file__).parent
 SOLID = (0, 200, 0)  # known colour of img/video/canvas on media.html
@@ -58,7 +59,9 @@ def driver():
     opts.set_preference("extensions.autoDisableScopes", 0)
     opts.set_preference("xpinstall.signatures.required", False)
     opts.set_preference("media.autoplay.default", 0)
-    d = webdriver.Firefox(options=opts)
+    # Chrome-context scripts (privileged checks) need system access.
+    svc = Service(env={**os.environ, "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1"})
+    d = webdriver.Firefox(options=opts, service=svc)
     d.set_window_size(1000, 700)
     yield d
     d.quit()

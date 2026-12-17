@@ -1,0 +1,70 @@
+[
+  {
+    "namespace": "nixfox",
+    "description": "NIXFOX privileged chrome bridge (replaces the AutoConfig file poll).",
+    "functions": [
+      {
+        "name": "sidebar", "type": "function", "async": true,
+        "parameters": [
+          {"name": "action", "type": "string", "enum": ["show", "hide", "toggle"]},
+          {"name": "focus", "type": "boolean", "optional": true}
+        ]
+      },
+      {
+        "name": "focus", "type": "function", "async": true,
+        "parameters": [
+          {"name": "target", "type": "string", "enum": ["sidebar", "content", "urlbar"]}
+        ]
+      },
+      {
+        "name": "focusDirection", "type": "function", "async": true,
+        "parameters": [
+          {"name": "direction", "type": "string", "enum": ["left", "right", "up", "down"]}
+        ]
+      },
+      {
+        "name": "splitView", "type": "function", "async": true,
+        "parameters": [
+          {"name": "indexA", "type": "integer"},
+          {"name": "indexB", "type": "integer"},
+          {"name": "orientation", "type": "string", "optional": true},
+          {"name": "focus", "type": "string", "optional": true}
+        ]
+      },
+      {"name": "unsplitView", "type": "function", "async": true, "parameters": []},
+      {
+        "name": "setSplitOrientation", "type": "function", "async": true,
+        "parameters": [{"name": "orientation", "type": "string", "optional": true}]
+      },
+      {"name": "getLayout", "type": "function", "async": true, "parameters": []},
+      {
+        "name": "setChromeCss", "type": "function", "async": true,
+        "parameters": [
+          {"name": "slot", "type": "string", "enum": ["theme", "preview"]},
+          {"name": "css", "type": "string", "optional": true}
+        ]
+      },
+      {
+        "name": "installAddon", "type": "function", "async": true,
+        "parameters": [{"name": "url", "type": "string"}]
+      },
+      {
+        "name": "uninstallAddon", "type": "function", "async": true,
+        "parameters": [{"name": "id", "type": "string"}]
+      },
+      {
+        "name": "setWindowTransparent", "type": "function", "async": true,
+        "parameters": [{"name": "enabled", "type": "boolean"}]
+      }
+    ],
+    "events": [
+      {
+        "name": "onChromeKey", "type": "function",
+        "description": "Alt-modified key seen in a browser window (never Meta).",
+        "parameters": [
+          {"name": "info", "type": "object", "additionalProperties": {"type": "any"}}
+        ]
+      }
+    ]
+  }
+]

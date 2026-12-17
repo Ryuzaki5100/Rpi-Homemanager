@@ -22,6 +22,11 @@
     try {
       nativePort = browser.runtime.connectNative(NATIVE_HOST);
       nativePort.onMessage.addListener((message) => {
+        if (message && message.type === "stateChanged" && message._id == null) {
+          // Unsolicited push: the CLI changed state.json/override.css/preview.
+          onNativeStateChanged();
+          return;
+        }
         const id = message && message._id;
         if (id != null && nativePending.has(id)) {
           const entry = nativePending.get(id);
@@ -39,6 +44,8 @@
         nativePending.clear();
         nativePort = null;
       });
+      // Ask the host to push CLI-originated state changes to this port only.
+      nativePort.postMessage({ cmd: "watch" });
     } catch (err) {
       nativePort = null;
     }
@@ -120,9 +127,58 @@
     const res = await nativeCall(command);
     if (res && res.ok) {
       broadcastState(res);
+      pushChromeCss();
       return res;
     }
     return res || { ok: false, error: "native host failed" };
+  }
+
+  // -----------------------------------------------------------------------
+  // Privileged chrome bridge (browser.nixfox experiment API)
+  // -----------------------------------------------------------------------
+
+  const PREVIEW_TTL_MS = 6000;
+  let previewTimer = null;
+  const pushedCss = { theme: undefined, preview: undefined };
+
+  async function onNativeStateChanged() {
+    const res = await nativeCall({ cmd: "getState" });
+    if (res && res.ok) broadcastState(res);
+    pushChromeCss();
+  }
+
+  async function chromeCall(name, ...args) {
+    try {
+      if (!browser.nixfox || typeof browser.nixfox[name] !== "function") {
+        return { ok: false, error: "browser.nixfox unavailable" };
+      }
+      const res = await browser.nixfox[name](...args);
+      return res && typeof res === "object" ? res : { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err) };
+    }
+  }
+
+  // Push the combined default+override theme CSS (and live preview CSS) into
+  // every chrome window through the experiment API.
+  async function pushChromeCss() {
+    const res = await nativeCall({ cmd: "chromeCss" });
+    if (!res || !res.ok) return;
+    for (const slot of ["theme", "preview"]) {
+      const css = res[slot] || null;
+      if (pushedCss[slot] === css) continue;
+      const r = await chromeCall("setChromeCss", slot, css);
+      if (r && r.ok) pushedCss[slot] = css;
+    }
+    clearTimeout(previewTimer);
+    previewTimer = null;
+    if (res.preview) {
+      previewTimer = setTimeout(() => {
+        previewTimer = null;
+        pushedCss.preview = null;
+        chromeCall("setChromeCss", "preview", null);
+      }, PREVIEW_TTL_MS);
+    }
   }
 
   // -----------------------------------------------------------------------
@@ -134,35 +190,40 @@
   let sidebarFocused = false;
 
   function focusSidebarTree() {
-    for (const delay of [160, 420, 900, 1600]) {
-      setTimeout(() => {
-        for (const port of sidebarPorts) {
-          try { port.postMessage({ type: "focus-tree" }); } catch (_e) {}
-        }
-      }, delay);
+    for (const port of sidebarPorts) {
+      try { port.postMessage({ type: "focus-tree" }); } catch (_e) {}
     }
   }
 
+  // Show the sidebar and move focus into it (wired to <leader>h).
   async function focusSidebarSmart() {
-    const res = await nativeCall({ cmd: "chromeAction", action: "focus-sidebar" });
+    const res = await chromeCall("sidebar", "show", true);
     sidebarFocused = true;
     focusSidebarTree();
-    return res || { ok: false, error: "focus failed" };
+    return res;
   }
 
   async function focusContentSmart() {
     sidebarFocused = false;
-    const res = await nativeCall({ cmd: "chromeAction", action: "focus-content" });
-    return res || { ok: false, error: "focus failed" };
+    return await chromeCall("focus", "content");
   }
 
+  // <leader>e: toggle the sidebar without moving focus.
   async function toggleSidebarSmart() {
-    if (sidebarFocused) {
-      sidebarFocused = false;
-      const res = await nativeCall({ cmd: "chromeAction", action: "hide-sidebar" });
-      return res || { ok: false, error: "hide-sidebar failed" };
-    }
-    return await focusSidebarSmart();
+    const res = await chromeCall("sidebar", "toggle");
+    if (res && res.ok && !res.open) sidebarFocused = false;
+    return res;
+  }
+
+  if (browser.nixfox && browser.nixfox.onChromeKey) {
+    browser.nixfox.onChromeKey.addListener((info) => {
+      if (info && info.target === "sidebar") {
+        sidebarFocused = true;
+        focusSidebarTree();
+      } else if (info && info.target) {
+        sidebarFocused = false;
+      }
+    });
   }
 
   browser.runtime.onConnect.addListener((port) => {
@@ -519,18 +580,14 @@
     const indexA = all.findIndex((t) => t.id === active.id);
     const indexB = all.findIndex((t) => t.id === target.id);
     if (indexA < 0 || indexB < 0) return { ok: false, error: "split tabs not found" };
-    const res = await nativeCall({
-      cmd: "chromeAction",
-      action: "split-view",
-      payload: { indexA, indexB, orientation, focus },
-    });
+    const res = await chromeCall("splitView", indexA, indexB, orientation, focus);
     if (!res || !res.ok) return { ok: false, error: (res && res.error) || "split view failed" };
     const label = orientation === "vertical" ? "vertical (top/bottom)" : "horizontal (side by side)";
     return { ok: true, notice: "Split view " + label };
   }
 
   async function runUnsplitCommand() {
-    const res = await nativeCall({ cmd: "chromeAction", action: "unsplit-view" });
+    const res = await chromeCall("unsplitView");
     if (!res || !res.ok) return { ok: false, error: (res && res.error) || "unsplit failed" };
     return { ok: true, notice: "Split view closed" };
   }
@@ -588,7 +645,7 @@
         });
       }
       case "toggle-sidebar": {
-        const res = await nativeCall({ cmd: "chromeAction", action: "toggle-sidebar" });
+        const res = await chromeCall("sidebar", "toggle");
         return res && res.ok ? { ok: true } : (res || { ok: false, error: "chrome action failed" });
       }
       case "mru-cycle":
@@ -947,7 +1004,7 @@
         const onRes = await nativeCall({ cmd: "setKnob", knob: "transparency", value: enabled });
         if (!onRes || !onRes.ok) return onRes || { ok: false, error: "native host failed" };
         const res = await nativeCall({ cmd: "setKnob", knob: "transparency_level", value: level });
-        if (res && res.ok) broadcastState(res);
+        if (res && res.ok) { broadcastState(res); pushChromeCss(); }
         return res || { ok: false, error: "native host failed" };
       }
       case "getSysinfo": {
@@ -958,12 +1015,15 @@
         return await getPaletteData();
       case "getThemes":
         return (await nativeCall({ cmd: "getThemes" })) || { ok: false, error: "themes unavailable" };
-      case "previewTheme":
-        return (await nativeCall({
+      case "previewTheme": {
+        const res = (await nativeCall({
           cmd: "previewTheme",
           theme: message.theme || "",
           clear: !!message.clear,
         })) || { ok: false, error: "preview unavailable" };
+        pushChromeCss();
+        return res;
+      }
       case "runPaletteAction":
         return await runPaletteAction(message.action);
       case "runCommand":
@@ -1141,32 +1201,11 @@
     }, 300);
   }
 
-  // Poll the runtime state file via the native host so theme/knob changes made
-  // from the fish CLI (`firefox-set-theme`, `firefox-crt`) propagate to every
-  // open extension surface live, even when the change didn't come from the
-  // command palette.
-  let lastStateSignature = "";
-  function stateSignature(payload) {
-    if (!payload || !payload.ok) return "";
-    return JSON.stringify([payload.state && payload.state.theme, payload.state && payload.state.knobs]);
-  }
-  lastStateSignature = stateSignature(cached);
-  setInterval(async () => {
-    try {
-      const res = await nativeCall({ cmd: "getState" });
-      if (!res || !res.ok) return;
-      const sig = stateSignature(res);
-      if (sig && sig !== lastStateSignature) {
-        lastStateSignature = sig;
-        broadcastState(res);
-      }
-    } catch (_e) {}
-  }, 1000);
-
   // Warm the state cache on startup. The sidebar itself opens on first install
   // via `sidebar_action.open_at_install` and is then restored by Firefox's
   // session state; `gB`/Space-e/palette toggles it afterwards.
   getState(true).catch(() => {});
+  pushChromeCss();
   cleanupFirstRunTabs();
   fixStartupNewTab();
 })();

@@ -178,11 +178,66 @@ def test_media_video_untouched(nixfox_loaded, page):
     assert close(pixel(d, "vid"), tol=30), pixel(d, "vid")
 
 
-@pytest.mark.skip(reason="Space e drives the AutoConfig chrome bridge / sidebar, which is not observable headless; passes vacuously")
-def test_space_e_keeps_focus(inputs):
-    inputs.find_element(By.TAG_NAME, "body").click()
-    inputs.execute_script("var b=document.createElement('button');b.id='fb';b.textContent='x';"
-                          "document.body.appendChild(b);b.focus();")
-    ActionChains(inputs).send_keys(" ").pause(0.05).send_keys("e").perform()
-    time.sleep(0.5)
-    assert inputs.execute_script("return document.activeElement&&document.activeElement.id") == "fb"
+# --- phase 2b ---
+def test_own_ui_mutation_storm_does_not_rescan(inputs):
+    d = inputs
+    time.sleep(1.5)
+    d.execute_script("""
+      var r=document.getElementById('nixfox-vim-root')||document.documentElement;
+      var sb=document.getElementById('nf-vim-statusbar');
+      if(!sb){sb=document.createElement('div');sb.id='nf-vim-statusbar';r.appendChild(sb);}
+      window.__nfSb=sb;""")
+    time.sleep(1.0)  # let any startup rescans settle
+    before = int(d.execute_script("return document.documentElement.dataset.nfRescans||'0'"))
+    d.execute_script("""
+      var sb=window.__nfSb;
+      for(var i=0;i<200;i++){
+        sb.textContent='tick '+i;
+        var n=document.createElement('div');n.className='nf-vim-hint';n.id='nf-test-'+i;
+        sb.appendChild(n);
+      }
+      for(var j=0;j<200;j++){var e=document.getElementById('nf-test-'+j);if(e)e.remove();}""")
+    time.sleep(1.0)
+    after = int(d.execute_script("return document.documentElement.dataset.nfRescans||'0'"))
+    assert after == before, (before, after)
+    # Positive control: a real media insertion must still trigger a rescan.
+    d.execute_script("var i=document.createElement('img');i.src='data:image/gif;base64,"
+                     "R0lGODlhAQABAAAAACw=';document.body.appendChild(i);")
+    time.sleep(2.0)
+    after2 = int(d.execute_script("return document.documentElement.dataset.nfRescans||'0'"))
+    assert after2 > after, (after, after2)
+
+
+def test_nerd_font_class_wrapper_still_rescans(inputs):
+    d = inputs
+    time.sleep(2.0)
+    before = int(d.execute_script("return document.documentElement.dataset.nfRescans||'0'"))
+    d.execute_script("var w=document.createElement('span');w.className='nf nf-fa-home';"
+                     "var i=document.createElement('img');i.src='data:image/gif;base64,"
+                     "R0lGODlhAQABAAAAACw=';w.appendChild(i);document.body.appendChild(w);")
+    time.sleep(2.0)
+    after = int(d.execute_script("return document.documentElement.dataset.nfRescans||'0'"))
+    assert after > before, (before, after)
+
+
+def test_palette_enter_immediately_runs_filtered_result(inputs):
+    d = inputs
+    focus_page(d)
+    handles = set(d.window_handles)
+    ActionChains(d).key_down(Keys.CONTROL).send_keys("p").key_up(Keys.CONTROL).perform()
+    time.sleep(0.8)
+    assert palette_open(d)
+    inp = d.find_element(By.CSS_SELECTOR, "#nixfox-overlay-root .nf-palette input")
+    inp.send_keys("nixfox-enter-test.invalid/zz")
+    inp.send_keys(Keys.ENTER)  # no pause: must act on the filtered result
+    time.sleep(2.0)
+    new = set(d.window_handles) - handles
+    try:
+        assert new, "Enter did not open the typed URL in a new tab"
+        d.switch_to.window(new.pop())
+        assert "nixfox-enter-test" in d.current_url, d.current_url
+    finally:
+        for h in set(d.window_handles) - handles:
+            d.switch_to.window(h)
+            d.close()
+        d.switch_to.window(sorted(handles)[0] if len(handles) == 1 else list(handles)[0])

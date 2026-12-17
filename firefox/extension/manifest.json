@@ -32,6 +32,17 @@
     ],
     "persistent": true
   },
+  "experiment_apis": {
+    "nixfox": {
+      "schema": "experiments/nixfox/schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "script": "experiments/nixfox/parent.js",
+        "paths": [["nixfox"]],
+        "events": ["startup"]
+      }
+    }
+  },
   "chrome_url_overrides": {
     "newtab": "start/start.html"
   },

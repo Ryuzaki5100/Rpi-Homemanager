@@ -512,6 +512,8 @@ in
           # userChrome / userContent + unsigned local NIXFOX extension.
           "toolkit.legacyUserProfileCustomizations.stylesheets" = true;
           "xpinstall.signatures.required" = false;
+          # NIXFOX privileged chrome bridge is a WebExtension Experiment API.
+          "extensions.experiments.enabled" = true;
           "extensions.autoDisableScopes" = 0;
 
           # Shell / layout.

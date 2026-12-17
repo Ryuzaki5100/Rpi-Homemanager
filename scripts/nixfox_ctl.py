@@ -119,10 +119,6 @@ def override_file() -> Path:
     return state_dir() / "override.css"
 
 
-def action_file() -> Path:
-    return state_dir() / "chrome-action"
-
-
 def themes_dir() -> Path:
     return config_dir() / "themes"
 
@@ -521,22 +517,38 @@ def set_theme(state: dict, name: str) -> dict:
 
 
 def post_chrome_action(action: str, payload: dict | None = None) -> dict:
-    """Queue a privileged chrome action (sidebar toggle, focus move, split view).
+    """Chrome actions (sidebar, focus, split view) no longer go through a file.
 
-    live-chrome-autoconfig.js polls this file in every browser window and runs
-    the action in the focused window. Doing sidebar/focus/split-view work from
-    the AutoConfig bridge sidesteps privileged chrome restrictions from
-    extension background contexts.
+    They are performed by the browser.nixfox WebExtension Experiment API, which
+    the extension background calls directly. This stub keeps the CLI and the
+    legacy `chromeAction` native command from breaking.
     """
-    action = str(action or "").strip()
-    if not action:
-        return {"ok": False, "error": "missing action"}
-    token = f"{time.time_ns()}|{action}"
-    if payload:
-        token += "|" + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    token += "\n"
-    atomic_write(action_file(), token)
-    return {"ok": True, "action": action, "token": token.strip()}
+    return {
+        "ok": False,
+        "action": str(action or ""),
+        "error": "chrome actions now go through the NIXFOX extension (browser.nixfox); "
+        "the file bridge was removed",
+    }
+
+
+def chrome_css_payload() -> dict:
+    """Combined default+override theme CSS and the (fresh) preview CSS."""
+
+    def read(path: Path) -> str:
+        try:
+            return path.read_text()
+        except OSError:
+            return ""
+
+    theme = read(config_dir() / "default-theme.css") + "\n" + read(override_file())
+    preview = None
+    pf = preview_file()
+    try:
+        if time.time() - pf.stat().st_mtime <= 6.0:
+            preview = read(pf) or None
+    except OSError:
+        pass
+    return {"ok": True, "theme": theme, "preview": preview}
 
 
 def state_payload(state: dict | None = None, include_themes: bool = True) -> dict:
@@ -811,6 +823,32 @@ def _split_panes_process_group(pid: int) -> None:
         pass
 
 
+def _allowed_shell_realpaths() -> set:
+    cands = ["/bin/zsh", "/bin/bash", "/bin/sh"]
+    env_shell = os.environ.get("SHELL")
+    if env_shell:
+        cands.append(env_shell)
+    try:
+        with open("/etc/shells") as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith("#"):
+                    cands.append(line)
+    except OSError:
+        pass
+    names = ("fish", "zsh", "bash")
+    for name in names:
+        cands.append(os.path.expanduser(f"~/.nix-profile/bin/{name}"))
+        user = os.environ.get("USER")
+        if user:
+            cands.append(f"/etc/profiles/per-user/{user}/bin/{name}")
+    out = set()
+    for c in cands:
+        if os.path.isabs(c) and os.path.exists(c):
+            out.add(os.path.realpath(c))
+    return out
+
+
 def term_open(message: dict) -> dict:
     global TERM_NEXT_ID
     shell = str(message.get("shell") or _user_shell())
@@ -818,6 +856,9 @@ def term_open(message: dict) -> dict:
         shell = shutil.which(shell) or shell
     if not os.path.exists(shell):
         return {"ok": False, "error": f"shell not found: {shell}"}
+    shell = os.path.realpath(shell)
+    if shell not in _allowed_shell_realpaths():
+        return {"ok": False, "error": f"shell not allowed: {shell}"}
     cols = _as_int(message.get("cols"), 80, 2, 500)
     rows = _as_int(message.get("rows"), 24, 2, 300)
     cwd = str(message.get("cwd") or os.path.expanduser("~"))
@@ -1140,6 +1181,10 @@ def native_handle(message: dict) -> dict:
             return state_payload(state, include_themes=False)
         if cmd == "chromeAction":
             return post_chrome_action(message.get("action", ""), message.get("payload"))
+        if cmd == "watch":
+            return {"ok": True}
+        if cmd == "chromeCss":
+            return chrome_css_payload()
         if cmd == "sysinfo":
             return {"ok": True, "sysinfo": sysinfo()}
         if cmd == "termOpen":
@@ -1189,7 +1234,23 @@ def _native_handle_message(request: dict):
     return response
 
 
+WATCH_STATE = False
+
+
+def _state_signature() -> tuple:
+    sig = []
+    for path in (state_file(), override_file(), preview_file()):
+        try:
+            st = path.stat()
+            sig.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append(None)
+    return tuple(sig)
+
+
 def native_loop() -> int:
+    global WATCH_STATE
+    last_sig = None
     # Chrome/Firefox can also pass one initial argument identifying the caller;
     # it is not needed here. The loop multiplexes framed native messages on
     # stdin with live PTY output for the embedded browser terminal.
@@ -1199,12 +1260,24 @@ def native_loop() -> int:
         while True:
             watch = [stdin_fd] + [s["fd"] for s in TERM_SESSIONS.values()]
             timeout = 0.25 if TERM_SESSIONS else None
+            if WATCH_STATE:
+                timeout = 0.5
             try:
                 readable, _, _ = select.select(watch, [], [], timeout)
             except InterruptedError:
                 continue
             except OSError:
                 break
+            if WATCH_STATE:
+                # Push theme/knob changes made by the CLI to the background's
+                # long-lived port (only ports that sent {cmd:"watch"} get this).
+                sig = _state_signature()
+                if last_sig is not None and sig != last_sig:
+                    try:
+                        native_write({"type": "stateChanged"})
+                    except (BrokenPipeError, OSError):
+                        return 0
+                last_sig = sig
             for fd in readable:
                 if fd == stdin_fd:
                     try:
@@ -1228,6 +1301,11 @@ def native_loop() -> int:
                             message = {}
                         request = message if isinstance(message, dict) else {}
                         response = _native_handle_message(request)
+                        if request.get("cmd") == "watch":
+                            WATCH_STATE = True
+                            last_sig = _state_signature()
+                        elif WATCH_STATE:
+                            last_sig = _state_signature()
                         if response is not None:
                             try:
                                 native_write(response)
@@ -1363,7 +1441,7 @@ def main(argv: list[str]) -> int:
         if cmd == "action":
             if not rest:
                 print(
-                    "usage: nixfox-ctl action <toggle-sidebar|focus-sidebar|focus-content> [json-payload]",
+                    "usage: nixfox-ctl action <name> (deprecated: handled by the extension now) [json-payload]",
                     file=sys.stderr,
                 )
                 return 2
