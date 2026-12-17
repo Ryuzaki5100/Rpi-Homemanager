@@ -138,6 +138,7 @@
   let hintState = null;
   let visualState = null;
   let inputNormalEl = null;
+  let themePreviewName = null;
   let lastEditable = null;
   let lastCaret = null;
   let statePayload = null;
@@ -225,7 +226,10 @@
     const p = statePayload;
     const knobs = (p && p.state && p.state.knobs) || {};
     const themeName =
-      (p && p.state && p.state.theme) || (p && p.theme && p.theme.name) || "—";
+      themePreviewName ||
+      (p && p.state && p.state.theme) ||
+      (p && p.theme && p.theme.name) ||
+      "—";
     if (themeEl) themeEl.textContent = themeName;
     if (presetEl) presetEl.textContent = (p && knobs.preset) || "custom";
     const on = !!p && knobs.transparency !== false && Number(knobs.transparency_level || 0) > 0;
@@ -263,7 +267,19 @@
     if (!statusContextEl) return;
     const overlay = getOverlay();
     let text = pageContextText();
-    if (overlay && overlay.isPaletteOpen && overlay.isPaletteOpen()) {
+    if (
+      overlay &&
+      overlay.isColorschemePickerOpen &&
+      overlay.isColorschemePickerOpen()
+    ) {
+      const base = text;
+      const previewName =
+        overlay.getColorschemePreviewName && overlay.getColorschemePreviewName();
+      text =
+        "colorscheme" +
+        (previewName ? " · " + previewName + " (preview)" : "") +
+        (base ? " · " + base : "");
+    } else if (overlay && overlay.isPaletteOpen && overlay.isPaletteOpen()) {
       const base = text;
       if (overlay.isPaletteNormal && overlay.isPaletteNormal()) {
         text = "palette-normal" + (base ? " · " + base : "");
@@ -310,6 +326,15 @@
     if (hintState) return "hint";
     if (visualState) return "visual";
     const overlay = getOverlay();
+    if (
+      overlay &&
+      overlay.isColorschemePickerOpen &&
+      overlay.isColorschemePickerOpen()
+    ) {
+      return overlay.isColorschemeFilterFocused && overlay.isColorschemeFilterFocused()
+        ? "insert"
+        : "normal";
+    }
     if (overlay && overlay.isPaletteOpen && overlay.isPaletteOpen()) {
       if (overlay.isPaletteNormal && overlay.isPaletteNormal()) return "normal";
       return "insert";
@@ -367,6 +392,7 @@
     { name: "terminalapp", desc: "Open Terminal.app (macOS) / default terminal (Linux)" },
     { name: "ghostty", desc: "Open external Ghostty (macOS/Linux)" },
     { name: "palette", desc: "Open the NIXFOX command palette" },
+    { name: "colorscheme", desc: "Open the colorscheme picker (live preview, Enter chooses)" },
     { name: "sidebar", desc: "Focus/open or hide the tab-tree sidebar" },
     { name: "glass", desc: "Open the GLASS transparency panel" },
     { name: "split", desc: "Horizontal split (side by side): split [url|terminal|start]" },
@@ -2148,6 +2174,12 @@
     if (eventIsUiTarget(e)) return;
     const overlay = getOverlay();
     if (overlay) {
+      if (
+        overlay.isColorschemePickerOpen &&
+        overlay.isColorschemePickerOpen()
+      ) {
+        return;
+      }
       if (overlay.isPaletteOpen && overlay.isPaletteOpen()) return;
       if (overlay.isMruOpen && overlay.isMruOpen()) {
         handleMruKey(e);
@@ -2281,6 +2313,12 @@
   });
 
   window.addEventListener("nixfox-overlay-mode", () => updateMode());
+  window.addEventListener("nixfox-theme-preview", (e) => {
+    const d = e && e.detail ? e.detail : {};
+    themePreviewName = d.theme && d.theme.name ? d.theme.name : null;
+    renderStatusInfo();
+    updateMode();
+  });
   connectState();
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initPage, { once: true });

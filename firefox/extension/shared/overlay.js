@@ -24,6 +24,13 @@
   let glassValueEl = null;
   let glassHintEl = null;
   let glassCurrentEl = null;
+  let pickerEl = null;
+  let pickerListEl = null;
+  let pickerFilterEl = null;
+  let pickerPreviewEl = null;
+  let pickerCountEl = null;
+  let pickerCurrentEl = null;
+  let pickerSourceEl = null;
   let paletteInput = null;
   let resultsEl = null;
   let noticeEl = null;
@@ -44,6 +51,16 @@
   let paletteJAt = 0;
   let mruState = null;
   let glassOpen = false;
+  let pickerOpen = false;
+  let pickerThemes = [];
+  let pickerFiltered = [];
+  let pickerSelected = 0;
+  let pickerFilter = "";
+  let pickerPreviewTheme = null;
+  let pickerChromeTimer = 0;
+  let pickerHeartbeat = 0;
+  let pickerCommitting = false;
+  let pickerNotice = "";
   const CATEGORY_ORDER = [
     "SEARCH",
     "TERMINAL",
@@ -514,6 +531,201 @@
 #nixfox-overlay-root .nf-glass-foot b { color: var(--nf-fg-dim, #996600) !important; }
 #nixfox-overlay-root .nf-glass-current { margin-left: auto !important; color: var(--nf-fg-dim, #996600) !important; }
 
+/* Colorscheme picker GUI */
+#nixfox-overlay-root .nf-cs-picker {
+  position: fixed !important;
+  top: 5vh !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  width: min(1180px, 90vw) !important;
+  height: min(740px, 84vh) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  background: color-mix(in srgb, var(--nf-bg, #0a0a08) var(--nf-glass-pct-strong, 100%), transparent) !important;
+  color: var(--nf-fg, #ffb000) !important;
+  border: 1px solid var(--nf-border, #805500) !important;
+  box-shadow:
+    0 0 0 1px rgba(0,0,0,0.9),
+    0 0 calc(24px + var(--nf-bloom, .45) * 36px) var(--nf-glow, rgba(255,176,0,.55)),
+    inset 0 0 40px rgba(0,0,0,0.5) !important;
+  pointer-events: auto !important;
+  overflow: hidden !important;
+  outline: none !important;
+  text-shadow: 0 0 calc(var(--nf-bloom, .45) * 5px) var(--nf-glow, rgba(255,176,0,.55)) !important;
+}
+#nixfox-overlay-root .nf-cs-picker::after {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  pointer-events: none !important;
+  z-index: 8 !important;
+  background: repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0px, rgba(0,0,0,0) 1px, var(--nf-scanline, rgba(0,0,0,.55)) 2px, rgba(0,0,0,0) 3px) !important;
+  opacity: calc(var(--nf-scanlines, .45) * 0.35) !important;
+}
+#nixfox-overlay-root .nf-cs-head {
+  flex: 0 0 auto !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  padding: 8px 12px !important;
+  background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
+  border-bottom: 1px solid var(--nf-border, #805500) !important;
+  color: var(--nf-accent, #ffbb00) !important;
+  font-size: 12px !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+}
+#nixfox-overlay-root .nf-cs-title { color: var(--nf-accent, #ffbb00) !important; font-weight: bold !important; }
+#nixfox-overlay-root .nf-cs-count { color: var(--nf-fg-dim, #996600) !important; font-size: 10.5px !important; letter-spacing: 0.04em !important; }
+#nixfox-overlay-root .nf-cs-filterbar {
+  flex: 0 0 auto !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 8px 12px !important;
+  background: color-mix(in srgb, var(--nf-bg, #0a0a08) var(--nf-glass-pct-strong, 100%), transparent) !important;
+  border-bottom: 1px solid var(--nf-border, #805500) !important;
+}
+#nixfox-overlay-root .nf-cs-filterprompt { color: var(--nf-accent, #ffbb00) !important; font-weight: bold !important; font-size: 16px !important; }
+#nixfox-overlay-root .nf-cs-filter {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  height: 24px !important;
+  background: transparent !important;
+  border: 0 !important;
+  outline: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  color: var(--nf-fg-bright, #ffcc00) !important;
+  font-family: inherit !important;
+  font-size: 14px !important;
+  caret-color: var(--nf-fg-bright, #ffcc00) !important;
+}
+#nixfox-overlay-root .nf-cs-filter::placeholder { color: var(--nf-fg-muted, #805500) !important; }
+#nixfox-overlay-root .nf-cs-current {
+  flex: 0 1 38% !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  text-align: right !important;
+  color: var(--nf-accent, #ffbb00) !important;
+  font-size: 11px !important;
+}
+#nixfox-overlay-root .nf-cs-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  display: flex !important;
+}
+#nixfox-overlay-root .nf-cs-preview {
+  flex: 0 0 282px !important;
+  width: 282px !important;
+  overflow-y: auto !important;
+  padding: 12px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 9px !important;
+  border-right: 1px solid var(--nf-border, #805500) !important;
+  background: color-mix(in srgb, var(--nf-bg-alt, #12100c) 78%, transparent) !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: var(--nf-fg-muted, #805500) var(--nf-bg, #0a0a08) !important;
+}
+#nixfox-overlay-root .nf-cs-preview-kicker {
+  color: var(--nf-fg-muted, #805500) !important;
+  font-size: 10px !important;
+  letter-spacing: 0.14em !important;
+}
+#nixfox-overlay-root .nf-cs-preview-name {
+  color: var(--nf-accent, #ffbb00) !important;
+  font-size: 18px !important;
+  font-weight: bold !important;
+  line-height: 1.2 !important;
+  overflow-wrap: anywhere !important;
+}
+#nixfox-overlay-root .nf-cs-preview-id { color: var(--nf-fg-dim, #996600) !important; font-size: 11px !important; overflow-wrap: anywhere !important; }
+#nixfox-overlay-root .nf-cs-preview-kind { color: var(--nf-fg-muted, #805500) !important; font-size: 10px !important; letter-spacing: 0.06em !important; }
+#nixfox-overlay-root .nf-cs-preview-swatches {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 5px !important;
+}
+#nixfox-overlay-root .nf-cs-swatch { display: flex !important; align-items: center !important; gap: 6px !important; min-width: 0 !important; }
+#nixfox-overlay-root .nf-cs-swatch-color {
+  flex: 0 0 26px !important;
+  width: 26px !important;
+  height: 26px !important;
+  border: 1px solid rgba(255,255,255,0.18) !important;
+  border-radius: 2px !important;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.35) !important;
+}
+#nixfox-overlay-root .nf-cs-swatch-text { display: flex !important; flex-direction: column !important; min-width: 0 !important; }
+#nixfox-overlay-root .nf-cs-swatch-key { color: var(--nf-fg-dim, #996600) !important; font-size: 9px !important; text-transform: uppercase !important; letter-spacing: 0.06em !important; }
+#nixfox-overlay-root .nf-cs-swatch-val { color: var(--nf-fg, #ffb000) !important; font-size: 10px !important; }
+#nixfox-overlay-root .nf-cs-mock {
+  border: 1px solid !important;
+  border-radius: 3px !important;
+  overflow: hidden !important;
+  font-size: 11px !important;
+  line-height: 1.45 !important;
+  text-shadow: none !important;
+}
+#nixfox-overlay-root .nf-cs-mock-bar { padding: 3px 7px !important; font-weight: bold !important; font-size: 10px !important; letter-spacing: 0.08em !important; }
+#nixfox-overlay-root .nf-cs-mock-body { padding: 8px !important; white-space: normal !important; }
+#nixfox-overlay-root .nf-cs-list {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow-y: auto !important;
+  padding: 10px !important;
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)) !important;
+  gap: 6px !important;
+  align-content: start !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: var(--nf-fg-muted, #805500) var(--nf-bg, #0a0a08) !important;
+  background: color-mix(in srgb, var(--nf-bg, #0a0a08) 62%, transparent) !important;
+}
+#nixfox-overlay-root .nf-cs-card {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+  min-width: 0 !important;
+  padding: 6px 7px !important;
+  border: 1px solid !important;
+  border-radius: 3px !important;
+  cursor: pointer !important;
+  user-select: none !important;
+  opacity: 0.95 !important;
+  text-shadow: none !important;
+}
+#nixfox-overlay-root .nf-cs-card.nf-cs-selected {
+  outline: 2px solid var(--nf-accent, #ffbb00) !important;
+  outline-offset: -1px !important;
+  box-shadow: 0 0 14px var(--nf-glow, rgba(255,176,0,.55)) !important;
+  opacity: 1 !important;
+}
+#nixfox-overlay-root .nf-cs-card-top { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 4px !important; }
+#nixfox-overlay-root .nf-cs-swatches { display: flex !important; gap: 2px !important; }
+#nixfox-overlay-root .nf-cs-swatches i { display: block !important; width: 10px !important; height: 10px !important; border-radius: 1px !important; border: 1px solid rgba(0,0,0,0.35) !important; }
+#nixfox-overlay-root .nf-cs-card-label { font-size: 12px !important; font-weight: bold !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+#nixfox-overlay-root .nf-cs-card-name { font-size: 10px !important; opacity: 0.72 !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+#nixfox-overlay-root .nf-cs-card-badge { flex: 0 0 auto !important; font-size: 8.5px !important; line-height: 1.5 !important; padding: 0 3px !important; border: 1px solid currentColor !important; border-radius: 2px !important; opacity: 0.85 !important; }
+#nixfox-overlay-root .nf-cs-empty { grid-column: 1 / -1 !important; padding: 24px !important; text-align: center !important; color: var(--nf-fg-muted, #805500) !important; font-size: 12px !important; }
+#nixfox-overlay-root .nf-cs-foot {
+  flex: 0 0 auto !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 4px 14px !important;
+  padding: 6px 12px !important;
+  background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
+  border-top: 1px solid var(--nf-border, #805500) !important;
+  color: var(--nf-fg-muted, #805500) !important;
+  font-size: 10.5px !important;
+}
+#nixfox-overlay-root .nf-cs-foot b { color: var(--nf-fg-dim, #996600) !important; }
+#nixfox-overlay-root .nf-cs-source { margin-left: auto !important; color: var(--nf-accent-alt, #ff8800) !important; }
+
 #nixfox-overlay-root .nf-hidden.nf-hidden {
   display: none !important;
   visibility: hidden !important;
@@ -586,6 +798,29 @@
     <span><b>Esc</b> close</span>
     <span class="nf-glass-current" data-nf-glass-current></span>
   </div>
+</div>
+<div class="nf-cs-picker nf-hidden" role="dialog" aria-label="NIXFOX colorscheme picker" tabindex="-1" data-nf-cs-picker>
+  <div class="nf-cs-head">
+    <span class="nf-cs-title">◈ NIXFOX://COLORSCHEME PICKER</span>
+    <span class="nf-cs-count" data-nf-cs-count></span>
+  </div>
+  <div class="nf-cs-filterbar">
+    <span class="nf-cs-filterprompt">/</span>
+    <input class="nf-cs-filter" data-nf-cs-filter type="text" spellcheck="false" autocomplete="off" placeholder="filter colorschemes (base16, gruvbox, nord, …)" aria-label="Filter colorschemes" />
+    <span class="nf-cs-current" data-nf-cs-current></span>
+  </div>
+  <div class="nf-cs-body">
+    <aside class="nf-cs-preview" data-nf-cs-preview></aside>
+    <div class="nf-cs-list" data-nf-cs-list role="listbox" aria-label="Colorschemes"></div>
+  </div>
+  <div class="nf-cs-foot">
+    <span><b>j/k ↑↓</b> preview</span>
+    <span><b>Enter</b> choose</span>
+    <span><b>Esc</b> cancel</span>
+    <span><b>/</b> filter</span>
+    <span><b>g/G</b> first/last</span>
+    <span class="nf-cs-source" data-nf-cs-source></span>
+  </div>
 </div>`;
 
   function ensureRoot() {
@@ -619,6 +854,13 @@
     glassValueEl = rootEl.querySelector("[data-nf-glass-value]");
     glassHintEl = rootEl.querySelector("[data-nf-glass-hint]");
     glassCurrentEl = rootEl.querySelector("[data-nf-glass-current]");
+    pickerEl = rootEl.querySelector("[data-nf-cs-picker]");
+    pickerListEl = rootEl.querySelector("[data-nf-cs-list]");
+    pickerFilterEl = rootEl.querySelector("[data-nf-cs-filter]");
+    pickerPreviewEl = rootEl.querySelector("[data-nf-cs-preview]");
+    pickerCountEl = rootEl.querySelector("[data-nf-cs-count]");
+    pickerCurrentEl = rootEl.querySelector("[data-nf-cs-current]");
+    pickerSourceEl = rootEl.querySelector("[data-nf-cs-source]");
     paletteInput = rootEl.querySelector(".nf-input");
     resultsEl = rootEl.querySelector("[data-nf-results]");
     noticeEl = rootEl.querySelector("[data-nf-notice]");
@@ -631,6 +873,7 @@
 
     backdropEl.addEventListener("click", () => {
       if (glassOpen) closeGlass();
+      else if (pickerOpen) closeColorschemePicker(true);
       else if (paletteOpen) closePalette();
     }, true);
     paletteEl.addEventListener("mousedown", (e) => e.stopPropagation(), true);
@@ -663,6 +906,23 @@
       }
     }, true);
 
+    if (pickerFilterEl) {
+      pickerFilterEl.addEventListener("input", () => {
+        if (!pickerOpen) return;
+        pickerFilter = pickerFilterEl.value;
+        refreshPickerForFilter();
+      });
+      pickerFilterEl.addEventListener("focus", () => notifyPaletteMode());
+      pickerFilterEl.addEventListener("blur", () => setTimeout(notifyPaletteMode, 0));
+    }
+    if (pickerListEl) {
+      pickerListEl.addEventListener("mousemove", onPickerListHover);
+      pickerListEl.addEventListener("mousedown", onPickerListMouseDown);
+      pickerListEl.addEventListener("dblclick", onPickerListDblClick);
+    }
+    if (pickerEl) {
+      pickerEl.addEventListener("mousedown", (e) => e.stopPropagation(), true);
+    }
     paletteInput.addEventListener("keydown", onInputKeydown, true);
     paletteInput.addEventListener("focus", () => {
       if (!paletteOpen) return;
@@ -705,27 +965,31 @@
 
   function applyTheme() {
     if (!rootEl) return;
-    const p = current;
+    const p = current || window.__nixfoxCachedPayload || null;
     if (!p) {
       renderGlass();
       return;
     }
-    if (Nixfox.applyTheme) {
-      Nixfox.applyTheme(rootEl, p.theme, (p.state && p.state.knobs) || {});
-      // On real web pages, also expose the CSS variables on :root so the
-      // userContent.css CRT overlay updates live with theme/knob changes.
-      const isExtensionPage =
-        typeof location !== "undefined" && location.protocol === "moz-extension:";
-      if (!isExtensionPage) {
-        Nixfox.applyTheme(document.documentElement, p.theme, (p.state && p.state.knobs) || {});
-      }
+    const preview = pickerOpen && pickerPreviewTheme ? pickerPreviewTheme : null;
+    const theme = preview || p.theme;
+    const knobs = (p.state && p.state.knobs) || {};
+    if (Nixfox.applyTheme && theme) {
+      Nixfox.applyTheme(rootEl, theme, knobs);
+      // Keep :root in sync on every surface so website CRT/glass and
+      // extension pages preview/restore the palette immediately.
+      Nixfox.applyTheme(document.documentElement, theme, knobs);
     }
+    const themeName = preview
+      ? preview.name
+      : p.state
+        ? p.state.theme
+        : "";
     if (stateLabelEl) {
       const preset = p.state && p.state.knobs ? p.state.knobs.preset : "";
-      stateLabelEl.textContent = (p.state ? p.state.theme : "") + (preset ? " · " + preset : "");
+      stateLabelEl.textContent = themeName + (preset ? " · " + preset : "");
     }
     if (footerThemeEl) {
-      footerThemeEl.textContent = "theme: " + (p.state ? p.state.theme : "");
+      footerThemeEl.textContent = "theme: " + themeName + (preview ? " (preview)" : "");
     }
     renderGlass();
   }
@@ -868,6 +1132,17 @@
       action: id === "glass-panel" ? { type: "glass-panel" } : { type: "command", id },
     }));
     items.push(...commandItems);
+
+    items.push({
+      cat: "THEMES",
+      title: "Colorscheme picker",
+      subtitle: "GUI preview · every base16 + phosphor colorscheme",
+      badge: "GUI",
+      keyhint: "preview · Enter",
+      action: { type: "colorscheme-picker" },
+      order: -100,
+      scoreSeed: 300,
+    });
 
     (data.themes || []).forEach((theme) => {
       const active = current && current.state && current.state.theme === theme.name;
@@ -1056,6 +1331,7 @@
 
   function openPalette() {
     ensureRoot();
+    if (pickerOpen) closeColorschemePicker(true);
     paletteNotice = "";
     paletteOpen = true;
     paletteNormal = false;
@@ -1140,6 +1416,7 @@
 
   function openGlass() {
     ensureRoot();
+    if (pickerOpen) closeColorschemePicker(true);
     if (paletteOpen) closePalette();
     if (mruState) hideMru();
     glassOpen = true;
@@ -1463,6 +1740,10 @@
   }
 
   function onPaletteWindowKeydown(e) {
+    if (pickerOpen) {
+      onPickerWindowKeydown(e);
+      return;
+    }
     if (!paletteOpen) return;
     if (paletteNormal) {
       handlePaletteNormalKey(e);
@@ -1644,6 +1925,11 @@
       openGlass();
       return;
     }
+    if (action.type === "colorscheme-picker") {
+      closePalette();
+      openColorschemePicker();
+      return;
+    }
     const sticky = action.type === "set-theme" || action.type === "command";
     if (!sticky) closePalette();
     const res = await sendBackground({ type: "runPaletteAction", action });
@@ -1678,11 +1964,529 @@
   }
 
   // -----------------------------------------------------------------------
+  // Colorscheme picker (separate live-preview GUI)
+  // -----------------------------------------------------------------------
+
+  function notifyThemePreview(theme) {
+    try {
+      window.dispatchEvent(
+        new CustomEvent("nixfox-theme-preview", {
+          detail: { theme: theme || null },
+        })
+      );
+    } catch (_e) {}
+  }
+
+  function fallbackThemeList() {
+    const themes = window.NIXFOX_THEMES || {};
+    const order = Array.isArray(window.NIXFOX_THEME_ORDER)
+      ? window.NIXFOX_THEME_ORDER
+      : Object.keys(themes);
+    const out = [];
+    for (const name of order) {
+      const theme = themes[name];
+      if (theme && typeof theme === "object") {
+        out.push(Object.assign({ name }, theme));
+      }
+    }
+    if (!out.length) {
+      for (const [name, theme] of Object.entries(themes)) {
+        if (theme && typeof theme === "object") out.push(Object.assign({ name }, theme));
+      }
+    }
+    return out;
+  }
+
+  function pickerKindOf(theme) {
+    return theme && String(theme.name || "").startsWith("base16-") ? "BASE16" : "PHOSPHOR";
+  }
+
+  function pickerSwatchChip(color, label) {
+    const safe = Nixfox.escapeHtml(color || "#000000");
+    return (
+      '<div class="nf-cs-swatch">' +
+      '<span class="nf-cs-swatch-color" style="background:' + safe + ';"></span>' +
+      '<span class="nf-cs-swatch-text">' +
+      '<span class="nf-cs-swatch-key">' + Nixfox.escapeHtml(label) + "</span>" +
+      '<span class="nf-cs-swatch-val">' + safe + "</span>" +
+      "</span></div>"
+    );
+  }
+
+  function renderPickerPreview(theme) {
+    if (!pickerPreviewEl) return;
+    if (!theme) {
+      pickerPreviewEl.innerHTML = '<div class="nf-cs-empty">no matching colorscheme</div>';
+      if (pickerCurrentEl) pickerCurrentEl.textContent = "no matches";
+      if (pickerSourceEl) pickerSourceEl.textContent = "no matches";
+      return;
+    }
+    const activeName = (current && current.state && current.state.theme) || "";
+    const active = theme.name === activeName;
+    const kind = pickerKindOf(theme);
+    const swatches = [
+      ["bg", "bg"],
+      ["bg_alt", "bg alt"],
+      ["fg", "fg"],
+      ["fg_dim", "fg dim"],
+      ["accent", "accent"],
+      ["accent_alt", "accent alt"],
+      ["warn", "warn"],
+      ["error", "error"],
+    ]
+      .map(([key, label]) => pickerSwatchChip(theme[key], label))
+      .join("");
+    const bg = Nixfox.escapeHtml(theme.bg || "#000000");
+    const fg = Nixfox.escapeHtml(theme.fg || "#ffffff");
+    const fgBright = Nixfox.escapeHtml(theme.fg_bright || theme.fg || "#ffffff");
+    const accent = Nixfox.escapeHtml(theme.accent || "#ffffff");
+    const accentAlt = Nixfox.escapeHtml(theme.accent_alt || theme.accent || "#ffffff");
+    const warn = Nixfox.escapeHtml(theme.warn || theme.accent || "#ffffff");
+    const error = Nixfox.escapeHtml(theme.error || theme.accent || "#ffffff");
+    const border = Nixfox.escapeHtml(theme.border || theme.bg_alt || "#000000");
+    pickerPreviewEl.innerHTML =
+      '<div class="nf-cs-preview-kicker">◈ LIVE PREVIEW</div>' +
+      '<div class="nf-cs-preview-name">' + Nixfox.escapeHtml(theme.label || theme.name) + "</div>" +
+      '<div class="nf-cs-preview-id">' + Nixfox.escapeHtml(theme.name) + "</div>" +
+      '<div class="nf-cs-preview-kind">' + kind + " · " + (active ? "currently active" : "Enter to apply") + "</div>" +
+      '<div class="nf-cs-preview-swatches">' + swatches + "</div>" +
+      '<div class="nf-cs-mock" style="background:' + bg + ' !important;color:' + fg + ' !important;border-color:' + border + ' !important;">' +
+      '<div class="nf-cs-mock-bar" style="background:' + accent + ' !important;color:' + bg + ' !important;">NORMAL  ' +
+      Nixfox.escapeHtml(String(theme.name || "").slice(0, 26)) + "</div>" +
+      '<div class="nf-cs-mock-body">' +
+      '<span style="color:' + accent + ' !important;">fn</span> ' +
+      '<span style="color:' + accentAlt + ' !important;">nixfox</span>() {<br/>' +
+      '&nbsp;&nbsp;<span style="color:' + warn + ' !important;">// colorscheme preview</span><br/>' +
+      '&nbsp;&nbsp;<span style="color:' + error + ' !important;">error</span> · ' +
+      '<span style="color:' + fgBright + ' !important;">ready</span><br/>' +
+      "}</div></div>";
+    if (pickerCurrentEl) {
+      pickerCurrentEl.textContent = "preview: " + theme.name + (active ? " · active" : "");
+    }
+    if (pickerSourceEl) {
+      pickerSourceEl.textContent = kind + (active ? " · active" : " · preview");
+    }
+  }
+
+  function pickerCardHtml(theme, index, activeName) {
+    const active = activeName && theme.name === activeName;
+    const swatches = ["bg", "fg", "accent", "accent_alt", "warn", "error"]
+      .map((key) => '<i style="background:' + Nixfox.escapeHtml(theme[key] || "#000000") + ';"></i>')
+      .join("");
+    const bg = Nixfox.escapeHtml(theme.bg || "#000000");
+    const fg = Nixfox.escapeHtml(theme.fg || "#ffffff");
+    const border = Nixfox.escapeHtml(theme.border || theme.bg_alt || bg);
+    return (
+      '<div class="nf-cs-card' + (index === pickerSelected ? " nf-cs-selected" : "") +
+      '" role="option" aria-selected="' + (index === pickerSelected ? "true" : "false") +
+      '" data-nf-cs-index="' + index + '" data-nf-theme-name="' + Nixfox.escapeHtml(theme.name || "") +
+      '" style="background:' + bg + ' !important;color:' + fg + ' !important;border-color:' + border + ' !important;">' +
+      '<div class="nf-cs-card-top"><span class="nf-cs-swatches">' + swatches + "</span>" +
+      (active ? '<span class="nf-cs-card-badge">active</span>' : "") +
+      "</div>" +
+      '<div class="nf-cs-card-label">' + Nixfox.escapeHtml(theme.label || theme.name) + "</div>" +
+      '<div class="nf-cs-card-name">' + Nixfox.escapeHtml(theme.name) + "</div>" +
+      "</div>"
+    );
+  }
+
+  function updatePickerSelection(scrollToSelected) {
+    if (!pickerListEl) return;
+    const cards = pickerListEl.querySelectorAll(".nf-cs-card");
+    for (const card of cards) {
+      const idx = Number(card.getAttribute("data-nf-cs-index"));
+      const selected = idx === pickerSelected;
+      card.classList.toggle("nf-cs-selected", selected);
+      card.setAttribute("aria-selected", selected ? "true" : "false");
+      if (selected && scrollToSelected && card.scrollIntoView) {
+        try {
+          card.scrollIntoView({ block: "nearest", inline: "nearest" });
+        } catch (_e) {}
+      }
+    }
+  }
+
+  function renderPickerListDom() {
+    if (!pickerListEl) return;
+    const activeName = (current && current.state && current.state.theme) || "";
+    if (pickerCountEl) {
+      pickerCountEl.textContent =
+        pickerFiltered.length + " / " + pickerThemes.length + " themes";
+    }
+    if (!pickerFiltered.length) {
+      pickerListEl.innerHTML =
+        '<div class="nf-cs-empty">no colorschemes match “' +
+        Nixfox.escapeHtml(pickerFilter) +
+        "”</div>";
+      return;
+    }
+    pickerListEl.innerHTML = pickerFiltered
+      .map((theme, idx) => pickerCardHtml(theme, idx, activeName))
+      .join("");
+  }
+
+  function filterPickerThemes() {
+    const tokens = pickerFilter
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!tokens.length) return pickerThemes.slice();
+    return pickerThemes.filter((theme) => {
+      const hay = ((theme.name || "") + " " + (theme.label || "")).toLowerCase();
+      return tokens.every((token) => hay.includes(token));
+    });
+  }
+
+  function refreshPickerForFilter() {
+    if (!pickerOpen) return;
+    const prevName =
+      pickerFiltered[pickerSelected] && pickerFiltered[pickerSelected].name;
+    pickerFiltered = filterPickerThemes();
+    let next = prevName
+      ? pickerFiltered.findIndex((theme) => theme.name === prevName)
+      : -1;
+    if (next < 0) {
+      const activeName = (current && current.state && current.state.theme) || "";
+      next = pickerFiltered.findIndex((theme) => theme.name === activeName);
+    }
+    if (next < 0) next = 0;
+    pickerSelected = Math.max(0, next);
+    renderPickerListDom();
+    updatePickerSelection(true);
+    if (pickerFiltered.length) {
+      applyPickerPreview(pickerFiltered[pickerSelected]);
+    } else {
+      renderPickerPreview(null);
+    }
+  }
+
+  function selectPickerIndex(index, opts) {
+    if (!pickerFiltered.length) return;
+    const n = pickerFiltered.length;
+    const options = opts || {};
+    pickerSelected = (((Number(index) || 0) % n) + n) % n;
+    updatePickerSelection(options.scroll !== false);
+    const theme = pickerFiltered[pickerSelected];
+    if (theme) applyPickerPreview(theme);
+  }
+
+  function sendChromePreview(theme) {
+    if (!theme) {
+      sendBackground({ type: "previewTheme", clear: true });
+      return;
+    }
+    sendBackground({ type: "previewTheme", theme: theme.name });
+  }
+
+  function scheduleChromePreview() {
+    if (pickerChromeTimer) clearTimeout(pickerChromeTimer);
+    pickerChromeTimer = setTimeout(() => {
+      pickerChromeTimer = 0;
+      if (!pickerOpen || !pickerPreviewTheme) return;
+      sendChromePreview(pickerPreviewTheme);
+    }, 35);
+  }
+
+  function stopPickerChromePreview(clear) {
+    if (pickerChromeTimer) {
+      clearTimeout(pickerChromeTimer);
+      pickerChromeTimer = 0;
+    }
+    if (pickerHeartbeat) {
+      clearInterval(pickerHeartbeat);
+      pickerHeartbeat = 0;
+    }
+    if (clear) sendChromePreview(null);
+  }
+
+  function startPickerHeartbeat() {
+    if (pickerHeartbeat) clearInterval(pickerHeartbeat);
+    pickerHeartbeat = setInterval(() => {
+      if (pickerOpen && pickerPreviewTheme) {
+        sendBackground({ type: "previewTheme", theme: pickerPreviewTheme.name });
+      }
+    }, 1500);
+  }
+
+  function applyPickerPreview(theme) {
+    if (!theme) return;
+    pickerPreviewTheme = theme;
+    renderPickerPreview(theme);
+    applyTheme();
+    notifyThemePreview(theme);
+    notifyPaletteMode();
+    scheduleChromePreview();
+  }
+
+  function focusPickerRoot() {
+    if (!pickerEl) return;
+    try {
+      pickerEl.focus({ preventScroll: true });
+    } catch (_e) {
+      try {
+        pickerEl.focus();
+      } catch (_e2) {}
+    }
+  }
+
+  function focusPickerFilter() {
+    if (!pickerFilterEl) return;
+    try {
+      pickerFilterEl.focus({ preventScroll: true });
+      pickerFilterEl.select();
+    } catch (_e) {
+      try {
+        pickerFilterEl.focus();
+      } catch (_e2) {}
+    }
+    notifyPaletteMode();
+  }
+
+  function openColorschemePicker() {
+    ensureRoot();
+    if (glassOpen) closeGlass();
+    if (mruState) hideMru();
+    if (paletteOpen) closePalette();
+    if (!pickerEl) return;
+    const data = paletteData && Array.isArray(paletteData.themes) && paletteData.themes.length
+      ? paletteData.themes
+      : fallbackThemeList();
+    pickerThemes = data
+      .filter((theme) => theme && typeof theme === "object" && theme.name)
+      .map((theme) => Object.assign({}, theme));
+    if (!pickerThemes.length) return;
+    pickerFilter = "";
+    pickerNotice = "";
+    pickerCommitting = false;
+    if (pickerFilterEl) pickerFilterEl.value = "";
+    const activeName =
+      (current && current.state && current.state.theme) ||
+      (window.__nixfoxCachedPayload && window.__nixfoxCachedPayload.state &&
+        window.__nixfoxCachedPayload.state.theme) ||
+      "";
+    let idx = pickerThemes.findIndex((theme) => theme.name === activeName);
+    if (idx < 0) idx = 0;
+    pickerSelected = idx;
+    pickerFiltered = pickerThemes.slice();
+    pickerOpen = true;
+    backdropEl.classList.remove("nf-hidden");
+    paletteEl.classList.add("nf-hidden");
+    glassPanelEl.classList.add("nf-hidden");
+    mruEl.classList.add("nf-hidden");
+    pickerEl.classList.remove("nf-hidden");
+    renderPickerListDom();
+    updatePickerSelection(true);
+    applyPickerPreview(pickerThemes[pickerSelected]);
+    focusPickerRoot();
+    startPickerHeartbeat();
+    notifyPaletteMode();
+  }
+
+  function finishColorschemePicker() {
+    pickerOpen = false;
+    pickerPreviewTheme = null;
+    pickerFilter = "";
+    pickerCommitting = false;
+    if (pickerFilterEl) {
+      try {
+        pickerFilterEl.blur();
+      } catch (_e) {}
+      pickerFilterEl.value = "";
+    }
+    if (pickerEl) pickerEl.classList.add("nf-hidden");
+    stopPickerChromePreview(true);
+    if (backdropEl && !paletteOpen && !glassOpen && !mruState) {
+      backdropEl.classList.add("nf-hidden");
+    }
+    if (rootEl && !paletteOpen && !glassOpen && !mruState) {
+      rootEl.style.pointerEvents = "none";
+    }
+  }
+
+  function closeColorschemePicker(cancel) {
+    if (!pickerOpen) return;
+    finishColorschemePicker();
+    applyTheme();
+    notifyThemePreview(null);
+    notifyPaletteMode();
+    try {
+      window.dispatchEvent(new CustomEvent("nixfox-overlay-closed"));
+    } catch (_e) {}
+  }
+
+  async function commitPickerSelection() {
+    if (!pickerOpen || pickerCommitting || !pickerFiltered.length) return;
+    const theme = pickerFiltered[pickerSelected];
+    if (!theme) return;
+    pickerCommitting = true;
+    let res = null;
+    try {
+      res = await sendBackground({
+        type: "runPaletteAction",
+        action: { type: "set-theme", theme: theme.name },
+      });
+    } catch (_e) {
+      res = { ok: false, error: String(_e) };
+    }
+    if (!pickerOpen) return;
+    if (!res || !res.ok) {
+      pickerCommitting = false;
+      pickerNotice = (res && res.error) || "theme switch failed";
+      if (pickerCurrentEl) pickerCurrentEl.textContent = "choose failed: " + pickerNotice;
+      return;
+    }
+    current = Object.assign({}, current || {}, res, { ok: true });
+    finishColorschemePicker();
+    applyTheme();
+    notifyThemePreview(null);
+    notifyPaletteMode();
+    try {
+      window.dispatchEvent(new CustomEvent("nixfox-overlay-closed"));
+    } catch (_e) {}
+  }
+
+  function pickerCardIndexFromEvent(e) {
+    const target = e.target;
+    if (!target || !target.closest) return -1;
+    const card = target.closest(".nf-cs-card[data-nf-cs-index]");
+    if (!card || !pickerListEl || !pickerListEl.contains(card)) return -1;
+    const idx = Number(card.getAttribute("data-nf-cs-index"));
+    return Number.isFinite(idx) ? idx : -1;
+  }
+
+  function onPickerListHover(e) {
+    if (!pickerOpen || pickerCommitting) return;
+    const idx = pickerCardIndexFromEvent(e);
+    if (idx >= 0 && idx !== pickerSelected) {
+      selectPickerIndex(idx, { scroll: false });
+    }
+  }
+
+  function onPickerListMouseDown(e) {
+    if (!pickerOpen || pickerCommitting) return;
+    const idx = pickerCardIndexFromEvent(e);
+    if (idx < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    selectPickerIndex(idx, { scroll: false });
+    focusPickerRoot();
+  }
+
+  function onPickerListDblClick(e) {
+    if (!pickerOpen || pickerCommitting) return;
+    const idx = pickerCardIndexFromEvent(e);
+    if (idx < 0) return;
+    e.preventDefault();
+    selectPickerIndex(idx, { scroll: false });
+    commitPickerSelection();
+  }
+
+  function onPickerWindowKeydown(e) {
+    if (pickerCommitting) {
+      consumePaletteEvent(e);
+      return;
+    }
+    const target = e.target;
+    if (target === pickerFilterEl) {
+      if (e.key === "Escape") {
+        consumePaletteEvent(e);
+        closeColorschemePicker(true);
+        return;
+      }
+      if (e.key === "Enter") {
+        consumePaletteEvent(e);
+        commitPickerSelection();
+        return;
+      }
+      if (e.key === "Tab") {
+        consumePaletteEvent(e);
+        focusPickerRoot();
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "PageDown" || e.key === "PageUp") {
+        consumePaletteEvent(e);
+        const delta =
+          e.key === "ArrowDown"
+            ? 1
+            : e.key === "ArrowUp"
+              ? -1
+              : e.key === "PageDown"
+                ? 8
+                : -8;
+        selectPickerIndex(pickerSelected + delta, { scroll: true });
+        return;
+      }
+      // Let normal typing/backspace edit the filter input; vim/terminal
+      // global handlers already ignore events from inside the overlay.
+      return;
+    }
+    consumePaletteEvent(e);
+    const key = e.key;
+    if (key === "Escape") {
+      closeColorschemePicker(true);
+      return;
+    }
+    if (key === "Enter") {
+      commitPickerSelection();
+      return;
+    }
+    if (
+      key === "j" ||
+      key === "ArrowDown" ||
+      (key === "Tab" && !e.shiftKey)
+    ) {
+      selectPickerIndex(pickerSelected + 1, { scroll: true });
+      return;
+    }
+    if (
+      key === "k" ||
+      key === "ArrowUp" ||
+      (key === "Tab" && e.shiftKey)
+    ) {
+      selectPickerIndex(pickerSelected - 1, { scroll: true });
+      return;
+    }
+    if (key === "PageDown") {
+      selectPickerIndex(pickerSelected + 8, { scroll: true });
+      return;
+    }
+    if (key === "PageUp") {
+      selectPickerIndex(pickerSelected - 8, { scroll: true });
+      return;
+    }
+    if (key === "Home" || (key === "g" && !e.shiftKey)) {
+      selectPickerIndex(0, { scroll: true });
+      return;
+    }
+    if (key === "End" || key === "G" || (key === "g" && e.shiftKey)) {
+      selectPickerIndex(pickerFiltered.length ? pickerFiltered.length - 1 : 0, { scroll: true });
+      return;
+    }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && (key === "/" || key === "f")) {
+      focusPickerFilter();
+      return;
+    }
+  }
+
+  function onPickerFocusIn(e) {
+    if (!pickerOpen) return;
+    const t = e.target;
+    if (!t || (rootEl && rootEl.contains(t))) return;
+    setTimeout(() => {
+      if (pickerOpen && !(rootEl && rootEl.contains(document.activeElement))) {
+        focusPickerRoot();
+      }
+    }, 0);
+  }
+
+  // -----------------------------------------------------------------------
   // MRU HUD
   // -----------------------------------------------------------------------
 
   function showMru(payload) {
     ensureRoot();
+    if (pickerOpen) closeColorschemePicker(true);
     mruState = payload;
     if (paletteOpen) closePalette();
     glassOpen = false;
@@ -1762,8 +2566,17 @@
     else if (action === "glass") toggleGlass();
     else if (action === "glass-open") openGlass();
     else if (action === "glass-close") closeGlass();
-    else if (action === "escape") {
-      if (glassOpen) closeGlass();
+    else if (
+      action === "colorscheme-picker" ||
+      action === "colorscheme" ||
+      action === "theme-picker"
+    ) {
+      openColorschemePicker();
+    } else if (action === "colorscheme-picker-close") {
+      closeColorschemePicker(true);
+    } else if (action === "escape") {
+      if (pickerOpen) closeColorschemePicker(true);
+      else if (glassOpen) closeGlass();
       else if (paletteOpen) closePalette();
       else if (mruState) hideMru();
     }
@@ -1792,11 +2605,19 @@
     getPaletteMode: () => (!paletteOpen ? null : paletteNormal ? "normal" : "insert"),
     isMruOpen: () => !!mruState,
     isGlassOpen: () => glassOpen,
+    openColorschemePicker,
+    closeColorschemePicker,
+    isColorschemePickerOpen: () => pickerOpen,
+    getColorschemePreviewName: () =>
+      pickerOpen && pickerPreviewTheme ? pickerPreviewTheme.name : null,
+    isColorschemeFilterFocused: () =>
+      pickerOpen && !!pickerFilterEl && document.activeElement === pickerFilterEl,
   };
 
   if (typeof window !== "undefined" && typeof document !== "undefined") {
     window.addEventListener("keydown", onPaletteWindowKeydown, true);
     document.addEventListener("focusin", onPaletteFocusIn, true);
+    document.addEventListener("focusin", onPickerFocusIn, true);
   }
 
   function bootOverlay() {

@@ -404,7 +404,14 @@
   }
 
   async function getPaletteData() {
-    const payload = await getState(true);
+    const [payload, themesRes] = await Promise.all([
+      getState(true),
+      nativeCall({ cmd: "getThemes" }).catch(() => null),
+    ]);
+    const paletteThemes =
+      themesRes && themesRes.ok && Array.isArray(themesRes.themes)
+        ? themesRes.themes
+        : payload.themes || [];
     const win = await browser.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
     const allTabs = await browser.tabs.query({}).catch(() => []);
     const recentTabs = win ? await getMRUTabs(win.id).catch(() => []) : [];
@@ -448,7 +455,7 @@
       bookmarks: bookmarks.slice(0, 250),
       history: history.map((h) => ({ title: h.title || h.url, url: h.url, lastVisitTime: h.lastVisitTime })),
       closed,
-      themes: payload.themes || [],
+      themes: paletteThemes,
       keymap: self.NIXFOX_KEYMAP || [],
     };
   }
@@ -749,6 +756,17 @@
         const delivered = await deliverOverlay(active.id, { type: "overlay", action: "glass" });
         return delivered ? { ok: true } : { ok: false, error: "no NIXFOX surface on this tab" };
       }
+      case "colorscheme":
+      case "color":
+      case "colorscheme-picker":
+      case "theme-picker": {
+        if (!active) return { ok: false, error: "no active tab" };
+        const delivered = await deliverOverlay(active.id, {
+          type: "overlay",
+          action: "colorscheme-picker",
+        });
+        return delivered ? { ok: true } : { ok: false, error: "no NIXFOX surface on this tab" };
+      }
       case "theme": {
         if (!rest) {
           const order = self.NIXFOX_THEME_ORDER || [];
@@ -892,7 +910,7 @@
         return {
           ok: true,
           notice:
-            "terminal · terminalapp · ghostty · palette · sidebar · glass · split [url|terminal|start] · vsplit [...] · unsplit · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · back · forward · tabclose · mru · reset",
+            "terminal · terminalapp · ghostty · palette · sidebar · glass · colorscheme (picker) · split [url|terminal|start] · vsplit [...] · unsplit · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · back · forward · tabclose · mru · reset",
         };
       default:
         return { ok: false, error: "unknown command: " + cmd + " (try :help)" };
@@ -938,6 +956,14 @@
       }
       case "paletteData":
         return await getPaletteData();
+      case "getThemes":
+        return (await nativeCall({ cmd: "getThemes" })) || { ok: false, error: "themes unavailable" };
+      case "previewTheme":
+        return (await nativeCall({
+          cmd: "previewTheme",
+          theme: message.theme || "",
+          clear: !!message.clear,
+        })) || { ok: false, error: "preview unavailable" };
       case "runPaletteAction":
         return await runPaletteAction(message.action);
       case "runCommand":

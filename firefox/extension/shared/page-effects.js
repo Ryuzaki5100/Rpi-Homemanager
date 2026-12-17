@@ -74,6 +74,8 @@
   let mediaRefreshTimer = 0;
   let mediaRaf = 0;
   let resizeObserver = null;
+  let clipShapeCache = new WeakMap();
+  const unsafeStyleTags = new Set();
   let observedMedia = new WeakSet();
   const bgUrlCandidates = new Set();
   let bgCandidatesChanged = false;
@@ -175,7 +177,10 @@
       crtLayers = CRT_IDS.map((id) => document.getElementById(id)).filter(Boolean);
     }
     if (document.documentElement && !resizeObserver && typeof ResizeObserver !== "undefined") {
-      resizeObserver = new ResizeObserver(() => scheduleMediaUpdate());
+      resizeObserver = new ResizeObserver(() => {
+        clipShapeCache = new WeakMap();
+        scheduleMediaUpdate();
+      });
       try {
         resizeObserver.observe(document.documentElement);
         if (document.body) resizeObserver.observe(document.body);
@@ -337,6 +342,7 @@
 
   function rebuildMediaList() {
     mediaListDirty = false;
+    clipShapeCache = new WeakMap();
     mediaList = [];
     const roots = [document];
     for (const sr of Array.from(shadowRoots)) {
@@ -368,6 +374,113 @@
         }
       }
     }
+  }
+
+  // Some custom elements (e.g. YouTube's template view-model wrappers) shadow
+  // the DOM `style` property in the page world with a sentinel. Glassing or
+  // writing inline custom properties onto those elements breaks the page's
+  // own template renderer (YouTube SPA hydration throws and stalls on the
+  // skeleton screen), so detect and leave them to their host component.
+  function hasPageStyleOverride(el) {
+    try {
+      const tag = String(el.tagName || "").toUpperCase();
+      if (tag.indexOf("-") === -1) return false;
+      if (unsafeStyleTags.has(tag)) return true;
+      let raw = null;
+      try {
+        raw = el.wrappedJSObject || null;
+      } catch (_e) {
+        raw = null;
+      }
+      if (!raw) return false;
+      let rawStyle;
+      try {
+        rawStyle = raw.style;
+      } catch (_e2) {
+        unsafeStyleTags.add(tag);
+        return true;
+      }
+      if (!rawStyle || typeof rawStyle !== "object" || typeof rawStyle.setProperty !== "function") {
+        unsafeStyleTags.add(tag);
+        return true;
+      }
+    } catch (_e3) {}
+    return false;
+  }
+
+  function parseRadiusComponent(value, base) {
+    const text = String(value || "").trim();
+    const n = parseFloat(text);
+    if (!isFinite(n)) return 0;
+    const px = text.charAt(text.length - 1) === "%" ? (base * n) / 100 : n;
+    return Math.max(0, px);
+  }
+
+  function maxCornerRadii(cs, width, height) {
+    const vals = [
+      cs.borderTopLeftRadius,
+      cs.borderTopRightRadius,
+      cs.borderBottomRightRadius,
+      cs.borderBottomLeftRadius,
+    ];
+    let rx = 0;
+    let ry = 0;
+    for (const value of vals) {
+      const bits = String(value || "0px").trim().split(/\s+/);
+      const x = parseRadiusComponent(bits[0], width);
+      const y = parseRadiusComponent(bits[1] || bits[0], height);
+      if (x > rx) rx = x;
+      if (y > ry) ry = y;
+    }
+    return [Math.min(rx, width / 2), Math.min(ry, height / 2)];
+  }
+
+  function mediaCornerRadii(el, width, height) {
+    let cached = null;
+    try {
+      cached = clipShapeCache.get(el) || null;
+    } catch (_e) {}
+    if (cached) {
+      return {
+        rx: Math.min(cached.rx, width / 2),
+        ry: Math.min(cached.ry, height / 2),
+      };
+    }
+    let rx = 0;
+    let ry = 0;
+    let node = el;
+    let depth = 0;
+    const clipRe = /(hidden|clip|auto|scroll)/;
+    while (node && node.nodeType === 1 && depth < 12) {
+      let cs;
+      let r;
+      try {
+        cs = getComputedStyle(node);
+        r = node.getBoundingClientRect();
+      } catch (_e) {
+        break;
+      }
+      const rw = Math.max(1, r.width);
+      const rh = Math.max(1, r.height);
+      const pair = maxCornerRadii(cs, rw, rh);
+      const clips =
+        clipRe.test(cs.overflow || "") ||
+        clipRe.test(cs.overflowX || "") ||
+        clipRe.test(cs.overflowY || "");
+      // The media element's own rounded corners count even without overflow;
+      // ancestors only contribute when they actually clip the media box.
+      if (node === el || clips) {
+        if (pair[0] > rx) rx = pair[0];
+        if (pair[1] > ry) ry = pair[1];
+      }
+      if (node === document.body || node === document.documentElement) break;
+      node = node.parentElement || null;
+      depth++;
+    }
+    try {
+      clipShapeCache.set(el, { rx, ry });
+    } catch (_e) {}
+    return { rx: Math.min(rx, width / 2), ry: Math.min(ry, height / 2) };
   }
 
   // Exact union of axis-aligned rectangles as disjoint rectangles so the
@@ -438,13 +551,40 @@
     if (!vw || !vh) return;
 
     const raw = [];
+    const viewportArea = vw * vh;
     for (const el of mediaList) {
       if (!el || !el.isConnected) continue;
       if (el === document.body || el === document.documentElement) continue;
+      if (isNixfoxUi(el)) continue;
       let r;
       try {
         r = el.getBoundingClientRect();
       } catch (_e) {
+        continue;
+      }
+      // YouTube's ambient/theater mode paints huge <canvas> backdrops behind
+      // the player and content. Punching that bounding box out of the CRT tint
+      // wipes the tint off most of the page (and makes a rectangular contour),
+      // so ignore oversized non-video canvases.
+      if (
+        String(el.tagName || "").toUpperCase() === "CANVAS" &&
+        r.width * r.height > viewportArea * 1.15
+      ) {
+        continue;
+      }
+      let cs;
+      try {
+        cs = getComputedStyle(el);
+      } catch (_e) {
+        continue;
+      }
+      if (
+        !cs ||
+        cs.display === "none" ||
+        cs.visibility === "hidden" ||
+        cs.visibility === "collapse" ||
+        Number(cs.opacity) === 0
+      ) {
         continue;
       }
       const isBg = bgUrlCandidates.has(el);
@@ -458,14 +598,34 @@
       const y2 = round2(Math.min(vh, r.bottom));
       if (x2 - x1 < minSide || y2 - y1 < minSide) continue;
       if ((x2 - x1) * (y2 - y1) < minArea * 0.5) continue;
-      raw.push({ x1, y1, x2, y2, area: (x2 - x1) * (y2 - y1) });
+      const radii = mediaCornerRadii(el, r.width, r.height);
+      raw.push({
+        x1,
+        y1,
+        x2,
+        y2,
+        area: (x2 - x1) * (y2 - y1),
+        rx: round2(radii.rx),
+        ry: round2(radii.ry),
+      });
     }
 
     let holes = raw;
     if (holes.length > MAX_HOLES) {
       holes = holes.slice().sort((a, b) => b.area - a.area).slice(0, MAX_HOLES);
     }
-    const merged = unionRects(holes);
+    const merged = [];
+    const seenHoles = new Set();
+    for (const h of holes) {
+      const w = round2(h.x2 - h.x1);
+      const ht = round2(h.y2 - h.y1);
+      const rx = round2(Math.min(h.rx || 0, w / 2));
+      const ry = round2(Math.min(h.ry || 0, ht / 2));
+      const key = h.x1 + "," + h.y1 + "," + w + "," + ht + "," + rx + "," + ry;
+      if (seenHoles.has(key)) continue;
+      seenHoles.add(key);
+      merged.push({ x1: h.x1, y1: h.y1, w, ht, rx, ry });
+    }
     const maskRefs = ensureCrtMaskSvg();
     if (!maskRefs) return;
     const setAttr = (el, name, value) => {
@@ -491,9 +651,7 @@
 
     const parts = [vw + "x" + vh];
     for (const h of merged) {
-      const w = round2(h.x2 - h.x1);
-      const ht = round2(h.y2 - h.y1);
-      parts.push(h.x1 + "," + h.y1 + "," + w + "," + ht);
+      parts.push(h.x1 + "," + h.y1 + "," + h.w + "," + h.ht + "," + h.rx + "," + h.ry);
     }
     const sig = parts.join(";");
     if (sig === lastClipSig) return;
@@ -502,8 +660,6 @@
     const holeEls = maskRefs.holes.children;
     for (let i = 0; i < merged.length; i++) {
       const h = merged[i];
-      const w = round2(h.x2 - h.x1);
-      const ht = round2(h.y2 - h.y1);
       let rect = holeEls[i];
       if (!rect) {
         rect = document.createElementNS(SVG_NS, "rect");
@@ -516,8 +672,10 @@
       if (rect.getAttribute("fill") !== "black") rect.setAttribute("fill", "black");
       setAttr(rect, "x", h.x1);
       setAttr(rect, "y", h.y1);
-      setAttr(rect, "width", w);
-      setAttr(rect, "height", ht);
+      setAttr(rect, "width", h.w);
+      setAttr(rect, "height", h.ht);
+      setAttr(rect, "rx", h.rx);
+      setAttr(rect, "ry", h.ry);
     }
     for (let i = merged.length; i < maskRefs.holes.children.length; i++) {
       const rect = maskRefs.holes.children[i];
@@ -525,6 +683,8 @@
       setAttr(rect, "y", 0);
       setAttr(rect, "width", 0);
       setAttr(rect, "height", 0);
+      setAttr(rect, "rx", 0);
+      setAttr(rect, "ry", 0);
     }
   }
 
@@ -865,6 +1025,14 @@
           continue;
         }
         const force = !!item.force;
+        if (hasPageStyleOverride(el)) {
+          const wasDirty = dirtySet.has(el);
+          bgDone.add(el);
+          dirtySet.delete(el);
+          count++;
+          pushChildren(el, force || wasDirty);
+          continue;
+        }
         if (glassEnabled) {
           if (!force && processed.has(el) && !dirtySet.has(el)) continue;
         } else if (!force && bgDone.has(el)) {

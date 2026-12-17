@@ -10,6 +10,8 @@ try {
 var NIXFOX_LIVE_CHROME = (function () {
   const DEFAULT_CSS = "@CONFIG_DIR@/default-theme.css";
   const OVERRIDE_CSS = "@STATE_DIR@/override.css";
+  const PREVIEW_CSS = "@STATE_DIR@/theme-preview.css";
+  const PREVIEW_TTL_MS = 6000;
   const ACTION_FILE = "@STATE_DIR@/chrome-action";
   const SIDEBAR_ID = "nixfox_ryuzaki_dev-sidebar-action";
   const STYLE_ID = "nixfox-live-theme";
@@ -341,11 +343,27 @@ var NIXFOX_LIVE_CHROME = (function () {
     }
   }
 
+  function previewKey() {
+    try {
+      const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+      file.initWithPath(PREVIEW_CSS);
+      if (!file.exists()) return "0";
+      const mtime = file.lastModifiedTime;
+      if (Math.abs(Date.now() - mtime / 1000) > PREVIEW_TTL_MS) return "stale";
+      return String(mtime) + ":" + String(file.fileSize);
+    } catch (_e) {
+      return "0";
+    }
+  }
+
   function currentCss() {
-    const key = mtimeKey(DEFAULT_CSS) + "|" + mtimeKey(OVERRIDE_CSS);
+    const pKey = previewKey();
+    const key = mtimeKey(DEFAULT_CSS) + "|" + mtimeKey(OVERRIDE_CSS) + "|" + pKey;
     if (key !== lastKey) {
       lastKey = key;
-      cachedCss = readText(DEFAULT_CSS) + "\n" + readText(OVERRIDE_CSS);
+      let css = readText(DEFAULT_CSS) + "\n" + readText(OVERRIDE_CSS);
+      if (pKey !== "0" && pKey !== "stale") css += "\n" + readText(PREVIEW_CSS);
+      cachedCss = css;
     }
     return cachedCss;
   }

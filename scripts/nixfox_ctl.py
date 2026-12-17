@@ -127,6 +127,14 @@ def themes_dir() -> Path:
     return config_dir() / "themes"
 
 
+def base16_themes_file() -> Path:
+    return config_dir() / "base16-themes.json"
+
+
+def preview_file() -> Path:
+    return state_dir() / "theme-preview.css"
+
+
 # ---------------------------------------------------------------------------
 # defaults / themes / state
 # ---------------------------------------------------------------------------
@@ -170,29 +178,78 @@ def load_defaults() -> dict:
     return defaults
 
 
+_THEME_CACHE: dict = {"key": None, "themes": []}
+
+
+def _file_sig(path: Path) -> tuple:
+    try:
+        st = path.stat()
+        return (str(path), st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        return (str(path), None, None, None)
+
+
+def _theme_cache_key() -> tuple:
+    directory = themes_dir()
+    entries = []
+    try:
+        entries = [_file_sig(p) for p in sorted(directory.glob("*.json"))]
+    except OSError:
+        entries = []
+    return (
+        str(config_dir()),
+        tuple(entries),
+        _file_sig(base16_themes_file()),
+        _file_sig(config_dir() / "defaults.json"),
+    )
+
+
 def list_themes() -> list[dict]:
-    themes = []
+    global _THEME_CACHE
+    cache_key = _theme_cache_key()
+    if _THEME_CACHE.get("key") == cache_key:
+        return _THEME_CACHE["themes"]
+
+    merged: dict[str, dict] = {}
     directory = themes_dir()
     try:
-        names = sorted(p.stem for p in directory.glob("*.json"))
+        paths = sorted(directory.glob("*.json"))
     except OSError:
-        names = []
-    # keep a stable, pleasant ordering: default first, then alphabetical
-    defaults = load_defaults()
-    default = defaults.get("theme", DEFAULT_THEME)
-    if default in names:
-        names.remove(default)
-        names.insert(0, default)
-    for name in names:
+        paths = []
+    for path in paths:
+        name = path.stem
         try:
-            data = json.loads((directory / f"{name}.json").read_text())
+            data = json.loads(path.read_text())
         except (OSError, ValueError):
             continue
         if not isinstance(data, dict):
             continue
         data.setdefault("name", name)
         data.setdefault("label", name.replace("-", " ").title())
-        themes.append(data)
+        merged[name] = data
+
+    try:
+        extra = json.loads(base16_themes_file().read_text())
+    except (OSError, ValueError):
+        extra = {}
+    if isinstance(extra, dict):
+        for name, data in extra.items():
+            if not isinstance(name, str) or not isinstance(data, dict):
+                continue
+            data.setdefault("name", name)
+            data.setdefault("label", name.replace("-", " ").title())
+            merged[name] = data
+
+    defaults = load_defaults()
+    default = defaults.get("theme", DEFAULT_THEME)
+    # Stable ordering: active/default first, phosphor palettes next, then the
+    # full base16 set alphabetically.
+    names = sorted(
+        merged.keys(),
+        key=lambda name: (name != default, name.startswith("base16-"), name),
+    )
+    themes = [merged[name] for name in names]
+    _THEME_CACHE = {"key": cache_key, "themes": themes}
     return themes
 
 
@@ -360,6 +417,29 @@ def write_override(state: dict) -> None:
     atomic_write(override_file(), css)
 
 
+def clear_preview() -> None:
+    try:
+        preview_file().unlink()
+    except FileNotFoundError:
+        pass
+
+
+def write_preview(theme: dict) -> None:
+    """Write the live colorscheme preview CSS read by live-chrome-autoconfig.
+
+    This only overrides palette colour variables; it never touches
+    settings.json or override.css. The AutoConfig bridge ignores preview files
+    whose mtime is stale (the picker heartbeats it while open).
+    """
+    css = (
+        "/* NIXFOX colorscheme preview — temporary, never persisted. */\n"
+        ":root {\n"
+        + palette_css(theme)
+        + "\n}\n"
+    )
+    atomic_write(preview_file(), css)
+
+
 def save_state(state: dict, write_css: bool = True) -> dict:
     state = normalise_state(state)
     if load_theme(state.get("theme", "")) is None:
@@ -367,6 +447,7 @@ def save_state(state: dict, write_css: bool = True) -> dict:
     atomic_write(state_file(), json.dumps(state, indent=2) + "\n")
     if write_css:
         write_override(state)
+    clear_preview()
     return state
 
 
@@ -376,6 +457,7 @@ def reset_state() -> dict:
             path.unlink()
         except FileNotFoundError:
             pass
+    clear_preview()
     return load_state()
 
 
@@ -457,21 +539,24 @@ def post_chrome_action(action: str, payload: dict | None = None) -> dict:
     return {"ok": True, "action": action, "token": token.strip()}
 
 
-def state_payload(state: dict | None = None) -> dict:
+def state_payload(state: dict | None = None, include_themes: bool = True) -> dict:
     state = state or load_state()
     theme = load_theme(state["theme"]) or load_theme(DEFAULT_THEME) or {}
-    return {
+    payload = {
         "ok": True,
         "state": state,
         "theme": theme,
-        "themes": list_themes(),
         "defaults": load_defaults(),
         "paths": {
             "state": str(state_file()),
             "override": str(override_file()),
             "themes": str(themes_dir()),
+            "preview": str(preview_file()),
         },
     }
+    if include_themes:
+        payload["themes"] = list_themes()
+    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -1025,22 +1110,34 @@ def native_handle(message: dict) -> dict:
     cmd = message.get("cmd")
     try:
         if cmd == "getState":
-            return state_payload()
+            return state_payload(include_themes=False)
+        if cmd == "getThemes":
+            return {"ok": True, "themes": list_themes()}
+        if cmd == "previewTheme":
+            name = message.get("theme")
+            if message.get("clear") or not name:
+                clear_preview()
+                return {"ok": True, "preview": None}
+            theme = load_theme(str(name))
+            if theme is None:
+                return {"ok": False, "error": f"unknown theme: {name}"}
+            write_preview(theme)
+            return {"ok": True, "preview": theme.get("name", str(name))}
         if cmd == "setTheme":
             state = set_theme(load_state(), str(message.get("theme", "")))
-            return state_payload(state)
+            return state_payload(state, include_themes=False)
         if cmd == "setKnob":
             state = coerce_knob(load_state(), str(message.get("knob", "")), message.get("value"))
-            return state_payload(state)
+            return state_payload(state, include_themes=False)
         if cmd == "toggle":
             state = toggle_knob(load_state(), str(message.get("knob", "")))
-            return state_payload(state)
+            return state_payload(state, include_themes=False)
         if cmd == "preset":
             state = apply_preset(load_state(), str(message.get("preset", "")))
-            return state_payload(state)
+            return state_payload(state, include_themes=False)
         if cmd == "reset":
             state = reset_state()
-            return state_payload(state)
+            return state_payload(state, include_themes=False)
         if cmd == "chromeAction":
             return post_chrome_action(message.get("action", ""), message.get("payload"))
         if cmd == "sysinfo":

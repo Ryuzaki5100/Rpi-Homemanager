@@ -220,6 +220,33 @@
     }
   }
 
+  window.addEventListener("nixfox-theme-preview", (e) => {
+    const d = e && e.detail ? e.detail : {};
+    const theme = d.theme || (currentPayload && currentPayload.theme);
+    if (!theme) return;
+    const knobs = (currentPayload && currentPayload.state && currentPayload.state.knobs) || {};
+    try {
+      if (window.Nixfox && window.Nixfox.applyTheme) {
+        window.Nixfox.applyTheme(document.documentElement, theme, knobs);
+      }
+    } catch (_e0) {}
+    if (themeLabelEl) {
+      themeLabelEl.textContent =
+        (d.theme && theme.name) ||
+        (currentPayload && currentPayload.state && currentPayload.state.theme) ||
+        theme.label ||
+        "retro-orange";
+    }
+    const xt = xtermTheme(theme);
+    for (const pane of panes.values()) {
+      if (pane.term) {
+        try {
+          pane.term.options.theme = xt;
+        } catch (_e) {}
+      }
+    }
+  });
+
   function connectStatePort() {
     try {
       const port = browser.runtime.connect({ name: "terminal" });

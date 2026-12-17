@@ -61,6 +61,18 @@
     if (!knobs.power_on) skipPowerOn();
   }
 
+  window.addEventListener("nixfox-theme-preview", (e) => {
+    const d = e && e.detail ? e.detail : {};
+    const theme = d.theme || (current && current.theme);
+    if (!theme) return;
+    const label = theme.label || theme.name || "";
+    const topTheme = $("#top-theme");
+    if (topTheme) topTheme.textContent = theme.name || "";
+    const panelTheme = $("#panel-theme");
+    if (panelTheme) panelTheme.textContent = label;
+    renderSwatches(theme);
+  });
+
   function renderSwatches(theme) {
     const el = $("#swatches");
     if (!el || !theme) return;
