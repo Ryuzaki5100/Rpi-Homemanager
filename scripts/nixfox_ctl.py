@@ -1140,7 +1140,10 @@ def term_write(message: dict) -> dict:
     if not sess:
         return {"ok": False, "error": "no such terminal"}
     try:
-        raw = base64.b64decode(str(message.get("data") or ""))
+        if isinstance(message.get("text"), str):
+            raw = message["text"].encode("utf-8")  # plain JSON string, no base64
+        else:
+            raw = base64.b64decode(str(message.get("data") or ""))
     except Exception:
         return {"ok": False, "error": "bad terminal input"}
     if not raw:
@@ -1258,6 +1261,90 @@ def _mac_app_path(candidates: list[str]) -> str | None:
         if path and os.path.exists(path):
             return path
     return None
+
+
+# ---------------------------------------------------------------------------
+# Window tiling (nixfox-tile Swift helper, macOS Accessibility)
+# ---------------------------------------------------------------------------
+
+TILE_TIMEOUT = 8.0
+
+
+def _tile_bin() -> str | None:
+    """Path of the nixfox-tile helper: $NIXFOX_TILE_BIN (baked by Nix, or a
+    test double), else PATH."""
+    explicit = os.environ.get("NIXFOX_TILE_BIN")
+    if explicit:
+        return explicit
+    return shutil.which("nixfox-tile")
+
+
+def _browser_pid() -> int | None:
+    """Firefox spawns the native host itself, so our parent is the browser."""
+    ppid = os.getppid()
+    return ppid if ppid > 1 else None
+
+
+def tile_run(args: list[str], *, with_pid: bool = True, timeout: float = TILE_TIMEOUT) -> dict:
+    binary = _tile_bin()
+    if not binary:
+        return {"ok": False, "error": "nixfox-tile helper not available (macOS only)"}
+    argv = [binary] + args
+    pid = _browser_pid() if with_pid else None
+    if pid and "--browser-pid" not in args:
+        argv += ["--browser-pid", str(pid)]
+    try:
+        proc = subprocess.run(
+            argv, capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "nixfox-tile timed out"}
+    except OSError as exc:
+        return {"ok": False, "error": f"nixfox-tile: {exc}"}
+    try:
+        out = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else {}
+    except (ValueError, IndexError):
+        out = {"ok": False, "error": (proc.stdout or proc.stderr or "bad helper output").strip()[:300]}
+    if not isinstance(out, dict):
+        out = {"ok": False, "error": "bad helper output"}
+    if proc.returncode != 0 and out.get("ok") is not False:
+        out = {"ok": False, "error": (proc.stderr or "helper failed").strip()[:300]}
+    return out
+
+
+_SAFE_COMMAND = re.compile(r"^[A-Za-z0-9_./ =:+-]{1,200}$")
+
+
+def tile_native(message: dict, with_pid: bool = True) -> dict:
+    cmd = message.get("cmd")
+    if cmd == "tile":
+        side = str(message.get("side") or "right")
+        if side not in ("right", "bottom"):
+            raise ValueError("side must be right or bottom")
+        try:
+            ratio = float(message.get("ratio") or 0.4)
+        except (TypeError, ValueError):
+            ratio = 0.4
+        ratio = min(0.8, max(0.15, ratio))
+        app = str(message.get("app") or "Ghostty")
+        if not re.fullmatch(r"[A-Za-z0-9 ._-]{1,40}", app):
+            raise ValueError("bad app name")
+        args = ["tile", "--app", app, "--side", side, "--ratio", f"{ratio:g}"]
+        command = str(message.get("command") or "")
+        if command:
+            if not _SAFE_COMMAND.match(command):
+                raise ValueError("bad terminal command")
+            args += ["--command", command]
+        return tile_run(args, with_pid=with_pid)
+    if cmd == "untile":
+        return tile_run(["untile"], with_pid=with_pid)
+    if cmd == "focusApp":
+        app = str(message.get("app") or "Ghostty")
+        if not re.fullmatch(r"[A-Za-z0-9 ._-]{1,40}", app):
+            raise ValueError("bad app name")
+        return tile_run(["focus", "--app", app], with_pid=with_pid)
+    return tile_run(["status"], with_pid=with_pid)
+
 
 
 def open_external_terminal(message: dict) -> dict:
@@ -1541,6 +1628,8 @@ def native_handle(message: dict) -> dict:
             return term_close(message)
         if cmd == "openTerminal":
             return open_external_terminal(message)
+        if cmd in ("tile", "untile", "focusApp", "tileStatus"):
+            return tile_native(message)
         if cmd == "extAdd":
             return ext_add(message)
         if cmd == "extRemove":
@@ -1704,6 +1793,10 @@ USAGE = """nixfox-ctl — NIXFOX runtime control
   nixfox-ctl reset                 remove runtime override
   nixfox-ctl sysinfo [--json]      fastfetch-style host information
   nixfox-ctl github [user]         contribution calendar + top repos (via gh, cached 30 min)
+  nixfox-ctl focus-browser         focus the NIXFOX window (for nvim in the tiled Ghostty)
+  nixfox-ctl tile [side] [ratio]   tile NIXFOX + Ghostty (side right|bottom)
+  nixfox-ctl untile                restore the window frames
+  nixfox-ctl tile-status           JSON status of the tiler
   nixfox-ctl native                native-messaging host (internal)
 
 Knobs: scanlines bloom vignette transparency_level (0-100)
@@ -1808,6 +1901,19 @@ def main(argv: list[str]) -> int:
                 return 1
             print(f"NIXFOX chrome action: {res['action']}")
             return 0
+        if cmd in ("focus-browser", "tile", "untile", "tile-status"):
+            if cmd == "focus-browser":
+                res = tile_run(["focus", "--app", "browser"], with_pid=False)
+            elif cmd == "tile":
+                side = rest[0] if rest else "right"
+                ratio = rest[1] if len(rest) > 1 else "0.4"
+                res = tile_native({"cmd": "tile", "side": side, "ratio": ratio}, with_pid=False)
+            elif cmd == "untile":
+                res = tile_run(["untile"], with_pid=False)
+            else:
+                res = tile_run(["status"], with_pid=False)
+            print(json.dumps(res))
+            return 0 if res.get("ok") else 1
         if cmd == "github":
             print(json.dumps(github_info({"user": rest[0] if rest else None}), indent=2))
             return 0

@@ -162,6 +162,9 @@ def amo_mock():
     srv.shutdown()
 
 
+FAKE_TILE = {}  # dir of the fake nixfox-tile's log/state (set by the driver fixture)
+
+
 @pytest.fixture(scope="session")
 def driver(tmp_path_factory, ext_dotfiles):
     binary = os.environ.get("NIXFOX_FIREFOX_BIN")
@@ -235,7 +238,15 @@ def driver(tmp_path_factory, ext_dotfiles):
     (nm / "nixfox.json").write_text(json.dumps({
         "name": "nixfox", "description": "NIXFOX test host", "path": str(wrapper),
         "type": "stdio", "allowed_extensions": ["nixfox@ryuzaki.dev"]}))
+    # The native host's tile commands run a recording stand-in, never the real
+    # nixfox-tile (tests must not move real windows).
+    fake_dir = tmp_path_factory.mktemp("faketile")
+    fake = home / "fake-tile"
+    fake.write_text(f"#!/bin/sh\nexec {_sys.executable} -B {HERE / 'fake_tile.py'} \"$@\"\n")
+    fake.chmod(0o755)
+    FAKE_TILE["dir"] = fake_dir
     svc = Service(env={**os.environ, "HOME": str(home), "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1",
+                       "NIXFOX_TILE_BIN": str(fake), "NIXFOX_FAKE_TILE_DIR": str(fake_dir),
                        "NIXFOX_STATE_DIR": str(state),
                        "NIXFOX_DOTFILES": str(ext_dotfiles), "NIXFOX_EXT_TEST": "1"})
     d = webdriver.Firefox(options=opts, service=svc)

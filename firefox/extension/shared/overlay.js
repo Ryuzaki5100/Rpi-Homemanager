@@ -1246,6 +1246,10 @@
       ["terminal-tab", "Open NIXFOX terminal tab", "embedded shell · PTY · tmux splits", ":terminal"],
       ["terminal-external", "Launch external terminal", "Terminal.app / default terminal", ":terminalapp"],
       ["terminal-ghostty", "Launch Ghostty window", "Ghostty on macOS/Linux", ":ghostty"],
+      ["terminal-default", "Terminal: toggle default", "Ghostty (nvim) or in-browser, per nixfox.terminal", "Space t"],
+      ["terminal-float", "Terminal: toggle float", "Centered in-browser terminal window", "Alt+x"],
+      ["terminal-bottom", "Terminal: toggle bottom", "Terminal below the browser", "Alt+b"],
+      ["terminal-side", "Terminal: toggle side", "Terminal beside the browser", "Alt+s"],
     ].map(([id, title, subtitle, keyhint]) => ({
       cat: "TERMINAL",
       title,

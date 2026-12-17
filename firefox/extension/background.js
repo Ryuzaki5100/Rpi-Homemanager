@@ -52,7 +52,7 @@
     return nativePort;
   }
 
-  function nativeCall(command) {
+  function nativeCall(command, timeoutMs) {
     const port = connectNative();
     if (!port) return Promise.resolve({ ok: false, error: "native host unavailable" });
     const id = ++nativeSeq;
@@ -62,7 +62,7 @@
           nativePending.delete(id);
           resolve({ ok: false, error: "native host timeout" });
         }
-      }, 5000);
+      }, timeoutMs || 5000);
       nativePending.set(id, { resolve, timer });
       try {
         port.postMessage(Object.assign({}, command, { _id: id }));
@@ -217,6 +217,16 @@
 
   if (browser.nixfox && browser.nixfox.onChromeKey) {
     browser.nixfox.onChromeKey.addListener((info) => {
+      if (info && info.command) {
+        self.__nfLastKeyCommand = info.command;
+        (self.__nfKeyLog = self.__nfKeyLog || []).push(info.command);
+        runCommand(info.command).catch(() => {});
+        return;
+      }
+      if (info && !info.target && !info.shift && !info.ctrl) {
+        const dir = { KeyL: "right", KeyJ: "down" }[info.code];
+        if (dir) focusGhosttyAtEdge(dir).catch(() => {});
+      }
       if (info && info.target === "sidebar") {
         sidebarFocused = true;
         focusSidebarTree();
@@ -674,7 +684,154 @@
     const res = await chromeCall("splitView", indexA, indexB, orientation, focus);
     if (!res || !res.ok) return { ok: false, error: (res && res.error) || "split view failed" };
     const label = orientation === "vertical" ? "vertical (top/bottom)" : "horizontal (side by side)";
-    return { ok: true, notice: "Split view " + label };
+    return { ok: true, notice: "Split view " + label, tabId: target.id };
+  }
+
+  // -----------------------------------------------------------------------
+  // Terminal toggles (Alt+x float / Alt+b bottom / Alt+s side / Space t).
+  // Backend "ghostty": tile NIXFOX + Ghostty (nvim) via the nixfox-tile helper.
+  // Backend "xterm": the in-browser terminal in a split (side = side by side,
+  // bottom = top/bottom). Float always uses a centered in-browser popup window
+  // (same on both backends: instant, no Accessibility needed).
+  // Config: window.NIXFOX_TERMINAL (baked by Nix: nixfox.terminal.*), overridden
+  // by browser.storage.local "nixfoxTerminal" (tests / runtime tweaks).
+  // -----------------------------------------------------------------------
+
+  const TERM_DEFAULTS = { backend: "ghostty", position: "side", ratio: 0.4, command: "nvim" };
+  const termState = { tileSide: null, splitTabId: null, floatWinId: null, last: null };
+  self.__nfTermState = termState;
+
+  async function termCfg() {
+    const cfg = Object.assign({}, TERM_DEFAULTS, self.NIXFOX_TERMINAL || {});
+    try {
+      const got = await browser.storage.local.get("nixfoxTerminal");
+      if (got && got.nixfoxTerminal && typeof got.nixfoxTerminal === "object") {
+        Object.assign(cfg, got.nixfoxTerminal);
+      }
+    } catch (_e) {}
+    return cfg;
+  }
+
+  function tileFailure(res, what) {
+    const hint = res && res.hint;
+    const err = (res && res.error) || what + " failed";
+    return { ok: false, error: err, notice: hint ? err + ": " + hint : err };
+  }
+
+  // Tile calls go through here so tests can swap the native host out.
+  // Test hook: storage key `nixfoxTileFake` swaps the helper for a recording
+  // stand-in (nothing is ever moved), since the browser talks to whatever
+  // native host is installed.
+  async function tileNative(command, timeoutMs) {
+    try {
+      const got = await browser.storage.local.get("nixfoxTileFake");
+      if (got && got.nixfoxTileFake === true) {
+        const log = (self.__nfTileLog = self.__nfTileLog || []);
+        log.push(command);
+        if (command.cmd === "tile") self.__nfTileFakeSide = command.side;
+        if (command.cmd === "untile") self.__nfTileFakeSide = null;
+        const side = self.__nfTileFakeSide || null;
+        return { ok: true, tiled: !!side, sides: side ? [side] : [], side };
+      }
+    } catch (_e) {}
+    return nativeCall(command, timeoutMs);
+  }
+
+  async function refreshTileSide() {
+    const st = await tileNative({ cmd: "tileStatus" });
+    termState.tileSide = st && st.ok && st.tiled ? (st.sides || [])[0] || null : null;
+    return termState.tileSide;
+  }
+
+  async function toggleGhostty(side, cfg) {
+    const current = await refreshTileSide();
+    if (current === side) {
+      const res = await tileNative({ cmd: "untile" }, 12000);
+      if (!res || !res.ok) return tileFailure(res, "untile");
+      termState.tileSide = null;
+      return { ok: true, notice: "Ghostty untiled" };
+    }
+    const res = await tileNative(
+      { cmd: "tile", side, ratio: cfg.ratio, command: cfg.command, app: "Ghostty" },
+      15000
+    );
+    if (!res || !res.ok) return tileFailure(res, "tile");
+    termState.tileSide = side;
+    return { ok: true, notice: "Ghostty tiled " + side };
+  }
+
+  async function toggleTermSplit(orientation) {
+    if (termState.splitTabId != null) {
+      const id = termState.splitTabId;
+      const same = termState.splitOrientation === orientation;
+      termState.splitTabId = null;
+      let alive = true;
+      try { await browser.tabs.get(id); } catch (_e) { alive = false; }
+      if (alive) {
+        await browser.tabs.remove(id);
+        if (same) return { ok: true, notice: "Terminal split closed" };
+      }
+    }
+    const res = await runSplitCommand(orientation, "terminal");
+    if (res && res.ok) {
+      termState.splitTabId = res.tabId;
+      termState.splitOrientation = orientation;
+    }
+    return res;
+  }
+
+  async function toggleTermFloat() {
+    if (termState.floatWinId != null) {
+      const id = termState.floatWinId;
+      termState.floatWinId = null;
+      let alive = true;
+      try { await browser.windows.get(id); } catch (_e) { alive = false; }
+      if (alive) {
+        await browser.windows.remove(id);
+        return { ok: true, notice: "Terminal float closed" };
+      }
+    }
+    const cur = await browser.windows.getCurrent().catch(() => null);
+    const w = cur && cur.width ? Math.round(cur.width * 0.7) : 900;
+    const h = cur && cur.height ? Math.round(cur.height * 0.6) : 520;
+    const win = await browser.windows.create({
+      type: "popup",
+      url: browser.runtime.getURL("terminal/terminal.html"),
+      width: w,
+      height: h,
+      left: cur && cur.width ? Math.round((cur.left || 0) + (cur.width - w) / 2) : undefined,
+      top: cur && cur.height ? Math.round((cur.top || 0) + (cur.height - h) / 2) : undefined,
+    });
+    termState.floatWinId = win.id;
+    return { ok: true, notice: "Terminal float opened", windowId: win.id };
+  }
+
+  browser.windows.onRemoved.addListener((id) => {
+    if (termState.floatWinId === id) termState.floatWinId = null;
+  });
+  browser.tabs.onRemoved.addListener((id) => {
+    if (termState.splitTabId === id) termState.splitTabId = null;
+  });
+
+  // kind: "float" | "bottom" | "side" | "default"
+  async function runTerminalToggle(kind) {
+    const cfg = await termCfg();
+    if (kind === "default") kind = cfg.position === "bottom" ? "bottom" : "side";
+    let res;
+    if (kind === "float") res = await toggleTermFloat();
+    else if (cfg.backend === "xterm") res = await toggleTermSplit(kind === "side" ? "horizontal" : "vertical");
+    else res = await toggleGhostty(kind === "side" ? "right" : "bottom", cfg);
+    termState.last = { kind, backend: cfg.backend, ok: !!(res && res.ok) };
+    return res;
+  }
+
+  setTimeout(() => refreshTileSide().catch(() => {}), 2000);
+
+  // Alt+hjkl past the browser edge: focus the tiled Ghostty window.
+  const EDGE_SIDE = { right: "right", down: "bottom" };
+  async function focusGhosttyAtEdge(dir) {
+    if (!termState.tileSide || EDGE_SIDE[dir] !== termState.tileSide) return;
+    await tileNative({ cmd: "focusApp", app: "Ghostty" });
   }
 
   async function runUnsplitCommand() {
@@ -716,6 +873,14 @@
         return await runSplitCommand("vertical", "terminal");
       case "unsplit-view":
         return await runUnsplitCommand();
+      case "terminal-float":
+        return await runTerminalToggle("float");
+      case "terminal-bottom":
+        return await runTerminalToggle("bottom");
+      case "terminal-side":
+        return await runTerminalToggle("side");
+      case "terminal-default":
+        return await runTerminalToggle("default");
       case "terminal-tab": {
         const tab = await browser.tabs.create({
           url: browser.runtime.getURL("terminal/terminal.html"),

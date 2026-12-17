@@ -10,6 +10,7 @@
   fontCss,
   xtermJs,
   xtermAddonFit,
+  xtermAddonWebgl,
   addonId ? "nixfox@ryuzaki.dev",
   version ? "0.1.0",
 }:
@@ -33,6 +34,8 @@ stdenv.mkDerivation {
       package/lib/xterm.js package/css/xterm.css
     tar -xzf ${xtermAddonFit} -C build/vendor/xterm --strip-components=2 \
       package/lib/addon-fit.js
+    tar -xzf ${xtermAddonWebgl} -C build/vendor/xterm --strip-components=2 \
+      package/lib/addon-webgl.js
     mkdir -p "dist/share/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}"
     (cd build && zip -qr -X "../dist/share/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/${addonId}.xpi" .)
     runHook postBuild

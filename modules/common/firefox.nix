@@ -297,6 +297,14 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
       desc = "Leave insert mode / close NIXFOX palette, MRU, GLASS, hints or command bar";
     }
     {
+      key = "Alt+x / Alt+b / Alt+s";
+      desc = "Toggle terminal float / bottom / side in EVERY mode (matched by key code, never types symbols)";
+    }
+    {
+      key = "<leader>t";
+      desc = "Toggle the default terminal (nixfox.terminal: Ghostty nvim tiled, or in-browser xterm)";
+    }
+    {
       key = ":terminal / :terminalapp / :ghostty";
       desc = "Open embedded NIXFOX terminal tab / OS terminal / Ghostty";
     }
@@ -348,6 +356,7 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
   keymapJs = pkgs.writeText "nixfox-keymap.js" ''
     window.NIXFOX_KEYMAP = ${builtins.toJSON keymap};
     window.NIXFOX_PASSTHROUGH = ${builtins.toJSON cfg.passthroughSites};
+    window.NIXFOX_TERMINAL = ${builtins.toJSON cfg.terminal};
   '';
 
   # Cloister Black L outline generated at build time from the same recipe as
@@ -371,7 +380,12 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     python3 ${../../scripts/glyph.py} CloisterBlack.ttf L --js > "$out"
   '';
 
-  nixfoxCtl = pkgs.callPackage ../../pkgs/nixfox-ctl.nix { };
+  # Accessibility-API window tiler (Ghostty beside/under the browser); macOS only.
+  nixfoxTile = if pkgs.stdenv.hostPlatform.isDarwin then pkgs.callPackage ../../pkgs/nixfox-tile.nix { } else null;
+
+  nixfoxCtl = pkgs.callPackage ../../pkgs/nixfox-ctl.nix {
+    tileBin = if nixfoxTile == null then null else "${nixfoxTile}/bin/nixfox-tile";
+  };
 
   # xterm.js powers the embedded NIXFOX terminal (browser tab with real shell
   # sessions via the nixfox native PTY host). Pinned npm tarballs, copied into
@@ -387,9 +401,15 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     hash = "sha256-kXrESXJFPV7tUu3B5QJgx2OYzkjPIpDC5gZxECu6CzM=";
   };
 
+  xtermAddonWebgl = pkgs.fetchurl {
+    name = "xterm-addon-webgl-0.18.0.tgz";
+    url = "https://registry.npmjs.org/@xterm/addon-webgl/-/addon-webgl-0.18.0.tgz";
+    hash = "sha256-YinlwLZqneDhVWAukFhmBcU7kdavZXpsviuDd9YBk3A=";
+  };
+
   nixfoxExtension = pkgs.callPackage ../../pkgs/nixfox-extension.nix {
     srcDir = firefoxSrcDir + "/extension";
-    inherit themesJs keymapJs glyphJs startConfigJs fontCss addonId xtermJs xtermAddonFit;
+    inherit themesJs keymapJs glyphJs startConfigJs fontCss addonId xtermJs xtermAddonFit xtermAddonWebgl;
     version = "0.1.0";
   };
 
@@ -439,6 +459,28 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
 in
 {
   options.nixfox = {
+    terminal = {
+      backend = mkOption {
+        type = types.enum [ "ghostty" "xterm" ];
+        default = "ghostty";
+        description = "Default terminal: Ghostty running `command`, tiled by NIXFOX through macOS Accessibility, or the faster in-browser xterm.js terminal.";
+      };
+      position = mkOption {
+        type = types.enum [ "side" "bottom" ];
+        default = "side";
+        description = "Where `Space t` puts the default terminal (Alt+s / Alt+b always use side / bottom).";
+      };
+      ratio = mkOption {
+        type = types.numbers.between 0.15 0.8;
+        default = 0.4;
+        description = "Share of the screen the Ghostty terminal takes when tiled.";
+      };
+      command = mkOption {
+        type = types.strMatching "[A-Za-z0-9_./ =:+-]+";
+        default = "nvim";
+        description = "Command Ghostty runs when NIXFOX has to launch it (`open -na Ghostty --args -e <command>`).";
+      };
+    };
     font = {
       family = mkOption {
         type = types.str;

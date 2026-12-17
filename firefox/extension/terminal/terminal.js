@@ -2,8 +2,14 @@
  *
  * Each pane runs a PTY shell through the NIXFOX native host (connectNative).
  * xterm.js renders the terminal. Alt+hjkl moves focus between panes,
- * Alt+\ splits right, Alt+- splits down, Alt+x closes, Alt+z zooms and
- * Alt+t opens another terminal browser tab.
+ * Alt+\ splits right, Alt+- splits down, Alt+w closes, Alt+z zooms and
+ * Alt+t opens another terminal browser tab. (Alt+x/b/s belong to the chrome:
+ * toggle terminal float/bottom/side; Alt+w closes a pane here.)
+ *
+ * Speed: WebGL renderer when it initialises, PTY output written once per
+ * animation frame, keystrokes batched per 8 ms, resize throttled to 100 ms.
+ * `jk` / Esc Esc leave terminal input for NIXFOX normal mode; Cmd keys always
+ * go to the browser.
  */
 (function () {
   "use strict";
@@ -18,6 +24,7 @@
   const paneInfoEl = document.getElementById("term-pane-info");
 
   const panes = new Map();
+  window.__nfTermPanes = panes; // test hook
   const sessionToPane = new Map();
   let paneSeq = 0;
   let rootLayout = null;
@@ -85,6 +92,7 @@
   }
 
   function nativePost(message) {
+    if (window.__nfTermLog) window.__nfTermLog.push(message);
     const port = connectNative();
     if (!port) return;
     try {
@@ -108,30 +116,68 @@
     return out;
   }
 
+  // Keystrokes within 8 ms share one native message; the host takes the text
+  // as a plain JSON string ("text"), no base64.
+  const INPUT_BATCH_MS = 8;
+
+  function flushInput(pane) {
+    if (pane.inTimer) {
+      clearTimeout(pane.inTimer);
+      pane.inTimer = 0;
+    }
+    const text = pane.inBuf;
+    pane.inBuf = "";
+    if (!text || !pane.sessionId || pane.dead) return;
+    nativePost({ cmd: "termWrite", id: pane.sessionId, text });
+  }
+
   function sendInput(pane, text) {
     if (!pane || !pane.sessionId || pane.dead) return;
-    nativePost({
-      cmd: "termWrite",
-      id: pane.sessionId,
-      data: bytesToB64(new TextEncoder().encode(text)),
-    });
+    pane.inBuf = (pane.inBuf || "") + text;
+    if (!pane.inTimer) pane.inTimer = setTimeout(() => flushInput(pane), INPUT_BATCH_MS);
+  }
+
+  // PTY output: collect chunks, write once per animation frame (a timer
+  // backstop keeps hidden tabs, where rAF is paused, draining).
+  function flushOutput(pane) {
+    if (pane.outRaf) cancelAnimationFrame(pane.outRaf);
+    if (pane.outTimer) clearTimeout(pane.outTimer);
+    pane.outRaf = 0;
+    pane.outTimer = 0;
+    const chunks = pane.outChunks;
+    if (!chunks || !chunks.length || !pane.term) return;
+    pane.outChunks = [];
+    let total = 0;
+    for (const c of chunks) total += c.length;
+    const merged = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) {
+      merged.set(c, off);
+      off += c.length;
+    }
+    try {
+      pane.term.write(merged);
+    } catch (_e) {}
+  }
+
+  function queueOutput(pane, bytes) {
+    (pane.outChunks || (pane.outChunks = [])).push(bytes);
+    if (!pane.outRaf) pane.outRaf = requestAnimationFrame(() => flushOutput(pane));
+    if (!pane.outTimer) pane.outTimer = setTimeout(() => flushOutput(pane), 100);
   }
 
   function handleNativeMessage(message) {
     if (!message || typeof message !== "object") return;
     if (message.event === "termData") {
       const pane = sessionToPane.get(message.id);
-      if (pane && pane.term) {
-        try {
-          pane.term.write(b64ToBytes(message.data));
-        } catch (_e) {}
-      }
+      if (pane && pane.term) queueOutput(pane, b64ToBytes(message.data));
       return;
     }
     if (message.event === "termExit") {
       const pane = sessionToPane.get(message.id);
       sessionToPane.delete(message.id);
       if (pane) {
+        flushOutput(pane);
         pane.dead = true;
         pane.metaEl.textContent = "exited" + (message.code != null ? " " + message.code : "");
         if (pane.term) {
@@ -325,6 +371,7 @@
         lineHeight: 1.15,
         letterSpacing: 0,
         scrollback: 10000,
+        macOptionIsMeta: true,
         allowProposedApi: true,
         theme: xtermTheme(currentPayload && currentPayload.theme),
       });
@@ -334,6 +381,21 @@
         term.loadAddon(fit);
       }
       term.open(bodyEl);
+      const WebglCtor = window.WebglAddon && window.WebglAddon.WebglAddon;
+      if (WebglCtor) {
+        try {
+          const gl = new WebglCtor();
+          gl.onContextLoss(() => {
+            try { gl.dispose(); } catch (_e) {}
+          });
+          term.loadAddon(gl);
+          pane.webgl = true;
+        } catch (_e) {
+          pane.webgl = false; // falls back to xterm's DOM renderer
+        }
+      }
+      // Cmd combos belong to the browser: xterm must neither act on nor swallow them.
+      term.attachCustomKeyEventHandler((ev) => !ev.metaKey);
       term.onData((data) => sendInput(pane, data));
       term.onResize(({ cols, rows }) => {
         if (pane.sessionId && !pane.dead) {
@@ -497,6 +559,98 @@
     for (const pane of panes.values()) fitPane(pane);
   }
 
+  // Window / container resizes: fit (and so PTY resize) at most every 100 ms.
+  const FIT_THROTTLE_MS = 100;
+  let fitTimer = 0;
+  let lastFitAt = 0;
+  function scheduleFit() {
+    if (fitTimer) return;
+    const wait = Math.max(0, FIT_THROTTLE_MS - (performance.now() - lastFitAt));
+    fitTimer = setTimeout(() => {
+      fitTimer = 0;
+      lastFitAt = performance.now();
+      fitAll();
+    }, wait);
+  }
+
+  // -----------------------------------------------------------------------
+  // Leaving terminal input: `jk` (within the chord window) and Esc Esc go back
+  // to NIXFOX normal mode, like nvim terminal mode. Everything else, Esc
+  // included, reaches the PTY; Cmd combos are never touched.
+  // -----------------------------------------------------------------------
+
+  const CHORD_MS = (window.NixfoxModes && window.NixfoxModes.CHORD_MS) || 200;
+  const ESC_ESC_MS = 350;
+  let heldJ = null; // { pane, timer }
+  let lastEscAt = 0;
+
+  function leaveTerminalInput() {
+    heldJ = null;
+    lastEscAt = 0;
+    const ae = document.activeElement;
+    if (ae && ae.blur) ae.blur();
+    if (window.NixfoxVim && window.NixfoxVim.setTerminalNormal) window.NixfoxVim.setTerminalNormal(true);
+  }
+
+  function flushHeldJ() {
+    if (!heldJ) return;
+    const h = heldJ;
+    heldJ = null;
+    clearTimeout(h.timer);
+    sendInput(h.pane, "j");
+  }
+
+  function isXtermTarget(e) {
+    const t = e.target;
+    return !!(t && t.classList && t.classList.contains("xterm-helper-textarea"));
+  }
+
+  function plainKey(e) {
+    return !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !e.isComposing;
+  }
+
+  function handleTerminalInputKey(e) {
+    if (!isXtermTarget(e)) {
+      flushHeldJ();
+      return;
+    }
+    const pane = panes.get(activePaneId);
+    if (e.metaKey) {
+      flushHeldJ();
+      return;
+    }
+    if (heldJ) {
+      const h = heldJ;
+      if (e.key === "k" && plainKey(e) && !e.repeat) {
+        clearTimeout(h.timer);
+        heldJ = null;
+        e.preventDefault();
+        e.stopPropagation();
+        leaveTerminalInput();
+        return;
+      }
+      flushHeldJ();
+    }
+    if (e.key === "j" && plainKey(e) && !e.repeat && pane && !pane.dead) {
+      e.preventDefault();
+      e.stopPropagation();
+      heldJ = { pane, timer: setTimeout(flushHeldJ, CHORD_MS) };
+      return;
+    }
+    if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      const now = performance.now();
+      if (lastEscAt && now - lastEscAt <= ESC_ESC_MS) {
+        e.preventDefault();
+        e.stopPropagation();
+        leaveTerminalInput();
+        return;
+      }
+      lastEscAt = now; // first Esc still reaches the PTY (vi, readline, ...)
+      return;
+    }
+    lastEscAt = 0;
+  }
+
   function updateChrome() {
     const ids = rootLayout ? flattenPaneIds(rootLayout, []) : [];
     const total = Math.max(1, ids.length);
@@ -646,6 +800,7 @@
   }
 
   function handleKeydown(e) {
+    handleTerminalInputKey(e);
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
     const code = e.code || "";
     const key = (e.key || "").toLowerCase();
@@ -677,7 +832,7 @@
       splitActive("column");
       return;
     }
-    if (code === "KeyX" || key === "x") {
+    if (code === "KeyW") {
       e.preventDefault();
       e.stopPropagation();
       if (activePaneId) closePane(activePaneId);
@@ -708,7 +863,17 @@
   async function boot() {
     connectStatePort();
     window.addEventListener("keydown", handleKeydown, true);
-    window.addEventListener("resize", () => fitAll());
+    window.addEventListener("resize", scheduleFit);
+    if (window.ResizeObserver && layoutEl) new ResizeObserver(scheduleFit).observe(layoutEl);
+    // Focusing a terminal (click, Enter/i from normal mode) re-enters input mode.
+    document.addEventListener("focusin", (e) => {
+      if (isXtermTarget(e) && window.NixfoxVim && window.NixfoxVim.setTerminalNormal) {
+        window.NixfoxVim.setTerminalNormal(false);
+      }
+    });
+    window.addEventListener("nixfox-terminal-enter", () => {
+      if (activePaneId) focusPane(activePaneId, true);
+    });
     window.addEventListener("nixfox-vim-command-closed", () => {
       const ov = window.NixfoxOverlay;
       if (ov && (ov.isPaletteOpen() || ov.isMruOpen() || ov.isGlassOpen())) return;

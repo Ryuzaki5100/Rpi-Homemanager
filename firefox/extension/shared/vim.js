@@ -391,7 +391,7 @@
       if (overlay.isPaletteNormal && overlay.isPaletteNormal()) return "normal";
       return "insert";
     }
-    if (surface === "terminal") return "terminal";
+    if (surface === "terminal") return termNormal ? "normal" : "terminal";
     const active = deepActiveElement();
     if (isInputNormalActive(active)) return "normal";
     const editable = isEditableElement(active) && !isVimUiNode(active);
@@ -399,6 +399,10 @@
     if (editable) return "insert";
     return "normal";
   }
+
+  // Terminal surface: false = keys go to the PTY (TERMINAL badge); true = the
+  // user left terminal input with `jk` / Esc Esc and NIXFOX normal keys apply.
+  let termNormal = false;
 
   const MODE_TEXT = {
     normal: "NORMAL",
@@ -1132,7 +1136,7 @@
   }
 
   function handleInputNormalKeydown(e, el) {
-    if (e.altKey && /^Key[HJKL]$/.test(e.code || "")) {
+    if (e.altKey && /^Key[HJKLXBS]$/.test(e.code || "")) {
       e.preventDefault();
       return false;
     }
@@ -2038,7 +2042,8 @@
     { key: "e", desc: "toggle sidebar (keep focus)", run: () => toggleSidebar() },
     { key: "h", desc: "focus sidebar (open + focus)", run: () => focusSidebar() },
     { key: " ", desc: "command palette", run: () => openPalette() },
-    { key: "t", desc: "embedded terminal tab", run: () => openTerminalTab() },
+    { key: "T", desc: "embedded terminal tab", run: () => openTerminalTab() },
+    { key: "t", desc: "terminal (default: Ghostty nvim / in-browser, toggles)", run: () => sendBackground({ type: "runCommand", id: "terminal-default" }) },
     { key: "p", desc: "command palette", run: () => openPalette() },
     { key: "o", desc: "open URL (address prompt); O edits current URL", run: () => addressPrompt() },
     { key: "s", desc: "split (side by side)", run: () => runCommandLine("split") },
@@ -2401,7 +2406,22 @@
       }
     }
     if (surface === "terminal") {
-      handleTerminalCommandKey(e);
+      if (!termNormal) {
+        handleTerminalCommandKey(e);
+        return;
+      }
+      if (
+        !leaderPending &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.key === "i" || e.key === "a" || e.key === "Enter")
+      ) {
+        consume(e);
+        window.dispatchEvent(new CustomEvent("nixfox-terminal-enter"));
+        return;
+      }
+      handleNormalKeydown(e);
       return;
     }
     if (surface === "sidebar") return;
@@ -2568,6 +2588,12 @@
     startVisual,
     exitVisual,
     getMode: computeMode,
+    setTerminalNormal(on) {
+      if (surface !== "terminal" || termNormal === !!on) return;
+      termNormal = !!on;
+      clearPrefixes();
+      updateMode();
+    },
     togglePassthroughSite,
     isPassthrough: () => passthrough,
   };

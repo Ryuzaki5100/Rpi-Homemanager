@@ -28,6 +28,8 @@ build() {
     Darwin) FFBIN="$(echo "$FFPKG"/Applications/*.app/Contents/MacOS/firefox)" ;;
     *) FFBIN="$FFPKG/bin/firefox-esr"; [ -x "$FFBIN" ] || FFBIN="$FFPKG/bin/firefox" ;;
   esac
+  # Real nixfox-tile helper (baked into the nixfox-ctl wrapper); tests only run `status`.
+  TILE_REAL="$(grep -o '/nix/store/[^ "'"'"'}]*nixfox-tile[^ "'"'"'}]*/bin/nixfox-tile' "$ACT/home-path/bin/nixfox-ctl" 2>/dev/null | head -1 || true)"
   [ -d "$PROFILE_SRC" ] || { echo "no nixfox profile in $ACT" >&2; exit 1; }
   [ -x "$FFBIN" ] || { echo "firefox binary not found: $FFBIN" >&2; exit 1; }
 }
@@ -68,7 +70,7 @@ cmd_test() {
   trap "rm -rf '$tmp'" EXIT
   assemble "$tmp/profile"
   cd "$REPO/firefox/tests"
-  NIXFOX_FIREFOX_BIN="$FFBIN" NIXFOX_PROFILE="$tmp/profile" \
+  NIXFOX_TILE_REAL="${TILE_REAL:-}" NIXFOX_FIREFOX_BIN="$FFBIN" NIXFOX_PROFILE="$tmp/profile" \
     nix shell --impure --expr \
       'with import (builtins.getFlake "nixpkgs") {}; symlinkJoin { name = "nixfox-test-env"; paths = [ geckodriver ffmpeg (python3.withPackages (p: [ p.selenium p.pytest p.pillow ])) ]; }' \
       --command python3 -m pytest -v -p no:cacheprovider "$@"

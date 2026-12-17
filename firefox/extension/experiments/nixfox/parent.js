@@ -7,6 +7,9 @@ const SIDEBAR_ID = "nixfox_ryuzaki_dev-sidebar-action";
 const SELF_ID = "nixfox@ryuzaki.dev";
 const BROWSER_XHTML = "chrome://browser/content/browser.xhtml";
 const DIRS = { KeyH: "left", KeyJ: "down", KeyK: "up", KeyL: "right" };
+// Terminal toggles, matched by e.code in EVERY mode (Option+x/b/s would type
+// ≈ ∫ ß on macOS); forwarded to the background as `command`.
+const TERM_KEYS = { KeyX: "terminal-float", KeyB: "terminal-bottom", KeyS: "terminal-side" };
 
 const keyListeners = new Set();
 const windowHandlers = new Map(); // win -> keydown handler
@@ -576,7 +579,15 @@ function makeKeyHandler(win) {
           target = res.target;
         } catch (_e) {}
       }
+      let command = null;
+      if (!ev.shiftKey && !ev.ctrlKey && TERM_KEYS[ev.code]) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (ev.repeat) return;
+        command = TERM_KEYS[ev.code];
+      }
       const info = {
+        command,
         code: ev.code,
         alt: ev.altKey,
         shift: ev.shiftKey,
