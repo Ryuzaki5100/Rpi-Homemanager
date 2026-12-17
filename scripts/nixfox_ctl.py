@@ -63,24 +63,22 @@ THEME_KEYS = [
 ]
 
 PRESETS = {
-    "dim": {"scanlines": 20, "bloom": 20, "vignette": 30, "overlay_strength": 16},
-    "standard": {"scanlines": 45, "bloom": 45, "vignette": 58, "overlay_strength": 35},
-    "overdrive": {"scanlines": 78, "bloom": 88, "vignette": 88, "overlay_strength": 68},
+    "dim": {"scanlines": 20, "bloom": 20, "vignette": 30},
+    "standard": {"scanlines": 45, "bloom": 45, "vignette": 58},
+    "overdrive": {"scanlines": 78, "bloom": 88, "vignette": 88},
 }
 
-# knob name -> ("int"|"bool", min, max)
+# knob name -> ("int"|"float"|"bool", min, max)
 KNOBS = {
     "scanlines": ("int", 0, 100),
     "bloom": ("int", 0, 100),
     "vignette": ("int", 0, 100),
-    "overlay_strength": ("int", 0, 100),
     "bezel": ("bool", 0, 1),
     "power_on": ("bool", 0, 1),
-    "overlay": ("bool", 0, 1),
-    "flicker": ("bool", 0, 1),
     "curvature": ("bool", 0, 1),
     "transparency": ("bool", 0, 1),
     "transparency_level": ("int", 0, 100),
+    "text_tint": ("float", 0.0, 1.0),
 }
 
 TRUE = {"1", "true", "on", "yes", "enable", "enabled"}
@@ -144,12 +142,10 @@ def builtin_defaults() -> dict:
             "vignette": 58,
             "bezel": True,
             "power_on": True,
-            "overlay": True,
-            "overlay_strength": 35,
-            "flicker": False,
             "curvature": False,
             "transparency": True,
             "transparency_level": 30,
+            "text_tint": 0.6,
             "preset": "standard",
         },
     }
@@ -282,6 +278,13 @@ def normalise_state(raw: dict | None) -> dict:
                     state["knobs"][key] = clamp(int(value), low, high)
                 except (TypeError, ValueError):
                     pass
+            elif kind == "float":
+                try:
+                    number = float(value)
+                    if number == number:
+                        state["knobs"][key] = round(min(max(number, low), high), 2)
+                except (TypeError, ValueError):
+                    pass
             else:
                 if isinstance(value, bool):
                     state["knobs"][key] = value
@@ -367,22 +370,20 @@ def knobs_css(knobs: dict) -> str:
     scan = int(knobs.get("scanlines", 45)) / 100
     bloom = int(knobs.get("bloom", 45)) / 100
     vig = int(knobs.get("vignette", 58)) / 100
-    overlay = 1 if knobs.get("overlay", True) else 0
-    overlay_strength = int(knobs.get("overlay_strength", 35)) / 100
-    flicker = 1 if knobs.get("flicker", False) else 0
     curvature = 1 if knobs.get("curvature", False) else 0
     bezel = 1 if knobs.get("bezel", True) else 0
     glass, glass_strong, glass_weak = glass_percentages(knobs)
     page_alpha, page_alpha_strong = page_alpha_percentages(knobs)
     transparency = 1 if knobs.get("transparency", True) else 0
+    try:
+        text_tint = min(max(float(knobs.get("text_tint", 0.6)), 0.0), 1.0)
+    except (TypeError, ValueError):
+        text_tint = 0.6
     return "\n".join(
         [
             f"  --nf-scanlines: {scan:.2f};",
             f"  --nf-bloom: {bloom:.2f};",
             f"  --nf-vignette: {vig:.2f};",
-            f"  --nf-overlay-on: {overlay};",
-            f"  --nf-overlay-strength: {overlay_strength:.2f};",
-            f"  --nf-flicker-on: {flicker};",
             f"  --nf-curvature-on: {curvature};",
             f"  --nf-bezel-w: {10 if bezel else 0}px;",
             f"  --nf-bezel-r: {16 if bezel else 0}px;",
@@ -392,6 +393,7 @@ def knobs_css(knobs: dict) -> str:
             f"  --nf-glass-pct-weak: {glass_weak};",
             f"  --nf-page-alpha: {page_alpha};",
             f"  --nf-page-alpha-strong: {page_alpha_strong};",
+            f"  --nf-text-tint: {text_tint:.2f};",
         ]
     )
 
@@ -480,6 +482,14 @@ def coerce_knob(state: dict, knob: str, value) -> dict:
         except (TypeError, ValueError):
             raise ValueError(f"{knob} expects an integer between {low} and {high}")
         state["knobs"][knob] = number
+    elif kind == "float":
+        try:
+            number = float(str(value))
+            if number != number:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise ValueError(f"{knob} expects a number between {low} and {high}")
+        state["knobs"][knob] = round(min(max(number, low), high), 2)
     else:
         text = str(value).strip().lower()
         if knob == "toggle":
@@ -1355,8 +1365,9 @@ USAGE = """nixfox-ctl — NIXFOX runtime control
   nixfox-ctl sysinfo [--json]      fastfetch-style host information
   nixfox-ctl native                native-messaging host (internal)
 
-Knobs: scanlines bloom vignette overlay_strength transparency_level (0-100)
-       bezel power_on overlay flicker curvature transparency (on/off)
+Knobs: scanlines bloom vignette transparency_level (0-100)
+       text_tint (0.0-1.0, amber tint of page text)
+       bezel power_on curvature transparency (on/off)
 """
 
 

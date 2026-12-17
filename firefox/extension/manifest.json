@@ -67,6 +67,7 @@
         "shared/themes.js",
         "shared/common.js",
         "shared/page-effects.js",
+        "shared/modes.js",
         "shared/vim.js"
       ],
       "css": [
@@ -85,6 +86,7 @@
       "js": [
         "shared/themes.js",
         "shared/common.js",
+        "shared/modes.js",
         "shared/overlay.js"
       ],
       "run_at": "document_idle",

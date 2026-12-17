@@ -510,9 +510,14 @@
       pendingSpaceAt = 0;
       if (elapsed < 800) {
         const k = e.key.toLowerCase();
-        if (k === "e" || k === "h") {
+        if (k === "e") {
           e.preventDefault();
           sendBackground({ type: "toggleSidebar" });
+          return;
+        }
+        if (k === "h") {
+          e.preventDefault();
+          sendBackground({ type: "focusSidebar" });
           return;
         }
         if (k === "t") {
@@ -738,6 +743,16 @@
   function setupFilter() {
     const input = $("#filter");
     const clear = $("#filter-clear");
+    if (window.NixfoxModes) {
+      // Held-j chords (shared engine): jk -> leave the filter, jl -> ':' bar.
+      window.NixfoxModes.attach(input, {
+        onJK: () => $("#tree").focus(),
+        onJL: () => {
+          $("#tree").focus();
+          if (window.NixfoxVim && window.NixfoxVim.openCommandBar) window.NixfoxVim.openCommandBar("");
+        },
+      });
+    }
     input.addEventListener("input", () => {
       filterText = input.value;
       clear.classList.toggle("visible", filterText.length > 0);

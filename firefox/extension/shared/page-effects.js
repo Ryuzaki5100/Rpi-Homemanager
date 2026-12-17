@@ -20,13 +20,6 @@
   const Nixfox = window.Nixfox || {};
   let root = document.documentElement;
 
-  const CRT_IDS = ["nixfox-crt-tint", "nixfox-crt-vignette", "nixfox-crt-scan"];
-  const CRT_MASK_SVG_ID = "nixfox-crt-mask-svg";
-  const CRT_MASK_ID = "nixfox-crt-mask-resource";
-  const CRT_MASK_BASE_ID = "nixfox-crt-mask-base";
-  const CRT_MASK_HOLES_ID = "nixfox-crt-mask-holes";
-  const CRT_MASK_VALUE = 'url("#nixfox-crt-mask-resource")';
-  const SVG_NS = "http://www.w3.org/2000/svg";
   const MEDIA_SELECTOR = "img, video, picture, canvas, iframe, embed, object, svg, [role='img']";
   const MEDIA_TAGS = new Set([
     "IMG",
@@ -58,23 +51,14 @@
     "COL",
     "COLGROUP",
   ]);
-  const MIN_MEDIA_SIDE = 40;
-  const MIN_MEDIA_AREA = 1600;
-  const MIN_PHOTO_BG_SIDE = 128;
-  const MIN_PHOTO_BG_AREA = 16384;
-  const MAX_HOLES = 140;
   const SCAN_BUDGET_MS = 8;
   const TRANSPARENT = "rgba(0, 0, 0, 0)";
 
   let glassEnabled = false;
-  let crtLayers = [];
-  let lastClipSig = "";
   let mediaList = [];
   let mediaListDirty = true;
   let mediaRefreshTimer = 0;
-  let mediaRaf = 0;
   let resizeObserver = null;
-  let clipShapeCache = new WeakMap();
   const unsafeStyleTags = new Set();
   let observedMedia = new WeakSet();
   const bgUrlCandidates = new Set();
@@ -91,113 +75,12 @@
   let unmarkedWhileOff = new Set();
   let shadowDiscoveryTimer = 0;
 
-  // -----------------------------------------------------------------------
-  // CRT layers + media mask
-  // -----------------------------------------------------------------------
-
-  function ensureCrtMaskSvg() {
-    if (!document.documentElement) return null;
-    const doc = document;
-    let svg = doc.getElementById(CRT_MASK_SVG_ID);
-    if (!svg) {
-      svg = doc.createElementNS(SVG_NS, "svg");
-      svg.id = CRT_MASK_SVG_ID;
-      svg.setAttribute("data-nixfox", "crt");
-      svg.setAttribute("aria-hidden", "true");
-      svg.style.cssText =
-        "display:block !important;visibility:visible !important;opacity:1 !important;" +
-        "position:fixed !important;left:0 !important;top:0 !important;" +
-        "width:100vw !important;height:100vh !important;max-width:none !important;" +
-        "max-height:none !important;pointer-events:none !important;" +
-        "overflow:visible !important;z-index:-1 !important;";
-      doc.documentElement.appendChild(svg);
-    }
-    let mask = doc.getElementById(CRT_MASK_ID);
-    let base = doc.getElementById(CRT_MASK_BASE_ID);
-    let holes = doc.getElementById(CRT_MASK_HOLES_ID);
-    if (!mask || !base || !holes) {
-      while (svg.firstChild) svg.removeChild(svg.firstChild);
-      mask = doc.createElementNS(SVG_NS, "mask");
-      mask.id = CRT_MASK_ID;
-      mask.setAttribute("data-nixfox", "crt");
-      mask.setAttribute("maskUnits", "userSpaceOnUse");
-      mask.setAttribute("maskContentUnits", "userSpaceOnUse");
-      mask.setAttribute("x", "0");
-      mask.setAttribute("y", "0");
-      mask.setAttribute("width", String(Math.max(1, window.innerWidth || 1)));
-      mask.setAttribute("height", String(Math.max(1, window.innerHeight || 1)));
-      base = doc.createElementNS(SVG_NS, "rect");
-      base.id = CRT_MASK_BASE_ID;
-      base.setAttribute("data-nixfox", "crt");
-      base.setAttribute("x", "0");
-      base.setAttribute("y", "0");
-      base.setAttribute("width", "100%");
-      base.setAttribute("height", "100%");
-      base.setAttribute("fill", "white");
-      base.style.setProperty("fill", "#ffffff", "important");
-      holes = doc.createElementNS(SVG_NS, "g");
-      holes.id = CRT_MASK_HOLES_ID;
-      holes.setAttribute("data-nixfox", "crt");
-      mask.appendChild(base);
-      mask.appendChild(holes);
-      svg.appendChild(mask);
-    }
-    return { svg, mask, base, holes };
-  }
-
-  function ensureCrtLayers() {
-    if (!document.documentElement) return false;
-    let changed = false;
-    ensureCrtMaskSvg();
-    for (const id of CRT_IDS) {
-      let el = document.getElementById(id);
-      if (!el) {
-        el = document.createElement("div");
-        el.id = id;
-        el.setAttribute("data-nixfox", "crt");
-        document.documentElement.appendChild(el);
-        changed = true;
-      }
-      if (!el.hasAttribute("data-nixfox")) el.setAttribute("data-nixfox", "crt");
-      if (id === "nixfox-crt-tint") {
-        try {
-          if (el.style.getPropertyValue("--nf-crt-mask") !== CRT_MASK_VALUE) {
-            el.style.setProperty("--nf-crt-mask", CRT_MASK_VALUE);
-          }
-        } catch (_e) {}
-      } else {
-        try {
-          el.style.removeProperty("--nf-crt-mask");
-        } catch (_e) {}
-      }
-      if (!crtLayers.includes(el)) crtLayers.push(el);
-    }
-    if (changed) {
-      // Re-collect in case the page moved/replaced layers.
-      crtLayers = CRT_IDS.map((id) => document.getElementById(id)).filter(Boolean);
-    }
-    if (document.documentElement && !resizeObserver && typeof ResizeObserver !== "undefined") {
-      resizeObserver = new ResizeObserver(() => {
-        clipShapeCache = new WeakMap();
-        scheduleMediaUpdate();
-      });
-      try {
-        resizeObserver.observe(document.documentElement);
-        if (document.body) resizeObserver.observe(document.body);
-      } catch (_e) {}
-    }
-    return crtLayers.length === CRT_IDS.length;
-  }
-
-  function round2(n) {
-    return Math.round(n * 100) / 100;
-  }
   // Shadow DOM (Reddit/shreddit, YouTube etc.): one shared constructable sheet
   // carries the same page-glass rules into every open shadow root, and media
   // queries/mutations include shadow roots discovered during traversal.
   const SHADOW_GLASS_CSS = `
 [data-nf-glass="1"][data-nf-glass="1"] {
-  color: color-mix(in srgb, var(--nf-g-fg, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
+  color: color-mix(in srgb, color-mix(in srgb, var(--nf-g-fg, currentColor) calc((1 - var(--nf-text-tint, 0)) * 100%), var(--nf-accent, #ffbb00)) var(--nf-page-alpha-strong, 100%), transparent) !important;
   background-color: color-mix(in srgb, var(--nf-g-bg, transparent) var(--nf-page-alpha, 100%), transparent) !important;
   border-top-color: color-mix(in srgb, var(--nf-g-bt, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
   border-right-color: color-mix(in srgb, var(--nf-g-br, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
@@ -209,6 +92,9 @@
 }
 [data-nf-glass="1"][data-nf-glass-img="1"][data-nf-glass="1"] {
   background-image: var(--nf-g-bgimg, none) !important;
+}
+[data-nf-glass="1"][data-nf-media-frame="1"] {
+  background-color: var(--nf-g-bg, transparent) !important;
 }
 `;
 
@@ -346,7 +232,6 @@
 
   function rebuildMediaList() {
     mediaListDirty = false;
-    clipShapeCache = new WeakMap();
     mediaList = [];
     const roots = [document];
     for (const sr of Array.from(shadowRoots)) {
@@ -412,293 +297,83 @@
     return false;
   }
 
-  function parseRadiusComponent(value, base) {
-    const text = String(value || "").trim();
-    const n = parseFloat(text);
-    if (!isFinite(n)) return 0;
-    const px = text.charAt(text.length - 1) === "%" ? (base * n) / 100 : n;
-    return Math.max(0, px);
-  }
+  // Media frames: big media often sits in a letterbox/player container whose
+  // (black) background must not turn see-through. Walk up a few ancestors that
+  // hug the media and tag them; the CSS keeps them fully opaque.
+  const frameNodes = new Map(); // media el -> ancestors it tagged
+  const frameRefs = new Map(); // ancestor -> number of media claiming it
 
-  function maxCornerRadii(cs, width, height) {
-    const vals = [
-      cs.borderTopLeftRadius,
-      cs.borderTopRightRadius,
-      cs.borderBottomRightRadius,
-      cs.borderBottomLeftRadius,
-    ];
-    let rx = 0;
-    let ry = 0;
-    for (const value of vals) {
-      const bits = String(value || "0px").trim().split(/\s+/);
-      const x = parseRadiusComponent(bits[0], width);
-      const y = parseRadiusComponent(bits[1] || bits[0], height);
-      if (x > rx) rx = x;
-      if (y > ry) ry = y;
-    }
-    return [Math.min(rx, width / 2), Math.min(ry, height / 2)];
-  }
-
-  function mediaCornerRadii(el, width, height) {
-    let cached = null;
-    try {
-      cached = clipShapeCache.get(el) || null;
-    } catch (_e) {}
-    if (cached) {
-      return {
-        rx: Math.min(cached.rx, width / 2),
-        ry: Math.min(cached.ry, height / 2),
-      };
-    }
-    let rx = 0;
-    let ry = 0;
-    let node = el;
-    let depth = 0;
-    const clipRe = /(hidden|clip|auto|scroll)/;
-    while (node && node.nodeType === 1 && depth < 12) {
-      let cs;
-      let r;
-      try {
-        cs = getComputedStyle(node);
-        r = node.getBoundingClientRect();
-      } catch (_e) {
-        break;
-      }
-      const rw = Math.max(1, r.width);
-      const rh = Math.max(1, r.height);
-      const pair = maxCornerRadii(cs, rw, rh);
-      const clips =
-        clipRe.test(cs.overflow || "") ||
-        clipRe.test(cs.overflowX || "") ||
-        clipRe.test(cs.overflowY || "");
-      // The media element's own rounded corners count even without overflow;
-      // ancestors only contribute when they actually clip the media box.
-      if (node === el || clips) {
-        if (pair[0] > rx) rx = pair[0];
-        if (pair[1] > ry) ry = pair[1];
-      }
-      if (node === document.body || node === document.documentElement) break;
-      node = node.parentElement || null;
-      depth++;
-    }
-    try {
-      clipShapeCache.set(el, { rx, ry });
-    } catch (_e) {}
-    return { rx: Math.min(rx, width / 2), ry: Math.min(ry, height / 2) };
-  }
-
-  // Exact union of axis-aligned rectangles as disjoint rectangles so the
-  // SVG mask holes never overlap (overlapping black rects are harmless but
-  // keeping them disjoint keeps the SVG small and predictable).
-  function unionRects(rects) {
-    if (!rects.length) return [];
-    if (rects.length === 1) return [Object.assign({}, rects[0])];
-    const ySet = new Set();
-    for (const r of rects) {
-      ySet.add(r.y1);
-      ySet.add(r.y2);
-    }
-    const ys = Array.from(ySet).sort((a, b) => a - b);
-    const out = [];
-    let active = new Map(); // xKey -> rect currently being built
-    for (let i = 0; i < ys.length - 1; i++) {
-      const y1 = ys[i];
-      const y2 = ys[i + 1];
-      if (y2 - y1 < 0.01) continue;
-      const mid = (y1 + y2) / 2;
-      const intervals = [];
-      for (const r of rects) {
-        if (r.y1 <= mid && r.y2 > mid) intervals.push([r.x1, r.x2]);
-      }
-      if (!intervals.length) {
-        active = new Map();
-        continue;
-      }
-      intervals.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-      const merged = [];
-      for (const iv of intervals) {
-        const last = merged[merged.length - 1];
-        if (!last || iv[0] > last[1] + 0.01) merged.push([iv[0], iv[1]]);
-        else if (iv[1] > last[1]) last[1] = iv[1];
-      }
-      const nextActive = new Map();
-      for (const [x1, x2] of merged) {
-        const key = x1.toFixed(2) + ":" + x2.toFixed(2);
-        const existing = active.get(key);
-        if (existing && Math.abs(existing.y2 - y1) < 0.02) {
-          existing.y2 = y2;
-          nextActive.set(key, existing);
-        } else {
-          const nr = { x1, y1, x2, y2 };
-          out.push(nr);
-          nextActive.set(key, nr);
+  function unmarkMediaFrame(el, forget) {
+    const nodes = frameNodes.get(el);
+    if (nodes) {
+      for (const n of nodes) {
+        const c = (frameRefs.get(n) || 1) - 1;
+        if (c > 0) frameRefs.set(n, c);
+        else {
+          frameRefs.delete(n);
+          try {
+            n.removeAttribute("data-nf-media-frame");
+          } catch (_e) {}
         }
       }
-      active = nextActive;
+      frameNodes.delete(el);
     }
-    return out;
-  }
-
-  function updateCrtMask() {
-    if (!document.documentElement) return;
-    ensureCrtLayers();
-    if (mediaListDirty) rebuildMediaList();
-
-    const vw = Math.max(
-      Math.round(window.innerWidth || 0),
-      Math.round((document.documentElement && document.documentElement.clientWidth) || 0)
-    );
-    const vh = Math.max(
-      Math.round(window.innerHeight || 0),
-      Math.round((document.documentElement && document.documentElement.clientHeight) || 0)
-    );
-    if (!vw || !vh) return;
-
-    const raw = [];
-    const viewportArea = vw * vh;
-    for (const el of mediaList) {
-      if (!el || !el.isConnected) continue;
-      if (el === document.body || el === document.documentElement) continue;
-      if (isNixfoxUi(el)) continue;
-      let r;
+    if (forget && resizeObserver) {
       try {
-        r = el.getBoundingClientRect();
-      } catch (_e) {
-        continue;
-      }
-      // YouTube's ambient/theater mode paints huge <canvas> backdrops behind
-      // the player and content. Punching that bounding box out of the CRT tint
-      // wipes the tint off most of the page (and makes a rectangular contour),
-      // so ignore oversized non-video canvases.
-      if (
-        String(el.tagName || "").toUpperCase() === "CANVAS" &&
-        r.width * r.height > viewportArea * 1.15
-      ) {
-        continue;
-      }
-      let cs;
-      try {
-        cs = getComputedStyle(el);
-      } catch (_e) {
-        continue;
-      }
-      if (
-        !cs ||
-        cs.display === "none" ||
-        cs.visibility === "hidden" ||
-        cs.visibility === "collapse" ||
-        Number(cs.opacity) === 0
-      ) {
-        continue;
-      }
-      const isBg = bgUrlCandidates.has(el);
-      const minSide = isBg ? MIN_PHOTO_BG_SIDE : MIN_MEDIA_SIDE;
-      const minArea = isBg ? MIN_PHOTO_BG_AREA : MIN_MEDIA_AREA;
-      if (!r || r.width < minSide || r.height < minSide) continue;
-      if (r.width * r.height < minArea) continue;
-      const x1 = round2(Math.max(0, r.left));
-      const y1 = round2(Math.max(0, r.top));
-      const x2 = round2(Math.min(vw, r.right));
-      const y2 = round2(Math.min(vh, r.bottom));
-      if (x2 - x1 < minSide || y2 - y1 < minSide) continue;
-      if ((x2 - x1) * (y2 - y1) < minArea * 0.5) continue;
-      const radii = mediaCornerRadii(el, r.width, r.height);
-      raw.push({
-        x1,
-        y1,
-        x2,
-        y2,
-        area: (x2 - x1) * (y2 - y1),
-        rx: round2(radii.rx),
-        ry: round2(radii.ry),
-      });
-    }
-
-    let holes = raw;
-    if (holes.length > MAX_HOLES) {
-      holes = holes.slice().sort((a, b) => b.area - a.area).slice(0, MAX_HOLES);
-    }
-    const merged = [];
-    const seenHoles = new Set();
-    for (const h of holes) {
-      const w = round2(h.x2 - h.x1);
-      const ht = round2(h.y2 - h.y1);
-      const rx = round2(Math.min(h.rx || 0, w / 2));
-      const ry = round2(Math.min(h.ry || 0, ht / 2));
-      const key = h.x1 + "," + h.y1 + "," + w + "," + ht + "," + rx + "," + ry;
-      if (seenHoles.has(key)) continue;
-      seenHoles.add(key);
-      merged.push({ x1: h.x1, y1: h.y1, w, ht, rx, ry });
-    }
-    const maskRefs = ensureCrtMaskSvg();
-    if (!maskRefs) return;
-    const setAttr = (el, name, value) => {
-      try {
-        const sv = String(value);
-        if (el.getAttribute(name) !== sv) el.setAttribute(name, sv);
+        resizeObserver.unobserve(el);
       } catch (_e) {}
-    };
-    // Keep the persistent inline SVG mask resource in sync with the viewport;
-    // changing its rect geometry avoids reloading a new data: mask-image every
-    // scroll frame, which made Firefox stop painting the tint layer mid-scroll.
-    setAttr(maskRefs.svg, "width", vw);
-    setAttr(maskRefs.svg, "height", vh);
-    setAttr(maskRefs.svg, "viewBox", "0 0 " + vw + " " + vh);
-    setAttr(maskRefs.mask, "x", 0);
-    setAttr(maskRefs.mask, "y", 0);
-    setAttr(maskRefs.mask, "width", vw);
-    setAttr(maskRefs.mask, "height", vh);
-    setAttr(maskRefs.base, "x", 0);
-    setAttr(maskRefs.base, "y", 0);
-    setAttr(maskRefs.base, "width", vw);
-    setAttr(maskRefs.base, "height", vh);
-
-    const parts = [vw + "x" + vh];
-    for (const h of merged) {
-      parts.push(h.x1 + "," + h.y1 + "," + h.w + "," + h.ht + "," + h.rx + "," + h.ry);
-    }
-    const sig = parts.join(";");
-    if (sig === lastClipSig) return;
-    lastClipSig = sig;
-
-    const holeEls = maskRefs.holes.children;
-    for (let i = 0; i < merged.length; i++) {
-      const h = merged[i];
-      let rect = holeEls[i];
-      if (!rect) {
-        rect = document.createElementNS(SVG_NS, "rect");
-        rect.setAttribute("data-nixfox", "crt");
-        rect.setAttribute("fill", "black");
-        rect.style.setProperty("fill", "#000000", "important");
-        maskRefs.holes.appendChild(rect);
-      }
-      // Ensure the page's own rect CSS cannot override the mask holes.
-      if (rect.getAttribute("fill") !== "black") rect.setAttribute("fill", "black");
-      setAttr(rect, "x", h.x1);
-      setAttr(rect, "y", h.y1);
-      setAttr(rect, "width", h.w);
-      setAttr(rect, "height", h.ht);
-      setAttr(rect, "rx", h.rx);
-      setAttr(rect, "ry", h.ry);
-    }
-    for (let i = merged.length; i < maskRefs.holes.children.length; i++) {
-      const rect = maskRefs.holes.children[i];
-      setAttr(rect, "x", 0);
-      setAttr(rect, "y", 0);
-      setAttr(rect, "width", 0);
-      setAttr(rect, "height", 0);
-      setAttr(rect, "rx", 0);
-      setAttr(rect, "ry", 0);
+      observedMedia.delete(el);
     }
   }
 
-  function scheduleMediaUpdate() {
-    if (mediaRaf) return;
-    mediaRaf = requestAnimationFrame(() => {
-      mediaRaf = 0;
-      updateCrtMask();
+  function markMediaFrame(el) {
+    unmarkMediaFrame(el, false);
+    try {
+      if (!el.isConnected) return unmarkMediaFrame(el, true);
+      const tag = el.tagName;
+      if (tag !== "IMG" && tag !== "VIDEO" && tag !== "CANVAS") return;
+      const r = el.getBoundingClientRect();
+      if (r.width < 160 || r.height < 120) return;
+      const area = r.width * r.height;
+      const mine = [];
+      let node = el.parentElement;
+      for (let i = 0; i < 4 && node; i++) {
+        if (node === document.body || node === document.documentElement) break;
+        const pr = node.getBoundingClientRect();
+        if (pr.width * pr.height > 1.5 * area) break;
+        mine.push(node);
+        node = node.parentElement;
+      }
+      for (const n of mine) {
+        frameRefs.set(n, (frameRefs.get(n) || 0) + 1);
+        if (n.getAttribute("data-nf-media-frame") !== "1") {
+          n.setAttribute("data-nf-media-frame", "1");
+        }
+      }
+      if (mine.length) frameNodes.set(el, mine);
+    } catch (_e) {}
+  }
+
+  // Drop frames/observers for media that left the DOM or the tracked list.
+  function pruneMediaFrames() {
+    const live = new Set(mediaList);
+    for (const el of Array.from(frameNodes.keys())) {
+      if (!el.isConnected || !live.has(el)) unmarkMediaFrame(el, true);
+    }
+  }
+
+  function ensureMediaObserver() {
+    if (resizeObserver || typeof ResizeObserver === "undefined") return;
+    resizeObserver = new ResizeObserver((entries) => {
+      for (const ent of entries) {
+        if (ent.target) markMediaFrame(ent.target);
+      }
     });
   }
+
+  // No-op kept for API compatibility: the CRT is painted behind the page, so
+  // there is no per-scroll/per-frame mask to refresh any more.
+  function scheduleMediaUpdate() {}
 
   function scheduleMediaRefresh() {
     mediaListDirty = true;
@@ -709,7 +384,9 @@
         const d = document.documentElement.dataset;
         d.nfRescans = String((parseInt(d.nfRescans || "0", 10) || 0) + 1);
       } catch (_e) {}
-      scheduleMediaUpdate();
+      ensureMediaObserver();
+      if (mediaListDirty) rebuildMediaList();
+      pruneMediaFrames();
       scheduleScanSoon();
     }, 80);
   }
@@ -734,10 +411,6 @@
     if (!el || el.nodeType !== 1) return false;
     const id = el.id || "";
     if (id === "nixfox-vim-root" || id === "nixfox-overlay-root") return true;
-    if (id.indexOf("nixfox-crt-") === 0) return true;
-    try {
-      if (el.closest && el.closest('[data-nixfox="crt"]')) return true;
-    } catch (_e) {}
     return false;
   }
 
@@ -1238,11 +911,6 @@
   // Observers + boot
   // -----------------------------------------------------------------------
 
-  function onScroll() {
-    scheduleMediaUpdate();
-    if (glassEnabled && traversalStack.length) scheduleScanSoon(0);
-  }
-
   function onResize() {
     scheduleMediaUpdate();
     scheduleMediaRefresh();
@@ -1254,7 +922,7 @@
   }
 
   const OWN_SELECTOR =
-    '[data-nixfox],#nixfox-vim-root,#nixfox-overlay-root,#nixfox-overlay-style,[id^="nixfox-crt-"]';
+    '[data-nixfox],#nixfox-vim-root,#nixfox-overlay-root,#nixfox-overlay-style';
 
   function isOwnNode(n) {
     if (!n) return false;
@@ -1325,7 +993,8 @@
   function onDomReady() {
     if (domReady) return;
     domReady = true;
-    ensureCrtLayers();
+    ensureMediaObserver();
+    scheduleMediaRefresh();
     syncGlassFromCss();
     discoverShadowRoots(document);
     if (document.body) {
@@ -1360,7 +1029,7 @@
 
   function init() {
     root = document.documentElement;
-    ensureCrtLayers();
+    ensureMediaObserver();
     syncGlassFromCss();
     requestState();
 
@@ -1408,7 +1077,14 @@
       });
     }
 
-    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    // Scroll: only continue an in-flight glass scan (no media mask to move).
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (glassEnabled && traversalStack.length) scheduleScanSoon(0);
+      },
+      { capture: true, passive: true }
+    );
     window.addEventListener("resize", onResize, { passive: true });
     window.addEventListener("load", onResourceLoad, { once: true });
     document.addEventListener("load", onResourceLoad, true);
@@ -1420,12 +1096,6 @@
         if (glassEnabled && traversalStack.length) scheduleScanSoon(0);
       }
     });
-    if (window.visualViewport) {
-      try {
-        window.visualViewport.addEventListener("resize", scheduleMediaUpdate);
-        window.visualViewport.addEventListener("scroll", scheduleMediaUpdate);
-      } catch (_e) {}
-    }
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", onDomReady, { once: true });
     } else {

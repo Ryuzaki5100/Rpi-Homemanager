@@ -650,22 +650,6 @@
       }
       case "mru-cycle":
         return await mruStep(1);
-      case "toggle-overlay": {
-        const res = await mutate({ cmd: "toggle", knob: "overlay" });
-        return Object.assign({}, res, {
-          notice: res.ok
-            ? "Page overlay " + (res.state.knobs.overlay ? "on" : "off") + " — live"
-            : res.error,
-        });
-      }
-      case "toggle-flicker": {
-        const res = await mutate({ cmd: "toggle", knob: "flicker" });
-        return Object.assign({}, res, {
-          notice: res.ok
-            ? "Flicker " + (res.state.knobs.flicker ? "on" : "off") + " — live"
-            : res.error,
-        });
-      }
       case "toggle-curvature": {
         const res = await mutate({ cmd: "toggle", knob: "curvature" });
         return Object.assign({}, res, {
@@ -1036,6 +1020,36 @@
         return await mruCancel();
       case "mruCommitTo":
         return await mruCommitTo(message.tabId);
+      case "bookmarkPage": {
+        const url = String(message.url || "");
+        if (!/^(https?|file):/.test(url)) return { ok: false, error: "cannot bookmark this page" };
+        try {
+          const found = await browser.bookmarks.search({ url });
+          if (found && found.length) return { ok: true, created: false };
+          await browser.bookmarks.create({ title: String(message.title || url), url });
+          return { ok: true, created: true };
+        } catch (err) {
+          return { ok: false, error: String(err) };
+        }
+      }
+      case "getPassthrough": {
+        const got = await browser.storage.local.get("nixfoxPassthroughHosts");
+        return {
+          ok: true,
+          baked: self.NIXFOX_PASSTHROUGH || [],
+          overrides: got.nixfoxPassthroughHosts || {},
+        };
+      }
+      case "passthroughSite": {
+        const host = String(message.host || "");
+        if (!host) return { ok: false, error: "no host" };
+        const got = await browser.storage.local.get("nixfoxPassthroughHosts");
+        let map = got.nixfoxPassthroughHosts || {};
+        if (Array.isArray(map)) map = Object.fromEntries(map.map((h) => [h, true]));
+        map[host] = !!message.on; // explicit override, also when off (beats the baked list)
+        await browser.storage.local.set({ nixfoxPassthroughHosts: map });
+        return { ok: true };
+      }
       case "toggleSidebar":
         return await toggleSidebarSmart();
       case "focusSidebar":

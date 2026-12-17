@@ -350,3 +350,31 @@ html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-completion span {
   color: var(--nf-error, #ff8a8a) !important;
   border-color: var(--nf-error, #ff8a8a) !important;
 }
+
+/* which-key popup (<leader>) */
+#nixfox-vim-root .nf-vim-whichkey {
+  position: fixed !important;
+  right: 16px !important;
+  bottom: calc(var(--nf-vim-statusbar-h, 24px) + 14px) !important;
+  min-width: 220px !important;
+  padding: 6px 12px !important;
+  z-index: 4 !important;
+  background: color-mix(in srgb, var(--nf-bg-alt, #12100c) 94%, transparent) !important;
+  border: 1px solid var(--nf-border, #805500) !important;
+  color: var(--nf-fg-bright, #ffcc00) !important;
+  font-size: 12px !important;
+  box-shadow: 0 0 14px var(--nf-glow, rgba(255, 176, 0, 0.55)) !important;
+  pointer-events: none !important;
+}
+#nixfox-vim-root .nf-vim-wk-title {
+  opacity: 0.7;
+  margin-bottom: 4px;
+}
+#nixfox-vim-root .nf-vim-wk-row b {
+  display: inline-block;
+  min-width: 44px;
+}
+#nixfox-vim-root .nf-vim-mode[data-mode="pass"] {
+  background: var(--nf-error, #ff8a8a) !important;
+  color: var(--nf-bg, #000) !important;
+}

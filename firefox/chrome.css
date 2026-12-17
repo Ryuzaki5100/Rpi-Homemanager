@@ -96,7 +96,14 @@ body {
 }
 
 #navigator-toolbox {
-  background: color-mix(in srgb, var(--nf-bg) var(--nf-glass-pct, 100%), transparent) !important;
+  background-color: color-mix(in srgb, var(--nf-bg) var(--nf-glass-pct, 100%), transparent) !important;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 1px,
+    rgb(from var(--nf-scanline) r g b / calc(alpha * var(--nf-scanlines) * 0.5)) 2px,
+    rgba(0, 0, 0, 0) 3px
+  ) !important;
   border-bottom: 1px solid var(--nf-border) !important;
   padding-top: 2px !important;
 }
@@ -460,7 +467,14 @@ findbar {
  * glass background; the chrome containers stay transparent so the window
  * vibrancy shines through. */
 #sidebar-box {
-  background: transparent !important;
+  background-color: transparent !important;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 1px,
+    rgb(from var(--nf-scanline) r g b / calc(alpha * var(--nf-scanlines) * 0.5)) 2px,
+    rgba(0, 0, 0, 0) 3px
+  ) !important;
   color: var(--nf-fg) !important;
   border-inline-end: 1px solid var(--nf-border) !important;
   min-width: 250px !important;
@@ -494,7 +508,21 @@ findbar {
 }
 
 #tabbrowser-tabpanels {
-  background: color-mix(in srgb, var(--nf-bg) var(--nf-glass-pct, 100%), transparent) !important;
+  background-color: color-mix(in srgb, var(--nf-bg) var(--nf-glass-pct, 100%), transparent) !important;
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0px,
+      rgba(0, 0, 0, 0) 1px,
+      rgb(from var(--nf-scanline) r g b / calc(alpha * var(--nf-scanlines) * 0.5)) 2px,
+      rgba(0, 0, 0, 0) 3px
+    ),
+    radial-gradient(
+      ellipse at center,
+      rgba(0, 0, 0, 0) 52%,
+      rgba(0, 0, 0, calc((var(--nf-vignette) * 0.55 + var(--nf-curvature-on) * 0.25) * 0.9)) 100%
+    ),
+    linear-gradient(var(--nf-tint), var(--nf-tint)) !important;
   margin: calc(var(--nf-bezel-w) / 2) !important;
   border: var(--nf-bezel-w) solid color-mix(in srgb, #030303 var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-radius: var(--nf-bezel-r) !important;
@@ -516,69 +544,13 @@ browser[type="content-primary"] {
   border-radius: calc(var(--nf-bezel-r) + var(--nf-curvature-on) * 26px) !important;
 }
 
-/* ----------------------------------------------------------------------- */
-/* CRT glass layers over the entire browser window                          */
-/* ----------------------------------------------------------------------- */
-
-/* Scanlines + flicker. */
-#main-window::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 2147483647;
-  background:
-    repeating-linear-gradient(
-      to bottom,
-      rgba(0, 0, 0, 0) 0px,
-      rgba(0, 0, 0, 0) 1px,
-      var(--nf-scanline) 2px,
-      rgba(0, 0, 0, 0) 3px
-    );
-  opacity: calc(var(--nf-scanlines) * 0.5);
-  animation: nf-flicker 7s infinite steps(90);
-}
-
-@keyframes nf-flicker {
-  0%, 100% {
-    opacity: calc(var(--nf-scanlines) * 0.5);
-  }
-  48% {
-    opacity: calc(var(--nf-scanlines) * 0.5);
-  }
-  49% {
-    opacity: calc(var(--nf-scanlines) * 0.5 * (1 - 0.35 * var(--nf-flicker-on)));
-  }
-  50% {
-    opacity: calc(var(--nf-scanlines) * 0.5);
-  }
-  73% {
-    opacity: calc(var(--nf-scanlines) * 0.5);
-  }
-  74% {
-    opacity: calc(var(--nf-scanlines) * 0.5 * (1 - 0.22 * var(--nf-flicker-on)));
-  }
-  75% {
-    opacity: calc(var(--nf-scanlines) * 0.5);
-  }
-}
-
-/* Vignette + faint warm phosphor cast. */
-#main-window::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 2147483646;
-  background:
-    radial-gradient(
-      ellipse at center,
-      rgba(0, 0, 0, 0) 52%,
-      rgba(0, 0, 0, calc(var(--nf-vignette) * 0.55 + var(--nf-curvature-on) * 0.25)) 100%
-    ),
-    linear-gradient(var(--nf-tint), var(--nf-tint));
-  opacity: 0.9;
-}
+/* NB: color-mix() inside gradient stops does not paint in Firefox ESR 153, so
+ * the scanline strength uses relative-colour syntax instead. */
+/* The CRT (scanlines, vignette, phosphor tint) is painted as background
+ * layers on the glass surfaces BEHIND web content (see #tabbrowser-tabpanels
+ * above), never as an overlay: media stays pixel-identical and nothing needs
+ * a per-scroll mask. Flicker is intentionally not animated here: a background
+ * layer cannot be faded independently, and an overlay would sit above media. */
 
 /* Selection, scrollbars in chrome. */
 ::selection {

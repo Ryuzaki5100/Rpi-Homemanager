@@ -86,7 +86,6 @@ def test_ctrl_p_opens_palette_control(inputs):
     assert palette_open(inputs)
 
 
-@pytest.mark.xfail(strict=True, reason="phase 3: NIXFOX hijacks Cmd+P (browser print) to open its palette")
 def test_cmd_p_not_hijacked(inputs):
     focus_page(inputs)
     ActionChains(inputs).key_down(Keys.META).send_keys("p").key_up(Keys.META).perform()
@@ -165,7 +164,6 @@ def close(c, tol=12):
     return all(abs(a - b) <= tol for a, b in zip(c, SOLID))
 
 
-@pytest.mark.xfail(strict=True, reason="phase 5: CRT tint still alters img colours")
 def test_media_img_untouched(nixfox_loaded, page):
     d = page("media.html")
     time.sleep(1.5)

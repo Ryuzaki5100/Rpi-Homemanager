@@ -50,6 +50,47 @@ def driver():
     profile = os.environ.get("NIXFOX_PROFILE")
     if not binary or not profile:
         pytest.exit("run via `make nixfox-test` (NIXFOX_FIREFOX_BIN / NIXFOX_PROFILE unset)", 2)
+    # userChrome/userContent @import the INSTALLED ~/.config/nixfox/*.css and the
+    # live ~/.local/state/firefox/override.css. Point the test profile at the
+    # working-tree chrome.css and at fixture-written default theme/knob copies.
+    import re
+    import json
+    import sys
+
+    sys.path.insert(0, str(HERE.parent.parent / "scripts"))
+    import nixfox_ctl as ctl
+
+    pdir = Path(profile)
+    theme_name = ctl.load_defaults()["theme"]
+    theme = ctl.load_theme(theme_name)
+    assert theme is not None, theme_name
+    (pdir / "nf-default-theme.css").write_text(
+        ":root {\n" + ctl.palette_css(theme) + "\n}\n")
+    (pdir / "nf-override.css").write_text(
+        ":root {\n" + ctl.knobs_css(ctl.builtin_defaults()["knobs"]) + "\n}\n")
+
+    def rewrite(path, subs):
+        text = path.read_text()
+        for pat, repl in subs:
+            text, n = re.subn(pat, lambda _m, r=repl: r, text)
+            assert n == 1, f"{path.name}: expected exactly 1 match for {pat}, got {n}"
+        path.write_text(text)
+
+    def imp(name):
+        return r'@import url\("file://[^"]*/' + re.escape(name) + r'"\);'
+
+    def tgt(p):
+        return f'@import url("file://{p}");'
+
+    rewrite(pdir / "chrome" / "userChrome.css", [
+        (imp("chrome.css"), tgt(HERE.parent / "chrome.css")),
+        (imp("default-theme.css"), tgt(pdir / "nf-default-theme.css")),
+        (imp("override.css"), tgt(pdir / "nf-override.css")),
+    ])
+    rewrite(pdir / "chrome" / "userContent.css", [
+        (imp("default-theme.css"), tgt(pdir / "nf-default-theme.css")),
+        (imp("override.css"), tgt(pdir / "nf-override.css")),
+    ])
     opts = Options()
     opts.binary_location = binary
     opts.add_argument("-headless")

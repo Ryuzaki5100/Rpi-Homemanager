@@ -240,7 +240,7 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     }
     {
       key = "Space e / Space h / gB";
-      desc = "Focus/open or hide the NIXFOX tab-tree sidebar";
+      desc = "Space e toggles the tab-tree sidebar (focus-neutral); Space h opens + focuses it; gB toggles. Pause after Space for the which-key popup";
     }
     {
       key = "Space t";
@@ -256,7 +256,15 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     }
     {
       key = "<Tab> / <S-Tab>";
-      desc = "Cycle recent tabs — MRU HUD";
+      desc = "Cycle recent tabs — MRU HUD (normal mode, page, nothing focused; elsewhere Tab is untouched)";
+    }
+    {
+      key = "Shift+Esc";
+      desc = "Passthrough mode (PASS): NIXFOX consumes no keys; per-site list via nixfox.passthroughSites";
+    }
+    {
+      key = "jk / jl / kj (insert)";
+      desc = "Held-key chords: jk normal mode, jl ':' command bar, kj bookmark page";
     }
     {
       key = "Alt+h / Alt+l";
@@ -318,6 +326,7 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
 
   keymapJs = pkgs.writeText "nixfox-keymap.js" ''
     window.NIXFOX_KEYMAP = ${builtins.toJSON keymap};
+    window.NIXFOX_PASSTHROUGH = ${builtins.toJSON cfg.passthroughSites};
   '';
 
   # Cloister Black L outline generated at build time from the same recipe as
@@ -424,6 +433,19 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
 in
 {
   options.nixfox = {
+    passthroughSites = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [
+        "*.youtube.com"
+        "docs.google.com"
+      ];
+      description = ''
+        Hostname globs where NIXFOX starts in passthrough mode (it consumes
+        no keys except Shift+Escape). Extra hosts can be added at runtime via
+        the palette command "Passthrough: toggle for this site".
+      '';
+    };
     defaultTheme = mkOption {
       type = types.enum themeNames;
       default = "retro-orange";

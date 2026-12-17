@@ -38,6 +38,7 @@
       return Number.isFinite(n) ? n : fallback;
     };
     vars["--nf-scanlines"] = (num(k.scanlines, 45) / 100).toFixed(2);
+    vars["--nf-text-tint"] = String(num(k.text_tint, 0.6));
     vars["--nf-bloom"] = (num(k.bloom, 45) / 100).toFixed(2);
     vars["--nf-vignette"] = (num(k.vignette, 58) / 100).toFixed(2);
     vars["--nf-overlay-on"] = k.overlay === false ? "0" : "1";
@@ -84,6 +85,7 @@
       theme: "retro-orange",
       knobs: {
         scanlines: 45,
+        text_tint: 0.6,
         bloom: 45,
         vignette: 58,
         bezel: true,

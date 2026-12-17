@@ -12,7 +12,6 @@
   "use strict";
   if (window.NixfoxVim && window.NixfoxVim._loaded) return;
 
-  const CHORD_MS = 200;
   const SMOOTH_MS = 220;
   const LINE_PX = 72;
   const COL_PX = 72;
@@ -132,6 +131,8 @@
   let compEl = null;
   let hintsEl = null;
   let toastEl = null;
+  let whichKeyEl = null;
+  let passthrough = false;
   let toastTimer = 0;
 
   let commandOpen = false;
@@ -165,6 +166,7 @@
       "</div>" +
       '<div class="nf-vim-hints nf-vim-hidden" id="nf-vim-hints"></div>' +
       '<div class="nf-vim-toast nf-vim-hidden" id="nf-vim-toast"></div>' +
+      '<div class="nf-vim-whichkey nf-vim-hidden" id="nf-vim-whichkey"></div>' +
       '<div class="nf-vim-cmdwrap nf-vim-hidden" id="nf-vim-cmdwrap">' +
       '<div class="nf-vim-completions nf-vim-hidden" id="nf-vim-completions"></div>' +
       '<div class="nf-vim-cmdline">' +
@@ -186,7 +188,14 @@
     compEl = rootEl.querySelector("#nf-vim-completions");
     hintsEl = rootEl.querySelector("#nf-vim-hints");
     toastEl = rootEl.querySelector("#nf-vim-toast");
+    whichKeyEl = rootEl.querySelector("#nf-vim-whichkey");
     if (cmdInputEl) {
+      if (Modes) {
+        // jk / jl leave the ':' bar (back to normal); typed text is never mangled.
+        Modes.attach(cmdInputEl, {
+          onJK: () => closeCommandBar(),
+        });
+      }
       cmdInputEl.addEventListener("keydown", onCmdInputKeydown, true);
       cmdInputEl.addEventListener("input", () => {
         compSelected = 0;
@@ -322,6 +331,7 @@
   }
 
   function computeMode() {
+    if (passthrough) return "pass";
     if (commandOpen) return "command";
     if (hintState) return "hint";
     if (visualState) return "visual";
@@ -354,6 +364,7 @@
     visual: "VISUAL",
     command: "COMMAND",
     hint: "HINT",
+    pass: "PASS",
     tree: "TREE",
     terminal: "TERMINAL",
   };
@@ -416,12 +427,9 @@
     "scanlines",
     "bloom",
     "vignette",
-    "overlay_strength",
     "transparency_level",
     "bezel",
     "power_on",
-    "overlay",
-    "flicker",
     "curvature",
     "transparency",
   ];
@@ -722,7 +730,27 @@
     return el.scrollWidth > el.clientWidth + 2;
   }
 
+  const scrollTargetCache = { true: null, false: null };
+
   function scrollTargetFor(vertical) {
+    const key = vertical ? "true" : "false";
+    const c = scrollTargetCache[key];
+    const t = performance.now();
+    if (
+      c &&
+      t - c.at < 500 &&
+      c.mx === mouseX &&
+      c.my === mouseY &&
+      c.res.el.isConnected
+    ) {
+      return c.res;
+    }
+    const res = scrollTargetForUncached(vertical);
+    scrollTargetCache[key] = { at: t, mx: mouseX, my: mouseY, res };
+    return res;
+  }
+
+  function scrollTargetForUncached(vertical) {
     let node = null;
     if (mouseSeen) {
       try {
@@ -1051,8 +1079,17 @@
   }
 
   function handleInputNormalKeydown(e, el) {
+    if (e.altKey && /^Key[HJKL]$/.test(e.code || "")) {
+      e.preventDefault();
+      return false;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     const key = e.key;
+    if (key === "Tab") {
+      // Tab is plain focus navigation: leave input-normal, do not consume.
+      leaveInputNormal(false);
+      return false;
+    }
     if (key === "Escape") {
       consume(e);
       leaveInputNormal(true);
@@ -1480,91 +1517,56 @@
   }
 
   // -----------------------------------------------------------------------
-  // Insert-mode fast chords
+  // Insert-mode chords (held j/k, engine in shared/modes.js)
   // -----------------------------------------------------------------------
 
-  let jPendingAt = 0;
-  let jPendingEl = null;
-
-  function removeTypedJ(target) {
-    if (!target || target.nodeType !== 1) return;
-    const tag = String(target.tagName || "").toLowerCase();
-    try {
-      if (tag === "input" || tag === "textarea") {
-        const start = target.selectionStart;
-        const end = target.selectionEnd;
-        if (
-          typeof start === "number" &&
-          start === end &&
-          start > 0 &&
-          typeof target.value === "string" &&
-          target.value.charAt(start - 1) === "j"
-        ) {
-          const next = target.value.slice(0, start - 1) + target.value.slice(start);
-          const proto =
-            tag === "textarea" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-          const desc = Object.getOwnPropertyDescriptor(proto, "value");
-          if (desc && desc.set) desc.set.call(target, next);
-          else target.value = next;
-          try {
-            target.setSelectionRange(start - 1, start - 1);
-          } catch (_e) {}
-          try {
-            target.dispatchEvent(
-              new InputEvent("input", {
-                bubbles: true,
-                inputType: "deleteContentBackward",
-                data: null,
-              })
-            );
-          } catch (_e2) {}
-        }
-        return;
-      }
-      if (target.isContentEditable) {
-        const sel = window.getSelection();
-        if (!sel || !sel.rangeCount) return;
-        const range = sel.getRangeAt(0);
-        if (
-          range.collapsed &&
-          range.startContainer &&
-          range.startContainer.nodeType === Node.TEXT_NODE &&
-          range.startOffset > 0 &&
-          range.startContainer.textContent &&
-          range.startContainer.textContent.charAt(range.startOffset - 1) === "j"
-        ) {
-          range.setStart(range.startContainer, range.startOffset - 1);
-          range.deleteContents();
-          sel.removeAllRanges();
-          sel.addRange(range);
-          try {
-            target.dispatchEvent(
-              new InputEvent("input", {
-                bubbles: true,
-                inputType: "deleteContentBackward",
-                data: null,
-              })
-            );
-          } catch (_e3) {}
-        } else {
-          try {
-            sel.modify("extend", "backward", "character");
-            if (!sel.isCollapsed) document.execCommand("delete");
-          } catch (_e4) {}
-        }
-      }
-    } catch (_e) {}
+  function bookmarkPage() {
+    sendBackground({ type: "bookmarkPage", url: location.href, title: document.title }).then((r) => {
+      if (r && r.ok) showToast(r.created === false ? "already bookmarked" : "bookmarked", false, 1400);
+      else showToast((r && r.error) || "bookmark failed", true);
+    });
   }
 
+  function chordLeaveInsert(el) {
+    // jk -> NORMAL mode with the field still focused and the caret live.
+    inputNormalEl = el;
+    lastEditable = el;
+    try {
+      el.focus({ preventScroll: true });
+    } catch (_e0) {}
+    saveEditableState(el);
+    updateMode();
+  }
+
+  function chordCommandBar(el) {
+    // jl -> save the field, leave insert mode and open the ':' bar.
+    saveEditableState(el);
+    try {
+      el.blur();
+    } catch (_e1) {}
+    updateMode();
+    openCommandBar("");
+  }
+
+  const Modes = window.NixfoxModes || null;
+  const insertChord = Modes
+    ? Modes.createChord({ onJK: chordLeaveInsert, onJL: chordCommandBar, onKJ: bookmarkPage })
+    : null;
+
   function handleInsertKeydown(e, target) {
+    if (insertChord && insertChord.handle(e, target)) return;
     if (e.isComposing) return;
+    // Alt/Option+hjkl: the chrome moves focus; never treat it as text.
+    if (e.altKey && /^Key[HJKL]$/.test(e.code || "")) {
+      // The chrome moves focus; just make sure no dead-key glyph (˙¬∆˚) is typed.
+      e.preventDefault();
+      return;
+    }
     if (
       e.key === "Escape" ||
       (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key === "[")
     ) {
       consume(e);
-      jPendingAt = 0;
-      jPendingEl = null;
       saveEditableState(target);
       const overlay = getOverlay();
       if (overlay && overlay.handleMessage) {
@@ -1576,59 +1578,7 @@
         target.blur();
       } catch (_e) {}
       updateMode();
-      return;
     }
-    if (e.ctrlKey || e.metaKey || e.altKey) {
-      jPendingAt = 0;
-      jPendingEl = null;
-      return;
-    }
-    if (e.shiftKey || e.repeat) {
-      if (!(e.key === "j" && e.repeat)) {
-        jPendingAt = 0;
-        jPendingEl = null;
-      }
-      return;
-    }
-    if (e.key === "j") {
-      jPendingAt = performance.now();
-      jPendingEl = target;
-      return;
-    }
-    if (e.key === "k" || e.key === "l") {
-      const now = performance.now();
-      const dt = now - jPendingAt;
-      const prevEl = jPendingEl;
-      const hadJ = jPendingAt > 0 && dt <= CHORD_MS;
-      jPendingAt = 0;
-      jPendingEl = null;
-      if (!hadJ) return;
-      const currentEl = deepActiveElement();
-      consume(e);
-      const el = currentEl || prevEl || target;
-      removeTypedJ(el);
-      if (e.key === "k") {
-        // jk -> NORMAL mode with the field still focused and the caret live.
-        inputNormalEl = el;
-        lastEditable = el;
-        try {
-          el.focus({ preventScroll: true });
-        } catch (_e0) {}
-        saveEditableState(el);
-        updateMode();
-      } else {
-        // jl -> save the field, leave insert mode and open the ':' bar.
-        saveEditableState(el);
-        try {
-          el.blur();
-        } catch (_e1) {}
-        updateMode();
-        openCommandBar("");
-      }
-      return;
-    }
-    jPendingAt = 0;
-    jPendingEl = null;
   }
 
   // -----------------------------------------------------------------------
@@ -1887,15 +1837,109 @@
   }
 
   // -----------------------------------------------------------------------
+  // Passthrough mode (Shift+Escape; per-site list from nix + storage)
+  // -----------------------------------------------------------------------
+
+  function setPassthrough(on) {
+    on = !!on;
+    if (on === passthrough) return;
+    passthrough = on;
+    if (on) {
+      if (insertChord) insertChord.flush();
+      if (commandOpen) closeCommandBar();
+      if (hintState) cancelHints();
+      if (visualState) exitVisual(true);
+      clearPrefixes();
+      inputNormalEl = null;
+    }
+    updateMode();
+  }
+
+  function togglePassthroughSite() {
+    const host = location.hostname;
+    const next = !passthrough;
+    setPassthrough(next);
+    showToast(next ? "passthrough on" : "passthrough off", false, 1400);
+    if (host) sendBackground({ type: "passthroughSite", host, on: next });
+  }
+
+  // Storage shape: nixfoxPassthroughHosts = { "<hostname>": true|false }
+  // (explicit per-host override; wins over the baked nix globs).
+  // Legacy array form means every listed host is on.
+  function passthroughOverride(map, host) {
+    if (Array.isArray(map)) return map.indexOf(host) >= 0 ? true : undefined;
+    if (map && typeof map === "object" && typeof map[host] === "boolean") return map[host];
+    return undefined;
+  }
+
+  function initPassthrough() {
+    if (surface !== "page" || !Modes) return;
+    const host = location.hostname;
+    let baked = [];
+    sendBackground({ type: "getPassthrough" }).then((res) => {
+      if (!res || !res.ok) return;
+      baked = res.baked || [];
+      const ov = passthroughOverride(res.overrides, host);
+      setPassthrough(ov !== undefined ? ov : Modes.hostMatches(host, baked));
+    });
+    try {
+      browser.storage.onChanged.addListener((changes, area) => {
+        if (area !== "local" || !changes.nixfoxPassthroughHosts) return;
+        const oldV = passthroughOverride(changes.nixfoxPassthroughHosts.oldValue, host);
+        const newV = passthroughOverride(changes.nixfoxPassthroughHosts.newValue, host);
+        if (oldV === newV) return;
+        setPassthrough(newV !== undefined ? newV : Modes.hostMatches(host, baked));
+      });
+    } catch (_e) {}
+  }
+
+  // -----------------------------------------------------------------------
   // Normal-mode keys
   // -----------------------------------------------------------------------
 
-  let pendingSpaceAt = 0;
   let pendingGAt = 0;
+  let leaderPending = false;
+  let leaderTimer = 0;
+  let whichKeyTimer = 0;
+  const WHICH_KEY_MS = 400;
+
+  const LEADER = [
+    { key: "e", desc: "toggle sidebar (keep focus)", run: () => toggleSidebar() },
+    { key: "h", desc: "focus sidebar (open + focus)", run: () => focusSidebar() },
+    { key: " ", desc: "command palette", run: () => openPalette() },
+    { key: "t", desc: "embedded terminal tab", run: () => openTerminalTab() },
+    { key: "p", desc: "command palette", run: () => openPalette() },
+    { key: "s", desc: "split (side by side)", run: () => runCommandLine("split") },
+    { key: "v", desc: "vsplit (top/bottom)", run: () => runCommandLine("vsplit") },
+  ];
+
+  function showWhichKey() {
+    if (!leaderPending) return;
+    ensureUi();
+    if (!whichKeyEl) return;
+    whichKeyEl.innerHTML =
+      '<div class="nf-vim-wk-title">&lt;leader&gt;</div>' +
+      LEADER.map(
+        (l) =>
+          '<div class="nf-vim-wk-row"><b>' +
+          (l.key === " " ? "SPC" : l.key) +
+          "</b><span>" +
+          l.desc +
+          "</span></div>"
+      ).join("");
+    whichKeyEl.classList.remove("nf-vim-hidden");
+  }
+
+  function hideWhichKey() {
+    clearTimeout(whichKeyTimer);
+    if (whichKeyEl) whichKeyEl.classList.add("nf-vim-hidden");
+  }
 
   function clearPrefixes() {
-    pendingSpaceAt = 0;
     pendingGAt = 0;
+    leaderPending = false;
+    clearTimeout(leaderTimer);
+    hideWhichKey();
   }
 
   function handleMruKey(e) {
@@ -1917,36 +1961,18 @@
     if (handled) consume(e);
   }
 
-  function isAltOnly(e) {
-    return e.altKey && !e.ctrlKey && !e.metaKey;
-  }
-
-  function isModOnly(e) {
-    return (e.ctrlKey || e.metaKey) && !e.altKey;
-  }
-
   function handleNormalKeydown(e) {
     const key = e.key;
-    const code = e.code || "";
     const now = performance.now();
 
-    if (isAltOnly(e)) {
-      if (code === "KeyH" || key === "h" || key === "H" || key === "ArrowLeft") {
-        consume(e);
-        focusSidebar();
-        return;
-      }
-      if (code === "KeyL" || key === "l" || key === "L" || key === "ArrowRight") {
-        consume(e);
-        focusContent();
-        return;
-      }
+    // Cmd (metaKey) is never ours; Alt/Option+hjkl belongs to the chrome.
+    if (e.metaKey || e.altKey) {
       clearPrefixes();
       return;
     }
 
-    if (isModOnly(e)) {
-      if (!e.altKey && key && key.toLowerCase() === "p") {
+    if (e.ctrlKey) {
+      if (!e.shiftKey && key && key.toLowerCase() === "p") {
         consume(e);
         clearPrefixes();
         openPalette();
@@ -1956,16 +1982,32 @@
       return;
     }
 
-    if (e.ctrlKey || e.metaKey || e.altKey) {
+    if (key === "Tab") {
+      // MRU switcher only on a web page with nothing focused.
+      const act = deepActiveElement();
+      const nothingFocused = !act || act === document.body || act === document.documentElement;
       clearPrefixes();
+      if (surface === "page" && nothingFocused) {
+        consume(e);
+        sendBackground({ type: "mruStep", dir: e.shiftKey ? -1 : 1 });
+      }
       return;
     }
 
-    if (key === "Tab") {
-      consume(e);
+    if (leaderPending) {
+      if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") return;
       clearPrefixes();
-      sendBackground({ type: "mruStep", dir: e.shiftKey ? -1 : 1 });
-      return;
+      if (key === "Escape") {
+        consume(e);
+        return;
+      }
+      const hit = LEADER.find((l) => l.key === key || (key.length === 1 && l.key === key.toLowerCase()));
+      if (hit) {
+        consume(e);
+        hit.run();
+        return;
+      }
+      // unmatched leader key: fall through and treat it normally.
     }
 
     if (pendingGAt && now - pendingGAt <= 800) {
@@ -2002,52 +2044,18 @@
     if (key === "g" && !e.shiftKey) {
       consume(e);
       pendingGAt = now;
-      pendingSpaceAt = 0;
       return;
     }
 
     if (key === " ") {
       consume(e);
       pendingGAt = 0;
-      if (pendingSpaceAt && now - pendingSpaceAt <= 700) {
-        pendingSpaceAt = 0;
-        openPalette();
-        return;
-      }
-      pendingSpaceAt = now;
+      leaderPending = true;
+      clearTimeout(leaderTimer);
+      clearTimeout(whichKeyTimer);
+      whichKeyTimer = setTimeout(showWhichKey, WHICH_KEY_MS);
+      leaderTimer = setTimeout(clearPrefixes, 3000);
       return;
-    }
-
-    if (pendingSpaceAt && now - pendingSpaceAt <= 800) {
-      const k = key.toLowerCase();
-      pendingSpaceAt = 0;
-      if (k === "e" || k === "h") {
-        consume(e);
-        toggleSidebar();
-        return;
-      }
-      if (k === "t") {
-        consume(e);
-        openTerminalTab();
-        return;
-      }
-      if (k === "p") {
-        consume(e);
-        openPalette();
-        return;
-      }
-      if (k === "s") {
-        consume(e);
-        runCommandLine("split");
-        return;
-      }
-      if (k === "v") {
-        consume(e);
-        runCommandLine("vsplit");
-        return;
-      }
-    } else {
-      pendingSpaceAt = 0;
     }
 
     switch (key) {
@@ -2171,6 +2179,33 @@
   }
 
   function onKeydown(e) {
+    // A held j/k must be written before ANY other key (Cmd, Alt, Shift+Esc,
+    // composition...) is looked at; chord partners are resolved here too.
+    if (insertChord && insertChord.isHeld()) {
+      const t = deepActiveElement();
+      if (!passthrough && isEditableElement(t) && !isVimUiNode(t)) {
+        if (insertChord.handle(e, t)) return;
+      } else {
+        insertChord.flush();
+      }
+    }
+    // Passthrough: Shift+Escape is the only key NIXFOX ever consumes.
+    if (
+      e.key === "Escape" &&
+      e.shiftKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      surface !== "terminal" &&
+      surface !== "sidebar"
+    ) {
+      consume(e);
+      setPassthrough(!passthrough);
+      return;
+    }
+    if (passthrough) return;
+    // Cmd is never ours (Cmd+P print, Cmd+L, ...).
+    if (e.metaKey) return;
     if (eventIsUiTarget(e)) return;
     const overlay = getOverlay();
     if (overlay) {
@@ -2320,6 +2355,7 @@
     updateMode();
   });
   connectState();
+  initPassthrough();
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initPage, { once: true });
   } else {
@@ -2347,5 +2383,7 @@
     startVisual,
     exitVisual,
     getMode: computeMode,
+    togglePassthroughSite,
+    isPassthrough: () => passthrough,
   };
 })();

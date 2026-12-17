@@ -49,7 +49,6 @@
   let paletteNotice = "";
   let paletteNormal = false;
   let paletteSavedCaret = null;
-  let paletteJAt = 0;
   let mruState = null;
   let glassOpen = false;
   let pickerOpen = false;
@@ -57,6 +56,13 @@
   let pickerFiltered = [];
   let pickerSelected = 0;
   let pickerFilter = "";
+  const Modes = window.NixfoxModes || null;
+  const paletteChord = Modes
+    ? Modes.createChord({ onJK: () => enterPaletteNormal() })
+    : null;
+  const pickerChord = Modes
+    ? Modes.createChord({ onJK: () => focusPickerRoot() })
+    : null;
   let pickerPreviewTheme = null;
   let pickerChromeTimer = 0;
   let pickerHeartbeat = 0;
@@ -166,6 +172,18 @@
   color: var(--nf-accent, #ffbb00) !important;
   font-weight: bold !important;
   font-size: 17px !important;
+}
+#nixfox-overlay-root .nf-mode-tag {
+  flex: 0 0 auto !important;
+  margin-left: 8px !important;
+  padding: 0 6px !important;
+  font-size: 11px !important;
+  letter-spacing: 0.12em !important;
+  color: var(--nf-bg, #0a0a08) !important;
+  background: var(--nf-fg-bright, #ffcc00) !important;
+}
+#nixfox-overlay-root .nf-mode-tag[data-mode="normal"] {
+  background: var(--nf-accent, #ffbb00) !important;
 }
 #nixfox-overlay-root .nf-input {
   flex: 1 1 auto !important;
@@ -748,6 +766,7 @@
     <span class="nf-prompt">&gt;</span>
     <input class="nf-input" type="text" spellcheck="false" autocomplete="off" autocapitalize="off"
            placeholder="type a command, tab, bookmark, URL or search…" />
+    <span class="nf-mode-tag" data-nf-mode-tag>INSERT</span>
   </div>
   <div class="nf-results" data-nf-results></div>
   <div class="nf-notice" data-nf-notice></div>
@@ -810,6 +829,7 @@
   <div class="nf-cs-filterbar">
     <span class="nf-cs-filterprompt">/</span>
     <input class="nf-cs-filter" data-nf-cs-filter type="text" spellcheck="false" autocomplete="off" placeholder="filter colorschemes (base16, gruvbox, nord, …)" aria-label="Filter colorschemes" />
+    <span class="nf-mode-tag" data-nf-cs-mode-tag>INSERT</span>
     <span class="nf-cs-current" data-nf-cs-current></span>
   </div>
   <div class="nf-cs-body">
@@ -931,7 +951,6 @@
       if (!paletteOpen) return;
       if (paletteNormal) {
         paletteNormal = false;
-        paletteJAt = 0;
       }
       notifyPaletteMode();
     });
@@ -1166,8 +1185,6 @@
         "live",
       ],
       ["mru-cycle", "Cycle recent tabs (MRU HUD)", "Tab"],
-      ["toggle-overlay", "Page CRT overlay: " + onoff(knobs.overlay), "live"],
-      ["toggle-flicker", "CRT flicker: " + onoff(knobs.flicker), "live"],
       ["toggle-curvature", "Curvature illusion: " + onoff(knobs.curvature), "live"],
       ["toggle-bezel", "Rounded bezel: " + onoff(knobs.bezel), "live"],
       ["toggle-power-on", "Start-page power-on: " + onoff(knobs.power_on), ""],
@@ -1184,6 +1201,16 @@
       action: id === "glass-panel" ? { type: "glass-panel" } : { type: "command", id },
     }));
     items.push(...commandItems);
+
+    items.push({
+      cat: "COMMANDS",
+      title: "Passthrough: toggle for this site",
+      subtitle: "saved per site · Shift+Esc toggles this page only (not saved)",
+      badge: "KEYS",
+      keyhint: "Shift+Esc",
+      action: { type: "passthrough-toggle" },
+      order: 5,
+    });
 
     items.push({
       cat: "THEMES",
@@ -1401,7 +1428,6 @@
     paletteOpen = true;
     paletteNormal = false;
     paletteSavedCaret = null;
-    paletteJAt = 0;
     glassOpen = false;
     backdropEl.classList.remove("nf-hidden");
     paletteEl.classList.remove("nf-hidden");
@@ -1436,7 +1462,6 @@
     paletteOpen = false;
     paletteNormal = false;
     paletteSavedCaret = null;
-    paletteJAt = 0;
     paletteNotice = "";
     if (paletteInput) paletteInput.blur();
     if (backdropEl) backdropEl.classList.add("nf-hidden");
@@ -1541,7 +1566,24 @@
     }, delayMs != null ? delayMs : 50);
   }
 
+  function updateModeTags() {
+    if (!rootEl) return;
+    const pt = rootEl.querySelector("[data-nf-mode-tag]");
+    if (pt) {
+      const m = paletteNormal ? "normal" : "insert";
+      pt.textContent = m.toUpperCase();
+      pt.setAttribute("data-mode", m);
+    }
+    const ct = rootEl.querySelector("[data-nf-cs-mode-tag]");
+    if (ct) {
+      const m = pickerFilterEl && document.activeElement === pickerFilterEl ? "insert" : "normal";
+      ct.textContent = m.toUpperCase();
+      ct.setAttribute("data-mode", m);
+    }
+  }
+
   function notifyPaletteMode() {
+    updateModeTags();
     try {
       window.dispatchEvent(new CustomEvent("nixfox-overlay-mode"));
     } catch (_e) {}
@@ -1553,64 +1595,6 @@
       e.stopPropagation();
       if (e.stopImmediatePropagation) e.stopImmediatePropagation();
     } catch (_e) {}
-  }
-
-  function canRemoveTypedPaletteJ() {
-    if (!paletteInput) return false;
-    try {
-      const v = String(paletteInput.value || "");
-      const start = paletteInput.selectionStart;
-      const end = paletteInput.selectionEnd;
-      return (
-        typeof start === "number" &&
-        typeof end === "number" &&
-        start === end &&
-        start > 0 &&
-        v.charAt(start - 1) === "j"
-      );
-    } catch (_e) {
-      return false;
-    }
-  }
-
-  function removeTypedPaletteJ() {
-    if (!paletteInput) return false;
-    try {
-      const el = paletteInput;
-      const v = String(el.value || "");
-      const start = el.selectionStart;
-      const end = el.selectionEnd;
-      if (
-        typeof start !== "number" ||
-        typeof end !== "number" ||
-        start !== end ||
-        start <= 0 ||
-        v.charAt(start - 1) !== "j"
-      ) {
-        return false;
-      }
-      const next = v.slice(0, start - 1) + v.slice(start);
-      const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
-      if (desc && desc.set) desc.set.call(el, next);
-      else el.value = next;
-      try {
-        el.setSelectionRange(start - 1, start - 1);
-      } catch (_e) {}
-      try {
-        el.dispatchEvent(
-          new InputEvent("input", {
-            bubbles: true,
-            inputType: "deleteContentBackward",
-            data: null,
-          })
-        );
-      } catch (_e2) {
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-      return true;
-    } catch (_e) {
-      return false;
-    }
   }
 
   function focusPaletteInput(restoreCaret) {
@@ -1651,7 +1635,6 @@
   function enterPaletteNormal() {
     if (!paletteOpen || !paletteInput) return;
     paletteNormal = true;
-    paletteJAt = 0;
     try {
       paletteSavedCaret = {
         start: paletteInput.selectionStart,
@@ -1670,7 +1653,6 @@
   function enterPaletteInsert() {
     if (!paletteOpen) return;
     paletteNormal = false;
-    paletteJAt = 0;
     focusPaletteInput(true);
     notifyPaletteMode();
   }
@@ -1745,6 +1727,7 @@
   }
 
   function handlePaletteNormalKey(e) {
+    if (e.metaKey) return; // Cmd is never ours
     const key = e.key;
     consumePaletteEvent(e);
     if (key === "Escape") {
@@ -1759,7 +1742,7 @@
       key === "j" ||
       key === "ArrowDown" ||
       (key === "Tab" && !e.shiftKey) ||
-      ((e.ctrlKey || e.metaKey) && !e.altKey && (key === "n" || key === "j"))
+      (e.ctrlKey && !e.altKey && (key === "n" || key === "j"))
     ) {
       movePaletteSelection(1);
       return;
@@ -1768,7 +1751,7 @@
       key === "k" ||
       key === "ArrowUp" ||
       (key === "Tab" && e.shiftKey) ||
-      ((e.ctrlKey || e.metaKey) && !e.altKey && (key === "p" || key === "k"))
+      (e.ctrlKey && !e.altKey && (key === "p" || key === "k"))
     ) {
       movePaletteSelection(-1);
       return;
@@ -1793,7 +1776,7 @@
       enterPaletteInsert();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && key === "u") {
+    if (e.ctrlKey && !e.altKey && key === "u") {
       if (paletteInput) {
         paletteInput.value = "";
         paletteQuery = "";
@@ -1820,6 +1803,7 @@
     const target = e.target;
     if (target === paletteInput) return;
     if (rootEl && target && target.nodeType === 1 && rootEl.contains(target)) return;
+    if (e.metaKey) return;
     if (e.key === "Escape") {
       consumePaletteEvent(e);
       closePalette();
@@ -1828,7 +1812,7 @@
     consumePaletteEvent(e);
     focusPaletteInput(false);
     if (e.ctrlKey || e.metaKey || e.altKey) {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "u") {
+      if (e.ctrlKey && !e.altKey && e.key === "u") {
         if (paletteInput) {
           paletteInput.value = "";
           paletteQuery = "";
@@ -1881,56 +1865,17 @@
   function onInputKeydown(e) {
     if (!paletteOpen) return;
     const key = e.key;
-    const now = performance.now();
-    const pendingJ = paletteJAt;
-    if (
-      key !== "j" ||
-      e.ctrlKey ||
-      e.metaKey ||
-      e.altKey ||
-      e.shiftKey ||
-      e.repeat ||
-      e.isComposing
-    ) {
-      paletteJAt = 0;
-    }
+    // Held-j chord (shared engine): jk -> palette NORMAL, nothing typed-then-deleted.
+    if (paletteChord && paletteChord.handle(e, paletteInput)) return;
     if (key === "Escape") {
-      paletteJAt = 0;
       e.preventDefault();
       e.stopPropagation();
       closePalette();
       return;
     }
-    if (
-      key === "j" &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      !e.altKey &&
-      !e.shiftKey &&
-      !e.repeat &&
-      !e.isComposing
-    ) {
-      paletteJAt = now;
-      // Let the j insert normally; a following k within CHORD_MS removes it.
+    if (e.metaKey) {
+      // Cmd is never ours.
       e.stopPropagation();
-      return;
-    }
-    if (
-      key === "k" &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      !e.altKey &&
-      !e.shiftKey &&
-      !e.isComposing &&
-      pendingJ &&
-      now - pendingJ <= 200 &&
-      canRemoveTypedPaletteJ()
-    ) {
-      paletteJAt = 0;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-      if (removeTypedPaletteJ()) enterPaletteNormal();
       return;
     }
     if (key === "ArrowDown" || (key === "Tab" && !e.shiftKey) || (key === "n" && e.ctrlKey) || (key === "j" && e.ctrlKey)) {
@@ -1993,6 +1938,13 @@
     if (action.type === "glass-panel") {
       closePalette();
       openGlass();
+      return;
+    }
+    if (action.type === "passthrough-toggle") {
+      closePalette();
+      if (window.NixfoxVim && window.NixfoxVim.togglePassthroughSite) {
+        window.NixfoxVim.togglePassthroughSite();
+      }
       return;
     }
     if (action.type === "colorscheme-picker") {
@@ -2362,7 +2314,7 @@
     renderPickerListDom();
     updatePickerSelection(true);
     applyPickerPreview(pickerThemes[pickerSelected]);
-    focusPickerRoot();
+    focusPickerFilter();
     startPickerHeartbeat();
     notifyPaletteMode();
   }
@@ -2467,6 +2419,13 @@
   }
 
   function onPickerWindowKeydown(e) {
+    // Any key (Cmd, commit...) writes a held j/k first.
+    if (pickerChord && e.target === pickerFilterEl && !pickerCommitting) {
+      if (pickerChord.handle(e, pickerFilterEl)) return;
+    } else if (pickerChord) {
+      pickerChord.flush();
+    }
+    if (e.metaKey) return; // Cmd is never ours
     if (pickerCommitting) {
       consumePaletteEvent(e);
       return;
@@ -2547,7 +2506,8 @@
       selectPickerIndex(pickerFiltered.length ? pickerFiltered.length - 1 : 0, { scroll: true });
       return;
     }
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && (key === "/" || key === "f")) {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && (key === "/" || key === "i" || key === "f")) {
+      consumePaletteEvent(e);
       focusPickerFilter();
       return;
     }
