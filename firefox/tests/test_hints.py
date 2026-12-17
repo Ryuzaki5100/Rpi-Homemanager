@@ -286,7 +286,7 @@ def test_page_cannot_see_hint_labels(nixfox_loaded, driver, site, site_x):
     d = open_hints(d)
     assert len(hint_tags(d)) >= 2
     seen = d.execute_script("""
-      var host = document.getElementById('nf-vim-hints');
+      var host = document.getElementById('nixfox-vim-root');
       return {
         byClass: document.querySelectorAll('.nf-vim-hint').length,
         all: Array.from(document.querySelectorAll('*')).filter(e => /nf-vim-hint\\b/.test(String(e.className))).length,

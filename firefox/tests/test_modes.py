@@ -7,7 +7,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 
-from conftest import hint_tags, ov_find, ov_js
+from conftest import hint_tags, ov_find, ov_js, vim_js
 
 EXT_ID = "nixfox@ryuzaki.dev"
 
@@ -17,8 +17,8 @@ def inputs(nixfox_loaded, page):
     d = page("inputs.html")
     WebDriverWait(d, 10).until(lambda x: x.execute_script(
         "return document.readyState==='complete' && !!document.getElementById('inp')"))
-    WebDriverWait(d, 10).until(lambda x: x.execute_script(
-        "var m=document.getElementById('nf-vim-mode');return !!m && m.textContent==='NORMAL'"))
+    WebDriverWait(d, 10).until(lambda x: vim_js(x, 
+        "var m=arguments[0].getElementById('nf-vim-mode');return !!m && m.textContent==='NORMAL'"))
     d.execute_script("document.getElementById('inp').value='';"
                      "document.getElementById('ce').textContent='';"
                      "document.getElementById('ta').value='';")
@@ -39,7 +39,7 @@ def j_events(d):
 
 
 def mode(d):
-    return d.execute_script("var m=document.getElementById('nf-vim-mode');return m&&m.textContent")
+    return vim_js(d, "var m=arguments[0].getElementById('nf-vim-mode');return m&&m.textContent")
 
 
 def keys(d, *seq, gap=0.05):
@@ -75,8 +75,8 @@ def selected_index(d):
 
 
 def cmd_open(d):
-    return d.execute_script(
-        "return !document.getElementById('nf-vim-cmdwrap').classList.contains('nf-vim-hidden')")
+    return vim_js(d, 
+        "return !arguments[0].getElementById('nf-vim-cmdwrap').classList.contains('nf-vim-hidden')")
 
 
 def open_palette(d):
@@ -138,8 +138,8 @@ def test_textarea_jl_opens_command_bar(inputs):
 def test_kj_bookmarks_page(nixfox_loaded, driver, site):
     url = f"{site}/inputs.html?kj={int(time.time())}"
     driver.get(url)
-    WebDriverWait(driver, 10).until(lambda x: x.execute_script(
-        "return !!document.getElementById('nf-vim-mode')"))
+    WebDriverWait(driver, 10).until(lambda x: vim_js(x, 
+        "return !!arguments[0].getElementById('nf-vim-mode')"))
     time.sleep(0.5)
     el = driver.find_element(By.ID, "inp")
     el.click()
@@ -207,7 +207,7 @@ def test_command_bar_jk(inputs):
     keys(inputs, "ab", "j", "k")
     time.sleep(0.3)
     assert not cmd_open(inputs)
-    assert "j" not in inputs.execute_script("return document.getElementById('nf-vim-cmdinput').value")
+    assert "j" not in vim_js(inputs, "return arguments[0].getElementById('nf-vim-cmdinput').value")
 
 
 # ---- Cmd / Tab / Alt -------------------------------------------------------
@@ -237,7 +237,7 @@ def test_tab_with_nothing_focused_is_mru(inputs):
     keys(inputs, Keys.TAB)
     time.sleep(0.3)
     # MRU consumed Tab: focus did not move to the first input.
-    assert inputs.execute_script("return document.activeElement===document.body")
+    assert vim_js(inputs, "return document.activeElement===document.body")
 
 
 def test_alt_l_inserts_nothing(inputs):
@@ -254,17 +254,17 @@ def test_which_key_popup(inputs):
     focus_page(inputs)
     keys(inputs, " ")
     time.sleep(0.7)
-    txt = inputs.execute_script(
-        "var w=document.getElementById('nf-vim-whichkey');"
+    txt = vim_js(inputs, 
+        "var w=arguments[0].getElementById('nf-vim-whichkey');"
         "return w && !w.classList.contains('nf-vim-hidden') ? w.textContent : null")
     assert txt, "which-key popup not shown"
-    rows = inputs.execute_script(
-        "return Array.from(document.querySelectorAll('#nf-vim-whichkey .nf-vim-wk-row b')).map(b=>b.textContent)")
+    rows = vim_js(inputs, 
+        "return Array.from(arguments[0].querySelectorAll('#nf-vim-whichkey .nf-vim-wk-row b')).map(b=>b.textContent)")
     assert "e" in rows and "h" in rows
     keys(inputs, Keys.ESCAPE)
     time.sleep(0.2)
-    assert inputs.execute_script(
-        "return document.getElementById('nf-vim-whichkey').classList.contains('nf-vim-hidden')")
+    assert vim_js(inputs, 
+        "return arguments[0].getElementById('nf-vim-whichkey').classList.contains('nf-vim-hidden')")
 
 
 # ---- passthrough -----------------------------------------------------------
@@ -303,8 +303,8 @@ def test_passthrough_site_list(nixfox_loaded, driver, site):
     _ext_storage_set(driver, {"127.0.0.1": True})
     try:
         driver.get(f"{site}/inputs.html")
-        WebDriverWait(driver, 10).until(lambda x: x.execute_script(
-            "var m=document.getElementById('nf-vim-mode');return !!m && m.textContent==='PASS'"))
+        WebDriverWait(driver, 10).until(lambda x: vim_js(x, 
+            "var m=arguments[0].getElementById('nf-vim-mode');return !!m && m.textContent==='PASS'"))
     finally:
         _ext_storage_set(driver, {})
         driver.get(f"{site}/inputs.html")

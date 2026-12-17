@@ -7,7 +7,7 @@ import pytest
 from selenium.webdriver import ActionChains
 from selenium.webdriver.common.by import By
 
-from conftest import HERE
+from conftest import HERE, vim_js
 
 AUTOCONFIG = HERE.parent / "live-chrome-autoconfig.js"
 
@@ -29,8 +29,8 @@ def inputs(nixfox_loaded, page):
     from selenium.webdriver.support.ui import WebDriverWait
     WebDriverWait(d, 10).until(lambda x: x.execute_script(
         "return document.readyState==='complete' && !!document.getElementById('inp')"))
-    WebDriverWait(d, 10).until(lambda x: x.execute_script(
-        "var m=document.getElementById('nf-vim-mode');return !!m && m.textContent==='NORMAL'"))
+    WebDriverWait(d, 10).until(lambda x: vim_js(x, 
+        "var m=arguments[0].getElementById('nf-vim-mode');return !!m && m.textContent==='NORMAL'"))
     time.sleep(0.5)
     return d
 

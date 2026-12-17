@@ -19,7 +19,7 @@ from selenium.webdriver import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 
-from conftest import TEST_ADDON_ID, ov_find, ov_js
+from conftest import TEST_ADDON_ID, ov_find, ov_js, vim_js
 
 EXT_ID = "nixfox@ryuzaki.dev"
 HERE = Path(__file__).parent
@@ -359,8 +359,8 @@ def test_synthetic_events_cannot_open_ui(driver, site, amo):
     time.sleep(0.6)
     assert not view_open(d)
     assert not ov_js(d, "var p=arguments[0].querySelector('.nf-palette');return !!p&&!p.classList.contains('nf-hidden')")
-    assert d.execute_script(
-        "return !document.getElementById('nf-vim-cmdwrap') || document.getElementById('nf-vim-cmdwrap').classList.contains('nf-vim-hidden')")
+    assert vim_js(d, 
+        "return !arguments[0].getElementById('nf-vim-cmdwrap') || arguments[0].getElementById('nf-vim-cmdwrap').classList.contains('nf-vim-hidden')")
 
 
 def test_synthetic_events_cannot_install_remove_toggle(view, amo, ext_dotfiles):

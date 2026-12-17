@@ -7,6 +7,8 @@ import time
 from pathlib import Path
 
 import pytest
+
+from conftest import vim_js
 from PIL import Image
 
 EXT_ID = "nixfox@ryuzaki.dev"
@@ -229,9 +231,9 @@ def test_tree_keys_a_d_help_q(tree, site):
 
 def test_statusbar_mode_colors(idepage):
     d = idepage
-    assert wait(lambda: d.execute_script("return !!document.getElementById('nf-vim-mode')"))
-    colors = d.execute_script("""
-      const m = document.getElementById('nf-vim-mode'), out = {};
+    assert wait(lambda: vim_js(d, "return !!arguments[0].getElementById('nf-vim-mode')"))
+    colors = vim_js(d, """
+      const m = arguments[0].getElementById('nf-vim-mode'), out = {};
       for (const k of ['normal','insert','visual','hint','pass','command']) {
         m.setAttribute('data-mode', k);
         out[k] = getComputedStyle(m).backgroundColor;
@@ -240,14 +242,14 @@ def test_statusbar_mode_colors(idepage):
       return out;""")
     assert len(set(colors.values())) == 6, colors
     shot(d, "statusbar-insert")
-    d.execute_script("document.getElementById('nf-vim-mode').setAttribute('data-mode','normal')")
+    vim_js(d, "arguments[0].getElementById('nf-vim-mode').setAttribute('data-mode','normal')")
 
 
 def test_fonts_ui_vs_content(idepage, uuid):
     d = idepage
     page_font = d.execute_script("return getComputedStyle(document.getElementById('p')).fontFamily")
     assert "JetBrains" not in page_font, page_font
-    sb = d.execute_script("var s=getComputedStyle(document.getElementById('nf-vim-statusbar'));return [s.fontFamily,s.fontWeight]")
+    sb = vim_js(d, "var s=getComputedStyle(arguments[0].getElementById('nf-vim-statusbar'));return [s.fontFamily,s.fontWeight]")
     assert sb[0].replace('"', "").startswith("JetBrains Mono") and int(sb[1]) >= 500, sb
     for sel in ("#nixfox-bufferline", "#urlbar", "#main-window"):
         fam, wt = chrome(d, "var s=getComputedStyle(document.querySelector(arguments[0]));return [s.fontFamily,s.fontWeight]", sel)
@@ -305,14 +307,14 @@ def test_bufferline_active_contrast(idepage):
 
 
 def ruler(d):
-    return d.execute_script("return document.getElementById('nf-vim-scroll').textContent")
+    return vim_js(d, "return arguments[0].getElementById('nf-vim-scroll').textContent")
 
 
 def test_scroll_ruler(driver, page):
     d = driver
     d.set_window_size(1100, 720)
     page("tall.html")
-    assert wait(lambda: d.execute_script("return !!document.getElementById('nf-vim-scroll')"))
+    assert wait(lambda: vim_js(d, "return !!arguments[0].getElementById('nf-vim-scroll')"))
     assert wait(lambda: ruler(d) == "Top"), ruler(d)
     d.execute_script("const de=document.scrollingElement; de.scrollTop=(de.scrollHeight-de.clientHeight)/2")
     assert wait(lambda: ruler(d) in ("49%", "50%", "51%")), ruler(d)
@@ -324,7 +326,7 @@ def test_scroll_ruler(driver, page):
 
 def test_o_opens_address_prompt(idepage):
     d = idepage
-    assert wait(lambda: d.execute_script("return !!document.getElementById('nf-vim-mode')"))
+    assert wait(lambda: vim_js(d, "return !!arguments[0].getElementById('nf-vim-mode')"))
     d.execute_script("document.activeElement && document.activeElement.blur()")
     ok = False
     for _ in range(3):  # real keys depend on window focus; retry once focus settles
@@ -349,5 +351,5 @@ def test_o_opens_address_prompt(idepage):
 def test_insert_shot(idepage):
     d = idepage
     d.execute_script("document.getElementById('in').focus()")
-    assert wait(lambda: d.execute_script("return document.getElementById('nf-vim-mode').textContent") == "INSERT")
+    assert wait(lambda: vim_js(d, "return arguments[0].getElementById('nf-vim-mode').textContent") == "INSERT")
     shot(d, "ide2-insert")

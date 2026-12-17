@@ -102,7 +102,7 @@
       ],
       "css": [
         "shared/page-effects.css",
-        "shared/vim.css"
+        "shared/vim-page.css"
       ],
       "run_at": "document_start",
       "all_frames": false

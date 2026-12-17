@@ -14,7 +14,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 
-from conftest import HERE
+from conftest import HERE, vim_js
 
 EXT_ID = "nixfox@ryuzaki.dev"
 SCRIPTS = HERE.parent.parent / "scripts"
@@ -56,8 +56,8 @@ def open_inputs(page):
     d = page("inputs.html")
     WebDriverWait(d, 10).until(lambda x: x.execute_script(
         "return document.readyState==='complete' && !!document.getElementById('inp')"))
-    WebDriverWait(d, 10).until(lambda x: x.execute_script(
-        "var m=document.getElementById('nf-vim-mode');return !!m && m.textContent==='NORMAL'"))
+    WebDriverWait(d, 10).until(lambda x: vim_js(x, 
+        "var m=arguments[0].getElementById('nf-vim-mode');return !!m && m.textContent==='NORMAL'"))
     time.sleep(0.3)
     return d
 
@@ -229,7 +229,7 @@ def open_terminal(d, uuid):
 
 
 def badge(d):
-    return d.execute_script("var m=document.getElementById('nf-vim-mode');return m && m.textContent")
+    return vim_js(d, "var m=arguments[0].getElementById('nf-vim-mode');return m && m.textContent")
 
 
 def pty_text(d):

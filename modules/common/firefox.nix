@@ -348,7 +348,7 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     }};
   '';
 
-  # Extension pages share this one-rule stylesheet (imported by shared/vim.css).
+  # Extension pages share this one-rule stylesheet (imported by shared/vim-page.css).
   fontCss = pkgs.writeText "nixfox-font.css" ''
     :root { --nf-font-family: ${fontStack}; --nf-font-weight: ${toString cfg.font.weight}; }
   '';

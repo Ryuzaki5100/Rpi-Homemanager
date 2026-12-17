@@ -118,7 +118,16 @@
   // UI: mode badge, command bar, hints, toast
   // -----------------------------------------------------------------------
 
-  let rootEl = null;
+  // Everything vim.js renders lives in a CLOSED shadow root under one opaque
+  // host (#nixfox-vim-root): the page can neither read nor observe the status
+  // text, the ':' bar contents, which-key or toasts. Events from inside reach
+  // document level retargeted to the host, so a window-level capture gate
+  // (installUiGate) handles AND swallows them before any page listener.
+  let hostEl = null; // opaque host in the page DOM
+  let shadowEl = null; // closed shadow root
+  let rootEl = null; // #nf-root wrapper inside the shadow
+  let cmdChord = null;
+  let uiCssPromise = null;
   let modeEl = null;
   let statusContextEl = null;
   let themeEl = null;
@@ -150,13 +159,43 @@
   let compItems = [];
   let compSelected = 0;
 
+  const HOST_CSS =
+    "position:fixed!important;inset:0!important;z-index:2147483646!important;" +
+    "display:block!important;width:auto!important;height:auto!important;" +
+    "margin:0!important;padding:0!important;border:0!important;" +
+    "background:none!important;pointer-events:none!important;opacity:1!important;" +
+    "transform:none!important;filter:none!important;clip-path:none!important;" +
+    "overflow:visible!important;float:none!important;";
+
+  function loadUiCss() {
+    if (!uiCssPromise) {
+      uiCssPromise = fetch(browser.runtime.getURL("shared/vim.css"))
+        .then((r) => r.text())
+        .catch(() => "");
+    }
+    return uiCssPromise;
+  }
+
   function ensureUi() {
-    if (rootEl && rootEl.isConnected) return rootEl;
+    if (hostEl && hostEl.isConnected) return hostEl;
     const parent = document.documentElement;
     if (!parent) return null;
+    hostEl = document.createElement("div");
+    hostEl.id = "nixfox-vim-root";
+    hostEl.setAttribute("data-nixfox-ui", "1");
+    hostEl.style.cssText = HOST_CSS;
+    shadowEl = hostEl.attachShadow({ mode: "closed" });
     rootEl = document.createElement("div");
-    rootEl.id = "nixfox-vim-root";
-    rootEl.setAttribute("data-nixfox-ui", "1");
+    rootEl.id = "nf-root";
+    rootEl.setAttribute("data-nixfox-surface", surface);
+    rootEl.style.visibility = "hidden"; // until the stylesheet is in (no unstyled flash)
+    const styleEl = document.createElement("style");
+    shadowEl.appendChild(styleEl);
+    shadowEl.appendChild(rootEl);
+    loadUiCss().then((css) => {
+      styleEl.textContent = css;
+      rootEl.style.visibility = "";
+    });
     rootEl.innerHTML =
       '<div class="nf-vim-statusbar" id="nf-vim-statusbar">' +
       '<span class="nf-vim-mode" id="nf-vim-mode" data-mode="normal">NORMAL</span>' +
@@ -179,7 +218,7 @@
       '<span class="nf-vim-cmdstatus" id="nf-vim-cmdstatus"></span>' +
       "</div>" +
       "</div>";
-    parent.appendChild(rootEl);
+    parent.appendChild(hostEl);
     modeEl = rootEl.querySelector("#nf-vim-mode");
     statusContextEl = rootEl.querySelector("#nf-vim-context");
     themeEl = rootEl.querySelector("#nf-vim-theme");
@@ -210,32 +249,85 @@
     if (cmdInputEl) {
       if (Modes) {
         // jk / jl leave the ':' bar (back to normal); typed text is never mangled.
-        Modes.attach(cmdInputEl, {
+        // Driven from the window gate (events never reach the input itself).
+        cmdChord = Modes.createChord({
           onJK: () => closeCommandBar(),
         });
       }
-      cmdInputEl.addEventListener("keydown", onCmdInputKeydown, true);
-      cmdInputEl.addEventListener("input", () => {
-        compSelected = 0;
-        renderCompletions();
-      });
-      cmdInputEl.addEventListener("blur", () => {
-        // Clicking elsewhere should dismiss the bar if focus really moved out.
-        setTimeout(() => {
-          if (commandOpen && document.activeElement !== cmdInputEl) {
-            const active = deepActiveElement();
-            if (!active || active === document.body || active === document.documentElement) {
-              closeCommandBar();
-            }
-          }
-        }, 0);
-      });
     }
     if (!statePayload && window.__nixfoxCachedPayload) statePayload = window.__nixfoxCachedPayload;
     setModeBadge(computeMode());
     renderStatusInfo();
     renderStatusContext();
-    return rootEl;
+    return hostEl;
+  }
+
+  // Window-level CAPTURE gate for events whose target is our host (i.e. coming
+  // from inside the closed shadow). Registered at document_start, before any
+  // page script, and swallows them so pages never see typed keys / text.
+  function installUiGate() {
+    const swallowOnly = [
+      "keyup", "keypress", "beforeinput", "textInput",
+      "compositionstart", "compositionupdate", "compositionend",
+    ];
+    const kill = (e) => {
+      try {
+        e.stopImmediatePropagation();
+        e.stopPropagation();
+      } catch (_e) {}
+    };
+    // Keys whose keydown we took from the bar: their keyup (which may land on
+    // the page once the bar closed, e.g. Escape/Enter) is swallowed too.
+    const downKeys = new Set();
+    const gate = (e) => {
+      if (e.type === "keyup" && downKeys.has(e.key) && e.isTrusted) {
+        downKeys.delete(e.key);
+        kill(e);
+        return;
+      }
+      if (!hostEl || e.target !== hostEl) return;
+      switch (e.type) {
+        case "keydown":
+          if (e.isTrusted) downKeys.add(e.key);
+          if (!cmdChord || !cmdInputEl || !cmdChord.handle(e, cmdInputEl)) onCmdInputKeydown(e);
+          break;
+        case "input":
+          if (e.isTrusted) {
+            compSelected = 0;
+            renderCompletions();
+          }
+          break;
+        case "focusin":
+        case "focus":
+          if (e.type === "focusin") updateMode();
+          break;
+        case "focusout":
+          if (cmdChord) cmdChord.flush(true);
+          setTimeout(updateMode, 0);
+          break;
+        case "blur":
+          // Clicking elsewhere should dismiss the bar if focus really moved out.
+          setTimeout(() => {
+            if (commandOpen && innerActiveEl() !== cmdInputEl) {
+              const active = deepActiveElement();
+              if (!active || active === document.body || active === document.documentElement) {
+                closeCommandBar();
+              }
+            }
+          }, 0);
+          break;
+        default:
+          break;
+      }
+      kill(e);
+    };
+    for (const t of ["keydown", "input", "focusin", "focusout", "focus", "blur"].concat(swallowOnly)) {
+      window.addEventListener(t, gate, true);
+    }
+  }
+
+  function innerActiveEl() {
+    return shadowEl ? shadowEl.activeElement : null;
   }
 
   // -----------------------------------------------------------------------
@@ -2507,6 +2599,7 @@
   // Boot
   // -----------------------------------------------------------------------
 
+  installUiGate();
   if (surface === "page" || surface === "start" || surface === "extension") {
     window.addEventListener("keydown", onKeydown, true);
   } else if (surface === "terminal") {

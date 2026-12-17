@@ -1,0 +1,18 @@
+/* NIXFOX vim layer: PAGE-LEVEL rules only. The vim UI itself lives in a
+ * closed shadow root and is styled by vim.css (fetched into the shadow). */
+@import url("font.css");
+
+:root {
+  --nf-vim-statusbar-h: 24px;
+}
+
+/* Extension pages hide their content until boot.js/page scripts hydrate the
+ * real palette (no build-time orange flash). */
+html.nf-boot {
+  background-color: var(--nf-bg, #0a0a08) !important;
+}
+html.nf-boot body,
+html.nf-boot #nixfox-vim-root,
+html.nf-boot #nixfox-overlay-root {
+  visibility: hidden !important;
+}

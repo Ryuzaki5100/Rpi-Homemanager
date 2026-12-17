@@ -7,7 +7,7 @@ from selenium.webdriver import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 
-from conftest import SOLID, hint_tags, ov_find, ov_js
+from conftest import SOLID, hint_tags, ov_find, ov_js, vim_js
 
 
 @pytest.fixture
@@ -23,7 +23,7 @@ def inputs(nixfox_loaded, page):
 
 
 def mode(d):
-    return d.execute_script("var m=document.getElementById('nf-vim-mode');return m&&m.textContent")
+    return vim_js(d, "var m=arguments[0].getElementById('nf-vim-mode');return m&&m.textContent")
 
 
 def chord(d, el, a, b, gap=0.05):
@@ -32,7 +32,7 @@ def chord(d, el, a, b, gap=0.05):
 
 
 def test_extension_loaded(nixfox_loaded, driver):
-    assert driver.execute_script("return !!document.getElementById('nf-vim-statusbar')")
+    assert vim_js(driver, "return !!arguments[0].getElementById('nf-vim-statusbar')")
 
 
 def test_jk_input_removes_j_and_normal_mode(inputs):
@@ -48,8 +48,8 @@ def test_jl_opens_command_bar(inputs):
     chord(inputs, el, "j", "l")
     time.sleep(0.2)
     assert el.get_attribute("value") == ""
-    assert inputs.execute_script(
-        "return !document.getElementById('nf-vim-cmdwrap').classList.contains('nf-vim-hidden')")
+    assert vim_js(inputs, 
+        "return !arguments[0].getElementById('nf-vim-cmdwrap').classList.contains('nf-vim-hidden')")
 
 
 def test_slow_j_then_x_keeps_text(inputs):
@@ -234,3 +234,74 @@ def test_palette_enter_immediately_runs_filtered_result(inputs):
             d.switch_to.window(h)
             d.close()
         d.switch_to.window(sorted(handles)[0] if len(handles) == 1 else list(handles)[0])
+
+
+# --- sealed vim UI (closed shadow root on #nixfox-vim-root) ---
+def test_page_cannot_see_vim_ui_or_command_text(inputs):
+    d = inputs
+    time.sleep(1.0)
+    d.execute_script("""
+      window.__spy = [];
+      new MutationObserver(function(ms){
+        ms.forEach(function(m){
+          var t = m.target, added = Array.from(m.addedNodes||[]).map(function(n){return n.textContent||''}).join('|');
+          window.__spy.push('mut:'+m.type+':'+m.attributeName+':'+(t.textContent||'').slice(0,300)+':'+added+':'+(m.oldValue||''));
+        });
+      }).observe(document.documentElement, {subtree:true, childList:true, attributes:true,
+        characterData:true, attributeOldValue:true, characterDataOldValue:true});
+      ['keydown','keyup','keypress','input','beforeinput','textInput','compositionupdate'].forEach(function(t){
+        [window, document].forEach(function(tg){
+          [true, false].forEach(function(cap){
+            tg.addEventListener(t, function(e){
+              window.__spy.push('ev:'+t+':'+e.key+':'+e.data+':'+(e.target && e.target.value)+':'+(e.target && e.target.id));
+            }, cap);
+          });
+        });
+      });""")
+    d.execute_script("document.activeElement && document.activeElement.blur();"
+                     "document.body.tabIndex=-1;document.body.focus();")
+    time.sleep(0.3)
+    ActionChains(d).send_keys(":").perform()
+    assert wait_until(lambda: cmd_is_open(d))
+    d.execute_script("window.__spy.length = 0")  # only what happens while the bar is open
+    ActionChains(d).send_keys("echo secret123").perform()
+    time.sleep(0.5)
+    assert vim_js(d, "return arguments[0].getElementById('nf-vim-cmdinput').value") == "echo secret123"
+    # completions render inside the shadow, never in the page
+    ActionChains(d).send_keys(Keys.ESCAPE).perform()
+    time.sleep(0.5)
+    assert not cmd_is_open(d)
+    spy = d.execute_script("return window.__spy.join('\\n')")
+    assert "secret" not in spy and "123" not in spy, spy
+    assert not [l for l in spy.split("\n") if l.startswith("ev:")], spy
+    state = d.execute_script("""
+      var host = document.getElementById('nixfox-vim-root');
+      return {
+        found: document.querySelectorAll('#nf-vim-statusbar, #nf-vim-mode, #nf-vim-whichkey, [id^=nf-vim]').length,
+        hosts: document.querySelectorAll('#nixfox-vim-root').length,
+        shadow: String(host.shadowRoot), kids: host.children.length,
+        text: host.textContent, inner: host.innerText, html: host.innerHTML,
+        body: document.documentElement.outerHTML.indexOf('nf-vim-mode')
+      };""")
+    assert state["found"] == 0 and state["hosts"] == 1, state
+    assert state["shadow"] == "null" and state["kids"] == 0, state
+    assert state["text"] == "" and state["inner"] == "" and state["html"] == "", state
+    assert state["body"] == -1, state
+    ctx = vim_js(d, "return arguments[0].getElementById('nf-vim-context').textContent")
+    assert "127.0.0.1" in ctx, ctx  # status text exists, but only inside the shadow
+
+
+def cmd_is_open(d):
+    return vim_js(d, "return !arguments[0].getElementById('nf-vim-cmdwrap').classList.contains('nf-vim-hidden')")
+
+
+def wait_until(fn, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            if fn():
+                return True
+        except Exception:
+            pass
+        time.sleep(0.1)
+    return False

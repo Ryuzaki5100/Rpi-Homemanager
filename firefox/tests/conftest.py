@@ -262,14 +262,27 @@ def driver(tmp_path_factory, ext_dotfiles):
     d.quit()
 
 
+def vim_root(d):
+    """The vim UI (status bar, ':' bar, which-key, toast, hints) lives in a
+    CLOSED shadow root on #nixfox-vim-root; WebDriver can still reach it."""
+    host = d.find_elements("id", "nixfox-vim-root")
+    return host[0].shadow_root if host else None
+
+
+def vim_js(d, js, *args):
+    """execute_script with the vim shadow root as arguments[0] (extra args
+    follow as arguments[1:]). getElementById/querySelector work on it."""
+    return d.execute_script(js, vim_root(d), *args)
+
+
 def hint_tags(d):
-    """Hint labels live in a CLOSED shadow root; WebDriver can still reach it.
+    """Hint labels live in a CLOSED shadow root nested in the vim shadow root.
     Returns [[text, cx, cy, left, top, right, bottom], ...] (top-frame coords)."""
     try:
-        host = d.find_elements("id", "nf-vim-hints")
-        if not host:
+        outer = vim_root(d)
+        if outer is None:
             return []
-        sr = host[0].shadow_root
+        sr = outer.find_element("css selector", "#nf-vim-hints").shadow_root
     except Exception:
         return []
     return d.execute_script(
