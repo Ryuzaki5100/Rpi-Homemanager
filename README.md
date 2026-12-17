@@ -258,7 +258,7 @@ dotfiles/
     ├── learnharness/     # OpenCode skill: read local teaching/practice records and the graph
     ├── learnharness-plugins/ # OpenCode skill: portable LearnHarness plugin-authoring bundle
     ├── manga-merger/      # OpenCode skill: merge manga image folders into a fixed-layout EPUB
-    ├── orchestrate/       # Cross-harness 10-80-10 loop: plan/review on the session model, delegate 80%
+    ├── orchestrate/       # Cross-harness 10-80-10 loop: Opus plans/reviews, Sonnet builds, Haiku searches; report/audit modes
     ├── pebble-app/        # OpenCode skill: orchestrate a Pebble watchface/watchapp build
     ├── pebble-core/       # OpenCode skill: shared Pebble platform/docs/sample references
     ├── pebble-sdk-setup/  # OpenCode skill: Nix SDK, QEMU, and environment verification
@@ -934,6 +934,8 @@ The wobble/displacement, bloom, grain and lens stages run per pixel and dominate
 OpenCode skills are stored in `skills/` and auto-deployed to `~/.config/opencode/skills/<name>/` by the [`opencode.nix`](#opencodenix) module — every file in a skill directory is symlinked recursively, so a lean router `SKILL.md` can route to on-demand companions (`GUIDE.md`, `references/*.md`, `templates/`, `scripts/`) without bloating the always-loaded context.
 
 The same tree is deployed to `~/.claude/skills/` by [`claude-code.nix`](#claude-codenix). `SKILL.md` is the agentskills.io format both tools implement, so nothing is duplicated: run `/update-docs`, `/orchestrate`, … in Claude Code, or ask for the skill by name in OpenCode. Because OpenCode turns commands rather than skills into slash commands, `/orchestrate` also has a thin OpenCode command wrapper (`skills/orchestrate/commands/orchestrate.md`, deployed by `modules/common/orchestrate.nix`) that loads the global `orchestrate` skill.
+
+`/orchestrate` (adapted from fable-for-cheap) also ships its worker tiers as user-level Claude Code agents in `skills/orchestrate/agents/`, deployed by `orchestrate.nix`: `loop-scout` (Haiku, read-only search/read), `loop-chore` (Haiku, exact-spec chores), `loop-builder` (Sonnet, the code tier), `loop-expert` (Opus, diagnosis only) and `loop-reviewer` (Opus, read-only review). They are only used by the loop; the built-in `Explore` and the global `CLAUDE.md` are untouched. `/orchestrate report [--days N|--all]` prints spend per model from local transcripts (`scripts/spend.js`), and `/orchestrate audit` checks the setup for wasted spend without changing anything.
 
 ### Naming convention
 
