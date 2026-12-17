@@ -22,6 +22,10 @@ let observer = null;
 
 const fail = e => ({ ok: false, error: String((e && e.message) || e) });
 
+function testMode() {
+  try { return Services.prefs.getBoolPref("nixfox.test.allowLoopbackInstall", false); } catch (_e) { return false; }
+}
+
 function getWin() {
   return Services.wm.getMostRecentWindow("navigator:browser");
 }
@@ -950,13 +954,26 @@ this.nixfox = class extends ExtensionAPI {
           applyChromeCss();
           return { ok: true };
         }),
-        installAddon: guard(async url => {
-          // Test-only: a loopback fixture server may serve the XPI when the
-          // test harness sets this pref (never set in a real profile).
-          const loopbackOk = /^http:\/\/127\.0\.0\.1:\d+\//.test(url) &&
-            Services.prefs.getBoolPref("nixfox.test.allowLoopbackInstall", false);
-          if (!/^https:\/\//i.test(url) && !loopbackOk) return { ok: false, error: "https url required" };
-          const install = await AddonManager.getInstallForURL(url, { telemetryInfo: { source: "nixfox" } });
+        testMode: guard(async () => testMode()),
+        confirm: withWin(async (win, title, message) => {
+          // Chrome-side prompt a web page cannot script. Tests auto-accept
+          // only when BOTH test prefs are set (never in a real profile).
+          if (testMode() && Services.prefs.getBoolPref("nixfox.test.autoConfirm", false)) return true;
+          const flags = Services.prompt.STD_YES_NO_BUTTONS | Services.prompt.BUTTON_POS_1_DEFAULT;
+          return Services.prompt.confirmEx(win, String(title), String(message), flags, null, null, null, null, {}) === 0;
+        }),
+        installAddon: guard(async (url, hash) => {
+          let u;
+          try { u = Services.io.newURI(String(url)); } catch (_e) { return { ok: false, error: "bad url" }; }
+          const amo = u.scheme === "https" && u.hostPort === "addons.mozilla.org" && !u.userPass;
+          // Test-only: loopback fixture server, only under the test pref.
+          const loopbackOk = testMode() && u.scheme === "http" && u.host === "127.0.0.1";
+          if (!amo && !loopbackOk) return { ok: false, error: "only addons.mozilla.org installs are allowed" };
+          if (!/^sha256:[0-9a-f]{64}$/i.test(String(hash || ""))) return { ok: false, error: "sha256 hash required" };
+          const install = await AddonManager.getInstallForURL(u.spec, {
+            hash: String(hash).toLowerCase(),
+            telemetryInfo: { source: "nixfox" },
+          });
           const addon = await install.install();
           return { ok: true, id: addon.id, version: addon.version };
         }),
@@ -964,6 +981,8 @@ this.nixfox = class extends ExtensionAPI {
           if (id === SELF_ID) return { ok: false, error: "refusing to uninstall NIXFOX" };
           const addon = await AddonManager.getAddonByID(id);
           if (!addon) return { ok: false, error: "no such add-on" };
+          if (addon.isSystem || addon.isBuiltin) return { ok: false, error: "refusing system/built-in add-on" };
+          if (!(addon.permissions & AddonManager.PERM_CAN_UNINSTALL)) return { ok: false, error: "add-on cannot be uninstalled" };
           await addon.uninstall();
           return { ok: true };
         }),
@@ -972,6 +991,9 @@ this.nixfox = class extends ExtensionAPI {
           if (id === SELF_ID) return { ok: false, error: "refusing to toggle NIXFOX" };
           const addon = await AddonManager.getAddonByID(id);
           if (!addon) return { ok: false, error: "no such add-on" };
+          if (addon.isSystem || addon.isBuiltin) return { ok: false, error: "refusing system/built-in add-on" };
+          const need = enabled ? AddonManager.PERM_CAN_ENABLE : AddonManager.PERM_CAN_DISABLE;
+          if (!(addon.permissions & need)) return { ok: false, error: "add-on cannot be " + (enabled ? "enabled" : "disabled") };
           if (enabled) await addon.enable();
           else await addon.disable();
           return { ok: true, enabled: !addon.userDisabled };

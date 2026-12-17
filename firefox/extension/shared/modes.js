@@ -99,6 +99,7 @@
   window.addEventListener(
     "keyup",
     (e) => {
+      if (!e.isTrusted) return;
       const k = String(e.key || "").toLowerCase();
       if (upSwallow.has(k)) {
         upSwallow.delete(k);
@@ -127,8 +128,14 @@
       const h = held;
       clearHeld();
       const active = deepActive();
-      const stillFocused =
+      let stillFocused =
         h.el && (active === h.el || (h.el.contains && h.el.contains(active)));
+      if (!stillFocused && h.el && h.el.getRootNode) {
+        // Input inside a closed shadow root (NIXFOX overlay): the page-level
+        // active element is the host.
+        const rn = h.el.getRootNode();
+        stillFocused = !!(rn && rn.host && rn.host === active && rn.activeElement === h.el);
+      }
       if (blurred === true) {
         if (h.el && h.el.isConnected) insertText(h.el, h.key, { noFocus: true, range: h.range });
       } else if (stillFocused) {
@@ -157,6 +164,7 @@
 
     /* Returns true when the event was consumed by the chord engine. */
     function handle(e, el) {
+      if (!e.isTrusted) return false;
       if (e.isComposing || e.keyCode === 229 || e.key === "Process") {
         flush();
         return false;

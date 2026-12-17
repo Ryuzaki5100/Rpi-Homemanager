@@ -470,6 +470,7 @@
   let pendingSpaceAt = 0;
 
   function onKeydown(e) {
+    if (!e.isTrusted) return; // page-synthesized events never drive NIXFOX
     if (isTypingTarget(e.target)) {
       if (e.target.id === "filter") {
         if (e.key === "Escape") {

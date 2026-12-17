@@ -954,28 +954,46 @@
   </div>
 </div>`;
 
-  function ensureRoot() {
-    if (rootEl && document.getElementById(ROOT_ID) === rootEl) return;
-    rootEl = document.getElementById(ROOT_ID);
-    if (!rootEl) {
-      rootEl = document.createElement("div");
-      rootEl.id = ROOT_ID;
-      rootEl.setAttribute("data-nixfox", "overlay");
-      rootEl.innerHTML = HTML;
-      styleEl = document.getElementById(STYLE_ID);
-      if (!styleEl) {
-        styleEl = document.createElement("style");
-        styleEl.id = STYLE_ID;
-        styleEl.textContent = CSS;
-        (document.head || document.documentElement).appendChild(styleEl);
-      }
-      document.documentElement.appendChild(rootEl);
-    } else if (!styleEl) {
-      styleEl = document.getElementById(STYLE_ID) || document.createElement("style");
-      styleEl.id = STYLE_ID;
-      styleEl.textContent = CSS;
-      if (!styleEl.parentNode) (document.head || document.documentElement).appendChild(styleEl);
+  // The whole overlay lives in a CLOSED shadow root on an opaque host: page
+  // scripts cannot query, observe, click or type into it (and every handler
+  // additionally ignores !isTrusted events). The host carries the root id so
+  // page-level code that skips NIXFOX UI by id keeps working.
+  let hostEl = null;
+  let shadowRoot = null;
+
+  function evTarget(e) {
+    // Window/document-level listeners see the host for events from inside.
+    if (e && hostEl && e.target === hostEl && shadowRoot && shadowRoot.activeElement) {
+      return shadowRoot.activeElement;
     }
+    return e && e.target;
+  }
+
+  function inOverlay(node) {
+    return !!(node && (node === hostEl || (rootEl && rootEl.contains(node))));
+  }
+
+  function innerActive() {
+    return shadowRoot ? shadowRoot.activeElement : null;
+  }
+
+  function ensureRoot() {
+    if (rootEl && hostEl && hostEl.isConnected) return;
+    hostEl = document.createElement("div");
+    hostEl.id = ROOT_ID;
+    hostEl.setAttribute("data-nixfox", "overlay");
+    hostEl.style.cssText = "all: initial !important;";
+    shadowRoot = hostEl.attachShadow({ mode: "closed" });
+    rootEl = document.createElement("div");
+    rootEl.id = ROOT_ID;
+    rootEl.setAttribute("data-nixfox", "overlay");
+    rootEl.innerHTML = HTML;
+    styleEl = document.createElement("style");
+    styleEl.id = STYLE_ID;
+    styleEl.textContent = CSS;
+    shadowRoot.appendChild(styleEl);
+    shadowRoot.appendChild(rootEl);
+    document.documentElement.appendChild(hostEl);
     backdropEl = rootEl.querySelector("[data-nf-backdrop]");
     paletteEl = rootEl.querySelector(".nf-palette");
     mruEl = rootEl.querySelector(".nf-mru");
@@ -1008,7 +1026,8 @@
     if (!current && window.__nixfoxCachedPayload) current = window.__nixfoxCachedPayload;
     applyTheme();
 
-    backdropEl.addEventListener("click", () => {
+    backdropEl.addEventListener("click", (e) => {
+      if (!e.isTrusted) return;
       if (glassOpen) closeGlass();
       else if (pickerOpen) closeColorschemePicker(true);
       else if (extOpen) closeExtensions();
@@ -1017,26 +1036,30 @@
     paletteEl.addEventListener("mousedown", (e) => e.stopPropagation(), true);
     mruEl.addEventListener("mousedown", (e) => e.stopPropagation(), true);
     glassPanelEl.addEventListener("mousedown", (e) => e.stopPropagation(), true);
-    glassToggleEl.addEventListener("click", () => {
+    glassToggleEl.addEventListener("click", (e) => {
+      if (!e.isTrusted) return;
       const knobs = (current && current.state && current.state.knobs) || {};
       commitTransparency(!knobs.transparency, Number(knobs.transparency_level) || 30);
     });
-    glassRangeEl.addEventListener("input", () => {
+    glassRangeEl.addEventListener("input", (e) => {
+      if (!e.isTrusted) return;
       const level = Math.max(0, Math.min(100, Number(glassRangeEl.value) || 0));
       commitTransparency(true, level, 90);
     });
-    glassRangeEl.addEventListener("change", () => {
+    glassRangeEl.addEventListener("change", (e) => {
+      if (!e.isTrusted) return;
       const level = Math.max(0, Math.min(100, Number(glassRangeEl.value) || 0));
       commitTransparency(true, level, 0);
     });
     glassPanelEl.querySelectorAll("[data-nf-glass-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (e) => {
+        if (!e.isTrusted) return;
         const level = Number(btn.getAttribute("data-nf-glass-preset")) || 0;
         commitTransparency(true, level, 0);
       });
     });
     window.addEventListener("keydown", (e) => {
-      if (!glassOpen) return;
+      if (!e.isTrusted || !glassOpen) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -1065,10 +1088,12 @@
     }
     if (extEl) {
       extEl.addEventListener("mousedown", (e) => {
+        if (!e.isTrusted) return;
         onExtListMouseDown(e);
         e.stopPropagation();
       }, true);
       extEl.addEventListener("click", (e) => {
+        if (!e.isTrusted) return;
         const t = e.target && e.target.closest && e.target.closest("[data-nf-ext-tab]");
         if (t) setExtTab(t.getAttribute("data-nf-ext-tab"));
       });
@@ -1094,6 +1119,7 @@
       });
     });
     resultsEl.addEventListener("mousedown", (e) => {
+      if (!e.isTrusted) return;
       const row = e.target.closest(".nf-row[data-nf-index]");
       if (!row) return;
       e.preventDefault();
@@ -1110,6 +1136,7 @@
       }
     });
     mruListEl.addEventListener("mousedown", (e) => {
+      if (!e.isTrusted) return;
       const row = e.target.closest(".nf-mru-row[data-nf-tab-id]");
       if (!row) return;
       e.preventDefault();
@@ -1722,14 +1749,14 @@
     }
     const et = rootEl.querySelector("[data-nf-ext-mode-tag]");
     if (et) {
-      const m = extInputEl && document.activeElement === extInputEl ? "insert" : "normal";
+      const m = extInputEl && innerActive() === extInputEl ? "insert" : "normal";
       et.textContent = m.toUpperCase();
       et.setAttribute("data-mode", m);
       if (extEl) extEl.setAttribute("data-mode", m);
     }
     const ct = rootEl.querySelector("[data-nf-cs-mode-tag]");
     if (ct) {
-      const m = pickerFilterEl && document.activeElement === pickerFilterEl ? "insert" : "normal";
+      const m = pickerFilterEl && innerActive() === pickerFilterEl ? "insert" : "normal";
       ct.textContent = m.toUpperCase();
       ct.setAttribute("data-mode", m);
     }
@@ -1769,7 +1796,7 @@
         paletteInput.setSelectionRange(start, end, paletteSavedCaret.direction || "none");
       } catch (_e) {}
     }
-    return document.activeElement === paletteInput;
+    return innerActive() === paletteInput;
   }
 
   function schedulePaletteFocus() {
@@ -1941,6 +1968,7 @@
   }
 
   function onPaletteWindowKeydown(e) {
+    if (!e.isTrusted) return; // page-synthesized events never drive NIXFOX
     if (extOpen) {
       onExtWindowKeydown(e);
       return;
@@ -1957,9 +1985,9 @@
     // Normally paletteInput receives keys directly. If a browser-command
     // focus race lets focus escape, keep the modal palette's input focused and
     // route the keystroke here instead of leaking it into the page.
-    const target = e.target;
+    const target = evTarget(e);
     if (target === paletteInput) return;
-    if (rootEl && target && target.nodeType === 1 && rootEl.contains(target)) return;
+    if (target && target.nodeType === 1 && inOverlay(target)) return;
     if (e.metaKey) return;
     if (e.key === "Escape") {
       consumePaletteEvent(e);
@@ -2011,15 +2039,16 @@
   function onPaletteFocusIn(e) {
     if (!paletteOpen || paletteNormal) return;
     const t = e.target;
-    if (!t || (rootEl && rootEl.contains(t))) return;
+    if (!t || inOverlay(t)) return;
     setTimeout(() => {
-      if (paletteOpen && !paletteNormal && document.activeElement !== paletteInput) {
+      if (paletteOpen && !paletteNormal && innerActive() !== paletteInput) {
         focusPaletteInput(false);
       }
     }, 0);
   }
 
   function onInputKeydown(e) {
+    if (!e.isTrusted) return; // page-synthesized events never drive NIXFOX
     if (!paletteOpen) return;
     const key = e.key;
     // Held-j chord (shared engine): jk -> palette NORMAL, nothing typed-then-deleted.
@@ -2563,6 +2592,7 @@
   }
 
   function onPickerListMouseDown(e) {
+    if (!e.isTrusted) return; // page-synthesized events never drive NIXFOX
     if (!pickerOpen || pickerCommitting) return;
     const idx = pickerCardIndexFromEvent(e);
     if (idx < 0) return;
@@ -2573,6 +2603,7 @@
   }
 
   function onPickerListDblClick(e) {
+    if (!e.isTrusted) return;
     if (!pickerOpen || pickerCommitting) return;
     const idx = pickerCardIndexFromEvent(e);
     if (idx < 0) return;
@@ -2583,7 +2614,7 @@
 
   function onPickerWindowKeydown(e) {
     // Any key (Cmd, commit...) writes a held j/k first.
-    if (pickerChord && e.target === pickerFilterEl && !pickerCommitting) {
+    if (pickerChord && evTarget(e) === pickerFilterEl && !pickerCommitting) {
       if (pickerChord.handle(e, pickerFilterEl)) return;
     } else if (pickerChord) {
       pickerChord.flush();
@@ -2593,7 +2624,7 @@
       consumePaletteEvent(e);
       return;
     }
-    const target = e.target;
+    const target = evTarget(e);
     if (target === pickerFilterEl) {
       if (e.key === "Escape") {
         consumePaletteEvent(e);
@@ -2679,9 +2710,9 @@
   function onPickerFocusIn(e) {
     if (!pickerOpen) return;
     const t = e.target;
-    if (!t || (rootEl && rootEl.contains(t))) return;
+    if (!t || inOverlay(t)) return;
     setTimeout(() => {
-      if (pickerOpen && !(rootEl && rootEl.contains(document.activeElement))) {
+      if (pickerOpen && !(rootEl && inOverlay(document.activeElement))) {
         focusPickerRoot();
       }
     }, 0);
@@ -3140,6 +3171,7 @@
   }
 
   function onExtListMouseDown(e) {
+    if (!e.isTrusted) return; // page-synthesized events never drive NIXFOX
     const row = e.target && e.target.closest && e.target.closest("[data-nf-ext-index]");
     if (!row) return;
     e.preventDefault();
@@ -3149,7 +3181,7 @@
   }
 
   function onExtWindowKeydown(e) {
-    if (extChord && e.target === extInputEl && !extBusy) {
+    if (extChord && evTarget(e) === extInputEl && !extBusy) {
       if (extChord.handle(e, extInputEl)) return;
     } else if (extChord) {
       extChord.flush();
@@ -3165,7 +3197,7 @@
       }
       return;
     }
-    if (e.target === extInputEl) {
+    if (evTarget(e) === extInputEl) {
       if (key === "Escape") {
         consumePaletteEvent(e);
         closeExtensions();
@@ -3256,9 +3288,9 @@
   function onExtFocusIn(e) {
     if (!extOpen) return;
     const t = e.target;
-    if (!t || (rootEl && rootEl.contains(t))) return;
+    if (!t || inOverlay(t)) return;
     setTimeout(() => {
-      if (extOpen && !(rootEl && rootEl.contains(document.activeElement))) focusExtRoot();
+      if (extOpen && !(rootEl && inOverlay(document.activeElement))) focusExtRoot();
     }, 0);
   }
 
@@ -3404,8 +3436,8 @@
     getColorschemePreviewName: () =>
       pickerOpen && pickerPreviewTheme ? pickerPreviewTheme.name : null,
     isColorschemeFilterFocused: () =>
-      (pickerOpen && !!pickerFilterEl && document.activeElement === pickerFilterEl) ||
-      (extOpen && !!extInputEl && document.activeElement === extInputEl),
+      (pickerOpen && !!pickerFilterEl && innerActive() === pickerFilterEl) ||
+      (extOpen && !!extInputEl && innerActive() === extInputEl),
   };
 
   if (typeof window !== "undefined" && typeof document !== "undefined") {

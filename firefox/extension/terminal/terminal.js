@@ -800,6 +800,7 @@
   }
 
   function handleKeydown(e) {
+    if (!e.isTrusted) return; // page-synthesized events never drive NIXFOX
     handleTerminalInputKey(e);
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
     const code = e.code || "";

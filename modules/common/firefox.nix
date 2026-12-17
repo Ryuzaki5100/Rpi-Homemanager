@@ -462,7 +462,9 @@ in
     terminal = {
       backend = mkOption {
         type = types.enum [ "ghostty" "xterm" ];
-        default = "ghostty";
+        # Ghostty tiling needs the macOS Accessibility helper; elsewhere use xterm.
+        default = if pkgs.stdenv.hostPlatform.isDarwin then "ghostty" else "xterm";
+        defaultText = lib.literalExpression ''if isDarwin then "ghostty" else "xterm"'';
         description = "Default terminal: Ghostty running `command`, tiled by NIXFOX through macOS Accessibility, or the faster in-browser xterm.js terminal.";
       };
       position = mkOption {

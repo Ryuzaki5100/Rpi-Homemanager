@@ -99,7 +99,7 @@ def amo_mock():
     sha = hashlib.sha256(xpi).hexdigest()
     state = {"base": "", "hits": []}
 
-    def addon(slug="nf-test", url=None, guid=TEST_ADDON_ID, name="NF Test Addon"):
+    def addon(slug="nf-test", url=None, guid=TEST_ADDON_ID, name="NF Test Addon", hash_=None):
         return {
             "id": 4242, "guid": guid, "slug": slug, "name": {"en-US": name},
             "summary": {"en-US": "A tiny test extension"},
@@ -109,7 +109,7 @@ def amo_mock():
             "icon_url": "", "url": f"https://addons.mozilla.org/en-US/firefox/addon/{slug}/",
             "homepage": {"url": {"en-US": "https://example.com/"}},
             "current_version": {"version": "1.0", "file": {
-                "url": url or state["base"] + "xpi/nf-test.xpi", "hash": "sha256:" + sha,
+                "url": url or state["base"] + "xpi/nf-test.xpi", "hash": sha and (hash_ if hash_ is not None else "sha256:" + sha),
                 "permissions": ["storage", "tabs"], "host_permissions": ["*://example.com/*"]}},
         }
 
@@ -138,6 +138,8 @@ def amo_mock():
                 res = []
                 if "test" in term:
                     res.append(addon())
+                if "bad" in term:
+                    res.append(addon("badhash", hash_="sha256:" + "0" * 64, name="Bad Hash Addon"))
                 if "evil" in term:
                     res.append(addon("evil", "https://evil.example.com/x.xpi", "evil@example.com", "Evil Addon"))
                 return self.reply({"count": len(res), "results": res})
@@ -145,6 +147,10 @@ def amo_mock():
                 slug = u.path[len("/api/v5/addons/addon/"):].strip("/")
                 if slug in ("nf-test", TEST_ADDON_ID):
                     return self.reply(addon())
+                if slug == "badhash":
+                    return self.reply(addon("badhash", hash_="sha256:" + "0" * 64, name="Bad Hash Addon"))
+                if slug == "nohash":
+                    return self.reply(addon("nohash", hash_="", name="No Hash Addon"))
                 if slug == "evil":
                     return self.reply(addon("evil", "https://evil.example.com/x.xpi", "evil@example.com", "Evil Addon"))
             if u.path == "/api/v5/ratings/rating/":
@@ -222,6 +228,7 @@ def driver(tmp_path_factory, ext_dotfiles):
     opts.set_preference("xpinstall.signatures.required", False)
     opts.set_preference("media.autoplay.default", 0)
     opts.set_preference("nixfox.test.allowLoopbackInstall", True)  # test_ext.py fixture XPI
+    opts.set_preference("nixfox.test.autoConfirm", True)  # chrome confirm for add-on ops
     # Chrome-context scripts (privileged checks) need system access.
     # NIXFOX_STATE_DIR keeps the extension's native host off the real state.
     state = tmp_path_factory.mktemp("nixfox-state")
@@ -269,6 +276,23 @@ def hint_tags(d):
         "return Array.from(arguments[0].querySelectorAll('.nf-vim-hint')).map(h=>{"
         "var b=h.getBoundingClientRect();"
         "return [h.textContent,b.left+b.width/2,b.top+b.height/2,b.left,b.top,b.right,b.bottom]})", sr)
+
+
+def ov_root(d):
+    """The overlay lives in a CLOSED shadow root on #nixfox-overlay-root;
+    WebDriver can still reach it (like hint_tags)."""
+    host = d.find_elements("id", "nixfox-overlay-root")
+    return host[0].shadow_root if host else None
+
+
+def ov_js(d, js, *args):
+    """execute_script with the overlay shadow root as arguments[0]
+    (extra args follow as arguments[1:])."""
+    return d.execute_script(js, ov_root(d), *args)
+
+
+def ov_find(d, css):
+    return ov_root(d).find_element("css selector", css)
 
 
 @pytest.fixture

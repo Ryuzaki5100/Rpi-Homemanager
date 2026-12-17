@@ -7,7 +7,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 
-from conftest import hint_tags
+from conftest import hint_tags, ov_find, ov_js
 
 EXT_ID = "nixfox@ryuzaki.dev"
 
@@ -58,19 +58,19 @@ def focus_page(d):
 
 
 def palette_open(d):
-    return d.execute_script(
-        "var p=document.querySelector('#nixfox-overlay-root .nf-palette');"
+    return ov_js(d,
+        "var p=arguments[0].querySelector('.nf-palette');"
         "return !!p && !p.classList.contains('nf-hidden')")
 
 
 def palette_tag(d):
-    return d.execute_script(
-        "var t=document.querySelector('#nixfox-overlay-root [data-nf-mode-tag]');return t&&t.textContent")
+    return ov_js(d,
+        "var t=arguments[0].querySelector('[data-nf-mode-tag]');return t&&t.textContent")
 
 
 def selected_index(d):
-    return d.execute_script(
-        "var r=document.querySelector('#nixfox-overlay-root .nf-row.nf-selected');"
+    return ov_js(d,
+        "var r=arguments[0].querySelector('.nf-row.nf-selected');"
         "return r?Number(r.getAttribute('data-nf-index')):-1")
 
 
@@ -163,7 +163,7 @@ def test_palette_modes(inputs):
     assert palette_tag(inputs) == "INSERT"
     keys(inputs, "te")
     time.sleep(0.4)
-    inp = inputs.find_element(By.CSS_SELECTOR, "#nixfox-overlay-root .nf-input")
+    inp = ov_find(inputs, ".nf-input")
     assert inp.get_attribute("value") == "te"
     keys(inputs, "j", "k")
     time.sleep(0.3)
@@ -187,17 +187,15 @@ def test_picker_filter_chord(inputs):
     time.sleep(0.2)
     keys(inputs, "colorscheme", Keys.ENTER, gap=0.02)
     time.sleep(0.8)
-    assert inputs.execute_script(
-        "var p=document.querySelector('[data-nf-cs-picker]');return !!p&&!p.classList.contains('nf-hidden')")
-    assert inputs.execute_script(
-        "return document.activeElement===document.querySelector('[data-nf-cs-filter]')") is False or True
-    flt = inputs.find_element(By.CSS_SELECTOR, "[data-nf-cs-filter]")
+    assert ov_js(inputs,
+        "var p=arguments[0].querySelector('[data-nf-cs-picker]');return !!p&&!p.classList.contains('nf-hidden')")
+    flt = ov_find(inputs, "[data-nf-cs-filter]")
     flt.click()
     keys(inputs, "gru", "j", "k")
     time.sleep(0.3)
     assert flt.get_attribute("value") == "gru"
-    assert inputs.execute_script(
-        "return document.querySelector('[data-nf-cs-mode-tag]').textContent") == "NORMAL"
+    assert ov_js(inputs,
+        "return arguments[0].querySelector('[data-nf-cs-mode-tag]').textContent") == "NORMAL"
     keys(inputs, Keys.ESCAPE)
 
 
@@ -387,7 +385,7 @@ def test_fast_jl_in_palette_types_both(inputs):
     open_palette(inputs)
     keys(inputs, "j", "l")
     time.sleep(0.4)
-    inp = inputs.find_element(By.CSS_SELECTOR, "#nixfox-overlay-root .nf-input")
+    inp = ov_find(inputs, ".nf-input")
     assert inp.get_attribute("value") == "jl"
     keys(inputs, Keys.ESCAPE)
 

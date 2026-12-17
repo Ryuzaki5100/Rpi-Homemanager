@@ -7,7 +7,7 @@ from selenium.webdriver import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 
-from conftest import SOLID, hint_tags
+from conftest import SOLID, hint_tags, ov_find, ov_js
 
 
 @pytest.fixture
@@ -73,8 +73,8 @@ def focus_page(d):
 
 
 def palette_open(d):
-    return d.execute_script(
-        "var p=document.querySelector('#nixfox-overlay-root .nf-palette');"
+    return ov_js(d,
+        "var p=arguments[0].querySelector('.nf-palette');"
         "return !!p && !p.classList.contains('nf-hidden')")
 
 
@@ -220,7 +220,7 @@ def test_palette_enter_immediately_runs_filtered_result(inputs):
     ActionChains(d).key_down(Keys.CONTROL).send_keys("p").key_up(Keys.CONTROL).perform()
     time.sleep(0.8)
     assert palette_open(d)
-    inp = d.find_element(By.CSS_SELECTOR, "#nixfox-overlay-root .nf-palette input")
+    inp = ov_find(d, ".nf-palette input")
     inp.send_keys("nixfox-enter-test.invalid/zz")
     inp.send_keys(Keys.ENTER)  # no pause: must act on the filtered result
     time.sleep(2.0)

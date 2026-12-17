@@ -724,7 +724,7 @@
   // native host is installed.
   async function tileNative(command, timeoutMs) {
     try {
-      const got = await browser.storage.local.get("nixfoxTileFake");
+      const got = (await isTestMode()) ? await browser.storage.local.get("nixfoxTileFake") : null;
       if (got && got.nixfoxTileFake === true) {
         const log = (self.__nfTileLog = self.__nfTileLog || []);
         log.push(command);
@@ -1256,8 +1256,19 @@
   // Test hook: storage key `nixfoxAmoBase` is honoured only when it points to
   // a loopback http://127.0.0.1:<port>/ (the fixture server). Production
   // stays https://addons.mozilla.org/ only.
+  // storage.local is writable from content scripts, so test hooks only count
+  // when the test pref is set in the browser itself.
+  async function isTestMode() {
+    try {
+      return (await browser.nixfox.testMode()) === true;
+    } catch (_e) {
+      return false;
+    }
+  }
+
   async function amoBase() {
     try {
+      if (!(await isTestMode())) return { base: AMO_BASE, test: false };
       const got = await browser.storage.local.get("nixfoxAmoBase");
       const v = got && got.nixfoxAmoBase;
       if (typeof v === "string" && AMO_TEST_BASE_RE.test(v)) return { base: v, test: true };
@@ -1352,11 +1363,26 @@
     };
   }
 
+  // One rule (mirrored by ext_add in nixfox_ctl.py): https, host exactly
+  // addons.mozilla.org, no credentials/port, path ends .xpi (query allowed).
   function amoUrlAllowed(url, test, base) {
-    url = String(url || "");
-    if (!/\.xpi(\?|$)/.test(url)) return false;
-    if (url.startsWith(AMO_BASE)) return true;
-    return !!(test && url.startsWith(base));
+    let u;
+    try {
+      u = new URL(String(url || ""));
+    } catch (_e) {
+      return false;
+    }
+    if (!u.pathname.endsWith(".xpi")) return false;
+    if (u.protocol === "https:" && u.host === "addons.mozilla.org" && !u.username && !u.password) return true;
+    return !!(test && String(url).startsWith(base));
+  }
+
+  async function chromeConfirm(title, message) {
+    try {
+      return (await browser.nixfox.confirm(title, message)) === true;
+    } catch (_e) {
+      return false;
+    }
   }
 
   async function dotfilesList() {
@@ -1390,7 +1416,13 @@
     if (!amoUrlAllowed(d.url, test, base)) {
       return { ok: false, error: "refusing non-AMO download url" };
     }
-    const inst = await browser.nixfox.installAddon(d.url);
+    if (!/^sha256:[0-9a-f]{64}$/i.test(d.hash || "")) {
+      return { ok: false, error: "refusing install: AMO gave no sha256 hash" };
+    }
+    if (!(await chromeConfirm("NIXFOX extensions", 'Install "' + d.name + '" (' + (d.guid || d.slug) + ") from addons.mozilla.org?"))) {
+      return { ok: false, error: "cancelled" };
+    }
+    const inst = await browser.nixfox.installAddon(d.url, d.hash);
     if (!inst || !inst.ok) return { ok: false, error: (inst && inst.error) || "install failed" };
     const rec = await nativeCall({
       cmd: "extAdd",
@@ -1415,6 +1447,9 @@
   async function extRemove(id) {
     id = String(id || "");
     if (!id || id === EXT_ID) return { ok: false, error: "refusing to remove NIXFOX" };
+    let label = id;
+    try { label = (await browser.management.get(id)).name + " (" + id + ")"; } catch (_e) {}
+    if (!(await chromeConfirm("NIXFOX extensions", "Remove " + label + "?"))) return { ok: false, error: "cancelled" };
     const res = await browser.nixfox.uninstallAddon(id);
     if (!res || !res.ok) return { ok: false, error: (res && res.error) || "remove failed" };
     const rec = await nativeCall({ cmd: "extRemove", id });
@@ -1446,6 +1481,11 @@
         case "extToggle": {
           const id = String(message.id || "");
           if (!id || id === EXT_ID) return { ok: false, error: "refusing to toggle NIXFOX" };
+          let label = id;
+          try { label = (await browser.management.get(id)).name + " (" + id + ")"; } catch (_e) {}
+          if (!(await chromeConfirm("NIXFOX extensions", (message.enabled ? "Enable " : "Disable ") + label + "?"))) {
+            return { ok: false, error: "cancelled" };
+          }
           // management.setEnabled is themes/policy-only; the experiment API can toggle.
           const res = await browser.nixfox.setAddonEnabled(id, !!message.enabled);
           return res && res.ok ? { ok: true, enabled: !!res.enabled } : { ok: false, error: (res && res.error) || "toggle failed" };

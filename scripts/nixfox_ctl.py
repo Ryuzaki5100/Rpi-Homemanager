@@ -37,6 +37,7 @@ import sys
 import tempfile
 import termios
 import time
+from urllib.parse import urlsplit
 from pathlib import Path
 
 APP = "nixfox"
@@ -1470,6 +1471,17 @@ EXT_ID_RE = re.compile(r"^[A-Za-z0-9@._{}-]{1,200}$")
 EXT_URL_PREFIX = "https://addons.mozilla.org/"
 
 
+def ext_url_ok(url: str) -> bool:
+    """Same rule as amoUrlAllowed in background.js: https, host exactly
+    addons.mozilla.org, no credentials/port, path ends .xpi (query allowed)."""
+    try:
+        parts = urlsplit(url)
+        return (parts.scheme == "https" and parts.netloc == "addons.mozilla.org"
+                and parts.path.endswith(".xpi"))
+    except ValueError:
+        return False
+
+
 def dotfiles_dir() -> Path:
     root = Path(os.environ.get("NIXFOX_DOTFILES") or (Path.home() / "dotfiles")).expanduser()
     root = root.resolve()
@@ -1542,10 +1554,10 @@ def ext_add(message: dict) -> dict:
     url = str(message.get("url") or "")
     # NIXFOX_EXT_TEST=1 (test harness only) also admits the loopback fixture server.
     test_ok = os.environ.get("NIXFOX_EXT_TEST") == "1" and re.match(r"^http://127\.0\.0\.1:\d+/", url)
-    if not ((url.startswith(EXT_URL_PREFIX) or test_ok) and url.endswith(".xpi")) or any(c in url for c in " \t\r\n\"'\\"):
+    if not (ext_url_ok(url) or (test_ok and urlsplit(url).path.endswith(".xpi"))) or any(c in url for c in " \t\r\n\"'\\"):
         raise ValueError("url must be an https://addons.mozilla.org/ .xpi")
     slug = str(message.get("slug") or "")
-    if not re.fullmatch(r"[A-Za-z0-9._~%-]{1,200}", slug):
+    if not re.fullmatch(r"[A-Za-z0-9._+-]{1,200}", slug):
         raise ValueError("invalid slug")
     name = str(message.get("name") or slug)[:200]
     entry = {"id": ext_id, "slug": slug, "name": name, "url": url, "sha256": ext_sri(message.get("sha256"))}

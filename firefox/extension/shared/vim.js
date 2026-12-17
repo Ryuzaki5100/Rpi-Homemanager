@@ -597,6 +597,7 @@
   }
 
   function onCmdInputKeydown(e) {
+    if (!e.isTrusted) return; // page-synthesized events never drive NIXFOX
     e.stopPropagation();
     if (e.key === "Escape") {
       consume(e);
@@ -1640,7 +1641,8 @@
   } catch (_e) {}
   window.addEventListener(
     "mousedown",
-    () => {
+    (e) => {
+      if (!e.isTrusted) return;
       if (chromeHintsOn) {
         sendBackground({ type: "chromeHints", action: "hide" });
         endChromeHints();
@@ -2360,6 +2362,7 @@
   }
 
   function onKeydown(e) {
+    if (!e.isTrusted) return; // page-synthesized events never drive NIXFOX
     // A held j/k must be written before ANY other key (Cmd, Alt, Shift+Esc,
     // composition...) is looked at; chord partners are resolved here too.
     if (insertChord && insertChord.isHeld()) {
@@ -2480,6 +2483,7 @@
     document.addEventListener(
       "mousedown",
       (e) => {
+        if (!e.isTrusted) return;
         if (visualState) exitVisual(false);
         if (inputNormalEl) {
           const t = e.target;

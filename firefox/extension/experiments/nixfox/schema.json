@@ -46,11 +46,21 @@
       },
       {
         "name": "installAddon", "type": "function", "async": true,
-        "parameters": [{"name": "url", "type": "string"}]
+        "parameters": [{"name": "url", "type": "string"}, {"name": "hash", "type": "string"}]
       },
       {
         "name": "uninstallAddon", "type": "function", "async": true,
         "parameters": [{"name": "id", "type": "string"}]
+      },
+      {
+        "name": "testMode", "type": "function", "async": true,
+        "description": "True only when the test harness set nixfox.test.allowLoopbackInstall.",
+        "parameters": []
+      },
+      {
+        "name": "confirm", "type": "function", "async": true,
+        "description": "Chrome-side yes/no prompt (cannot be scripted by pages).",
+        "parameters": [{"name": "title", "type": "string"}, {"name": "message", "type": "string"}]
       },
       {
         "name": "setAddonEnabled", "type": "function", "async": true,

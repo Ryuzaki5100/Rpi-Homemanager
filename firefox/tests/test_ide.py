@@ -165,7 +165,10 @@ def tree(driver, uuid, site):
 
 
 def press(d, key):
-    d.execute_script(KEY, key)
+    """Real (trusted) key: NIXFOX ignores page-synthesized key events."""
+    from selenium.webdriver import ActionChains
+    from selenium.webdriver.common.keys import Keys
+    ActionChains(d).send_keys(Keys.ESCAPE if key == "Escape" else key).perform()
 
 
 def ntabs(d):
@@ -323,8 +326,13 @@ def test_o_opens_address_prompt(idepage):
     d = idepage
     assert wait(lambda: d.execute_script("return !!document.getElementById('nf-vim-mode')"))
     d.execute_script("document.activeElement && document.activeElement.blur()")
-    d.execute_script(KEY, "o")
-    ok = wait(lambda: chrome(d, "return document.documentElement.hasAttribute('nixfox-prompt') && gURLBar.focused"), timeout=6)
+    ok = False
+    for _ in range(3):  # real keys depend on window focus; retry once focus settles
+        d.execute_script("document.activeElement&&document.activeElement.blur();document.body.tabIndex=-1;document.body.focus();")
+        press(d, "o")
+        ok = wait(lambda: chrome(d, "return document.documentElement.hasAttribute('nixfox-prompt') && gURLBar.focused"), timeout=4)
+        if ok:
+            break
     if not ok:
         pytest.skip("o did not reach the prompt (background addressPrompt relay missing?)")
     assert chrome(d, "return document.getElementById('urlbar').getBoundingClientRect().width > 200")
@@ -332,7 +340,7 @@ def test_o_opens_address_prompt(idepage):
     assert wait(lambda: chrome(d, "return !document.documentElement.hasAttribute('nixfox-prompt')"))
     assert chrome(d, "return getComputedStyle(document.getElementById('nav-bar')).display") == "none"
     # O pre-fills the current URL
-    d.execute_script(KEY, "O")
+    press(d, "O")
     assert wait(lambda: chrome(d, "return gURLBar.focused && gURLBar.value.includes('ide.html')"))
     chrome(d, "gURLBar.inputField.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
     assert wait(lambda: chrome(d, "return !document.documentElement.hasAttribute('nixfox-prompt')"))
