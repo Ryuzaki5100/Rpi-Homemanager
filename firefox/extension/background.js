@@ -460,6 +460,74 @@
     return "https://duckduckgo.com/?q=" + encodeURIComponent(text);
   }
 
+  async function runSplitCommand(orientation, arg) {
+    const active = await getActiveTab();
+    if (!active) return { ok: false, error: "no active tab" };
+    if (active.pinned) return { ok: false, error: "unpin the tab before splitting" };
+    const windowId = active.windowId;
+    const raw = String(arg || "").trim();
+    let target = null;
+    let focus = "a";
+    if (raw) {
+      const low = raw.toLowerCase();
+      let url = null;
+      if (low === "terminal" || low === "term" || low === "terminal-tab") {
+        url = browser.runtime.getURL("terminal/terminal.html");
+      } else if (low === "start" || low === "newtab" || low === "new-tab" || low === "home") {
+        url = browser.runtime.getURL("start/start.html");
+      } else {
+        url = normaliseUrl(raw);
+      }
+      target = await browser.tabs.create({ windowId, url, active: true });
+      focus = "b";
+    } else {
+      const tabs = (await browser.tabs.query({ windowId })).slice().sort((a, b) => a.index - b.index);
+      const pos = tabs.findIndex((t) => t.id === active.id);
+      const candidates = [];
+      if (pos >= 0) {
+        if (tabs[pos + 1]) candidates.push(tabs[pos + 1]);
+        if (tabs[pos - 1]) candidates.push(tabs[pos - 1]);
+      }
+      for (const tab of candidates) {
+        if (!tab.pinned && tab.id !== active.id) {
+          target = tab;
+          break;
+        }
+      }
+      if (!target) {
+        target = tabs.find((t) => t.id !== active.id && !t.pinned) || null;
+      }
+      if (!target) {
+        target = await browser.tabs.create({
+          windowId,
+          url: browser.runtime.getURL("start/start.html"),
+          active: true,
+        });
+        focus = "b";
+      } else {
+        focus = "a";
+      }
+    }
+    const all = (await browser.tabs.query({ windowId })).slice().sort((a, b) => a.index - b.index);
+    const indexA = all.findIndex((t) => t.id === active.id);
+    const indexB = all.findIndex((t) => t.id === target.id);
+    if (indexA < 0 || indexB < 0) return { ok: false, error: "split tabs not found" };
+    const res = await nativeCall({
+      cmd: "chromeAction",
+      action: "split-view",
+      payload: { indexA, indexB, orientation, focus },
+    });
+    if (!res || !res.ok) return { ok: false, error: (res && res.error) || "split view failed" };
+    const label = orientation === "vertical" ? "vertical (top/bottom)" : "horizontal (side by side)";
+    return { ok: true, notice: "Split view " + label };
+  }
+
+  async function runUnsplitCommand() {
+    const res = await nativeCall({ cmd: "chromeAction", action: "unsplit-view" });
+    if (!res || !res.ok) return { ok: false, error: (res && res.error) || "unsplit failed" };
+    return { ok: true, notice: "Split view closed" };
+  }
+
   async function runCommand(id) {
     const active = await getActiveTab();
     switch (id) {
@@ -483,6 +551,16 @@
       case "reload":
         if (active) await browser.tabs.reload(active.id);
         return { ok: true };
+      case "split-horizontal":
+        return await runSplitCommand("horizontal", "");
+      case "split-vertical":
+        return await runSplitCommand("vertical", "");
+      case "split-terminal-h":
+        return await runSplitCommand("horizontal", "terminal");
+      case "split-terminal-v":
+        return await runSplitCommand("vertical", "terminal");
+      case "unsplit-view":
+        return await runUnsplitCommand();
       case "terminal-tab": {
         const tab = await browser.tabs.create({
           url: browser.runtime.getURL("terminal/terminal.html"),
@@ -736,6 +814,17 @@
         }
         return { ok: false, error: "usage: crt preset|set|toggle|transparency|reset …" };
       }
+      case "split":
+      case "hsplit":
+      case "split-horizontal":
+        return await runSplitCommand("horizontal", rest);
+      case "vsplit":
+      case "splitv":
+      case "split-vertical":
+        return await runSplitCommand("vertical", rest);
+      case "unsplit":
+      case "only":
+        return await runUnsplitCommand();
       case "open": {
         if (!rest) return { ok: false, error: "usage: open <url>" };
         if (!active) return { ok: false, error: "no active tab" };
@@ -803,7 +892,7 @@
         return {
           ok: true,
           notice:
-            "terminal · terminalapp · ghostty · palette · sidebar · glass · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · back · forward · tabclose · mru · reset",
+            "terminal · terminalapp · ghostty · palette · sidebar · glass · split [url|terminal|start] · vsplit [...] · unsplit · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · back · forward · tabclose · mru · reset",
         };
       default:
         return { ok: false, error: "unknown command: " + cmd + " (try :help)" };

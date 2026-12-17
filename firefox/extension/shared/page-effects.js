@@ -1,9 +1,11 @@
 /* NIXFOX page effects (document_start):
  *  1. Creates the CRT tint / vignette / scanline layers before first paint so
  *     web pages never flash in normal view before the CRT skin appears.
- *  2. Clips those layers with even-odd polygon holes over visible media rects
- *     (img/video/canvas/iframe/svg/role=img + large photo background images),
- *     keeping photos and videos sharp and in their original colours.
+ *  2. Applies an SVG luminance mask (black holes over visible media rects:
+ *     img/video/canvas/iframe/svg/role=img + large photo background images)
+ *     to the colour-tint layer, keeping photos/videos sharp and original
+ *     while scanlines/vignette stay uniform and avoiding polygon clip-path
+ *     triangulation artifacts in Firefox.
  *  3. Applies the GLASS transparency slider to all non-media page elements by
  *     alpha-mixing captured original colours (text, backgrounds, borders,
  *     outlines, gradients) via live CSS variables — without group opacity, so
@@ -50,8 +52,8 @@
   ]);
   const MIN_MEDIA_SIDE = 40;
   const MIN_MEDIA_AREA = 1600;
-  const MIN_PHOTO_BG_SIDE = 64;
-  const MIN_PHOTO_BG_AREA = 4096;
+  const MIN_PHOTO_BG_SIDE = 128;
+  const MIN_PHOTO_BG_AREA = 16384;
   const MAX_HOLES = 140;
   const SCAN_BUDGET_MS = 8;
   const TRANSPARENT = "rgba(0, 0, 0, 0)";
@@ -96,6 +98,11 @@
         changed = true;
       }
       if (!el.hasAttribute("data-nixfox")) el.setAttribute("data-nixfox", "crt");
+      if (id !== "nixfox-crt-tint") {
+        try {
+          el.style.removeProperty("--nf-crt-mask");
+        } catch (_e) {}
+      }
       if (!crtLayers.includes(el)) crtLayers.push(el);
     }
     if (changed) {
@@ -296,7 +303,8 @@
   }
 
   // Exact union of axis-aligned rectangles as disjoint rectangles so the
-  // even-odd clip-path holes never overlap (overlap would re-fill with evenodd).
+  // SVG mask holes never overlap (overlapping black rects are harmless but
+  // keeping them disjoint keeps the SVG small and predictable).
   function unionRects(rects) {
     if (!rects.length) return [];
     if (rects.length === 1) return [Object.assign({}, rects[0])];
@@ -390,30 +398,42 @@
       holes = holes.slice().sort((a, b) => b.area - a.area).slice(0, MAX_HOLES);
     }
     const merged = unionRects(holes);
-    const parts = ["0px 0px", vw + "px 0px", vw + "px " + vh + "px", "0px " + vh + "px"];
+    const parts = [];
+    let rectSvg = "";
     for (const h of merged) {
-      parts.push(
-        h.x1 + "px " + h.y1 + "px",
-        h.x2 + "px " + h.y1 + "px",
-        h.x2 + "px " + h.y2 + "px",
-        h.x1 + "px " + h.y2 + "px"
-      );
+      const w = round2(h.x2 - h.x1);
+      const ht = round2(h.y2 - h.y1);
+      parts.push(h.x1 + "," + h.y1 + "," + w + "," + ht);
+      rectSvg +=
+        '<rect x="' + h.x1 + '" y="' + h.y1 + '" width="' + w + '" height="' + ht + '" fill="black"/>';
     }
-    const sig = parts.join(",");
+    const sig = parts.join(";");
     if (sig === lastClipSig) return;
     lastClipSig = sig;
 
     if (!crtLayers.length) return;
-    if (!merged.length) {
-      for (const el of crtLayers) el.style.removeProperty("--nf-crt-clip");
-      return;
-    }
-    const value = "polygon(evenodd, " + parts.join(", ") + ")";
+    const tintLayer = document.getElementById("nixfox-crt-tint");
     for (const el of crtLayers) {
+      if (el.id === "nixfox-crt-tint") continue;
       try {
-        el.style.setProperty("--nf-crt-clip", value);
+        el.style.removeProperty("--nf-crt-mask");
       } catch (_e) {}
     }
+    if (!tintLayer) return;
+    if (!merged.length) {
+      try {
+        tintLayer.style.removeProperty("--nf-crt-mask");
+      } catch (_e) {}
+      return;
+    }
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="' + vw + '" height="' + vh +
+      '" viewBox="0 0 ' + vw + ' ' + vh + '"><rect width="100%" height="100%" fill="white"/>' +
+      rectSvg + "</svg>";
+    const value = 'url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '")';
+    try {
+      tintLayer.style.setProperty("--nf-crt-mask", value);
+    } catch (_e) {}
   }
 
   function scheduleMediaUpdate() {
@@ -635,7 +655,8 @@
 
   function recordBgCandidate(el, cs) {
     const raw = cs.backgroundImage || "none";
-    if (hasUrlImage(raw)) {
+    const isPhotoBg = hasUrlImage(raw) && !/data:image\/svg/i.test(raw);
+    if (isPhotoBg) {
       if (!bgUrlCandidates.has(el)) {
         bgUrlCandidates.add(el);
         bgCandidatesChanged = true;
@@ -722,11 +743,19 @@
     let rootUpdates = [];
     let count = 0;
     const parentGlassColorCache = new WeakMap();
+    const chunkOriginalColor = new WeakMap();
     try {
       const rootHostsDone =
         processed.has(document.documentElement) &&
         (!document.body || processed.has(document.body));
-      if (!rootHostsDone) rootUpdates = measureRootHosts();
+      if (!rootHostsDone) {
+        rootUpdates = measureRootHosts();
+        for (let i = 0; i < rootUpdates.length; i++) {
+          if (rootUpdates[i] && rootUpdates[i].el && rootUpdates[i].snap) {
+            chunkOriginalColor.set(rootUpdates[i].el, rootUpdates[i].snap.fg);
+          }
+        }
+      }
       while (traversalStack.length) {
         if (count > 0 && performance.now() - started >= SCAN_BUDGET_MS) break;
         if (count > 800) break;
@@ -761,26 +790,30 @@
           if (!deferredGlassScan) {
             // The element itself is unmarked so its own properties are still
             // the page's originals, but an inherited color can come from an
-            // already glassed parent. Use the parent's captured original.
+            // already glassed parent (possibly one processed earlier in this
+            // same chunk and therefore not yet applied). Use the parent's
+            // captured original color to avoid compounding alpha.
             let p = el.parentElement;
             if (!p && el.parentNode && el.parentNode.host) p = el.parentNode.host;
-            if (p && processed.has(p)) {
-              let pColor = parentGlassColorCache.get(p);
-              if (pColor === undefined) {
-                try {
-                  pColor = getComputedStyle(p).color;
-                } catch (_e) {
-                  pColor = null;
+            if (p) {
+              const psnap = processed.get(p);
+              const parentOriginal = psnap ? psnap.fg : chunkOriginalColor.get(p);
+              if (parentOriginal) {
+                let pColor = parentGlassColorCache.get(p);
+                if (pColor === undefined) {
+                  try {
+                    pColor = getComputedStyle(p).color;
+                  } catch (_e) {
+                    pColor = null;
+                  }
+                  parentGlassColorCache.set(p, pColor);
                 }
-                parentGlassColorCache.set(p, pColor);
-              }
-              if (pColor && pColor === cs.color) {
-                const psnap = processed.get(p);
-                if (psnap && psnap.fg) originalColor = psnap.fg;
+                if (pColor && pColor === cs.color) originalColor = parentOriginal;
               }
             }
           }
           const snap = finalizeSnap(measure(el, cs, originalColor));
+          chunkOriginalColor.set(el, snap.fg);
           updates.push({ el, snap });
         }
         const wasDirty = dirtySet.has(el);
@@ -789,6 +822,9 @@
         count++;
         pushChildren(el, force || wasDirty);
       }
+    } catch (_err) {
+      // Keep scan scheduling alive even if one element triggers a host-page
+      // edge case; the remaining traversal continues on the next chunk.
     } finally {
       try {
         for (let i = 0; i < rootUpdates.length; i++) {
@@ -985,17 +1021,14 @@
         } catch (_e) {}
       }
     }
-    let hasNodes = false;
-    for (let i = 0; i < traversalStack.length; i++) {
-      if (traversalStack[i] && traversalStack[i].el && traversalStack[i].el.isConnected) {
-        hasNodes = true;
-        break;
-      }
-    }
-    if (!hasNodes) {
-      traversalStack = [];
-      pushInitialNodes();
-    }
+    // The state request can enable glass while the parser is still building
+    // <body>, leaving an early partial stack. Always index the complete body
+    // once DOMContentLoaded arrives, otherwise newly parsed sections (e.g.
+    // YouTube recommendations/comments) would never be glassed.
+    traversalStack = [];
+    pendingQueue = [];
+    pendingSeen = new WeakSet();
+    pushInitialNodes();
     scheduleScanSoon(0);
     scheduleMediaUpdate();
     setTimeout(() => {

@@ -112,8 +112,12 @@ let
       100;
   glassStrong = if defaultKnobs.transparency then clamp (glassBase + 15) 0 100 else 100;
   glassWeak = if defaultKnobs.transparency then clamp (glassBase - 25) 0 100 else 100;
-pageAlpha = glassBase;
-pageAlphaStrong = if defaultKnobs.transparency then clamp (glassBase + 20) 0 100 else 100;
+pageAlpha =
+  if defaultKnobs.transparency then
+    clamp (100 - builtins.div defaultKnobs.transparency_level 2) 0 100
+  else
+    100;
+pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100 else 100;
 
   defaults = {
     theme = cfg.defaultTheme;
@@ -200,7 +204,7 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (glassBase + 20) 0 100
     }
     {
       key = "i / gi";
-      desc = "Focus first input and enter insert mode";
+      desc = "Refocus last edited field at its saved caret (else first input) in insert mode";
     }
     {
       key = "r";
@@ -221,6 +225,10 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (glassBase + 20) 0 100
     {
       key = "Space t";
       desc = "Open an embedded NIXFOX terminal tab";
+    }
+    {
+      key = "Space s / Space v";
+      desc = "Split view horizontal (side by side) / vertical (top/bottom)";
     }
     {
       key = "gC";
@@ -244,7 +252,11 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (glassBase + 20) 0 100
     }
     {
       key = "jk (insert, quick)";
-      desc = "Leave insert mode → normal mode (fast chord, 200 ms)";
+      desc = "Leave insert mode → normal (keeps the field focused in input-normal mode, 200 ms)";
+    }
+    {
+      key = "input NORMAL: h l w b e 0 ^ $ · x X · i a I A";
+      desc = "Move caret inside the focused field, delete chars, return to insert at that caret";
     }
     {
       key = "jl (insert, quick)";
@@ -265,6 +277,10 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (glassBase + 20) 0 100
     {
       key = ":back / :forward";
       desc = "History backward / forward";
+    }
+    {
+      key = ":split / :vsplit / :unsplit";
+      desc = "Horizontal / vertical native split view (optional url | terminal | start) / dissolve split";
     }
     {
       key = "Alt+Shift+P";

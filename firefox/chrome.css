@@ -585,3 +585,54 @@ browser[type="content-primary"] {
   background: var(--nf-selection-bg) !important;
   color: var(--nf-selection-fg) !important;
 }
+
+/* ----------------------------------------------------------------------- */
+/* Native Split View: NIXFOX vertical (top / bottom) layout                 */
+/* ----------------------------------------------------------------------- */
+
+#tabbrowser-tabpanels[splitview][data-nixfox-split="vertical"] {
+  flex-direction: column !important;
+}
+
+#tabbrowser-tabpanels[splitview][data-nixfox-split="vertical"] > .split-view-panel {
+  flex: 1 1 0 !important;
+  width: auto !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 140px !important;
+}
+
+#tabbrowser-tabpanels[splitview][data-nixfox-split="vertical"] > .split-view-panel[width],
+#tabbrowser-tabpanels[splitview][data-nixfox-split="vertical"] > .split-view-panel[style*="width"] {
+  width: auto !important;
+  flex: 1 1 0 !important;
+}
+
+#tabbrowser-tabpanels[splitview][data-nixfox-split="vertical"] > .split-view-panel.split-view-panel-active {
+  margin-block: var(--space-xsmall, 4px) !important;
+  margin-inline: var(--space-xsmall, 4px) !important;
+}
+
+#tabbrowser-tabpanels[splitview][data-nixfox-split="vertical"] > .split-view-splitter {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: 4px !important;
+  min-height: 4px !important;
+  max-height: 4px !important;
+  margin: 1px var(--space-xsmall, 4px) !important;
+  cursor: row-resize !important;
+}
+
+#tabbrowser-tabpanels[splitview][data-nixfox-split="vertical"] > .split-view-splitter:hover {
+  background-color: var(--focus-outline-color) !important;
+}
+
+#tabbrowser-tabpanels[splitview][data-nixfox-split="vertical"] .split-view-panel > .browserContainer {
+  height: auto !important;
+}
+
+#tabbrowser-tabpanels[splitview] > .split-view-panel.split-view-panel-active > .browserContainer {
+  border-color: var(--nf-border) !important;
+}

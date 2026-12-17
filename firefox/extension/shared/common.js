@@ -60,8 +60,11 @@
       vars["--nf-glass-pct"] = base + "%";
       vars["--nf-glass-pct-strong"] = Math.min(100, base + 15) + "%";
       vars["--nf-glass-pct-weak"] = Math.max(0, base - 25) + "%";
-      vars["--nf-page-alpha"] = base + "%";
-      vars["--nf-page-alpha-strong"] = Math.min(100, base + 20) + "%";
+      // Page glass uses a gentler see-through curve than chrome surfaces:
+      // 70% slider -> 35% see-through (65% opaque), 100% -> 50% see-through.
+      const pageBase = Math.max(0, Math.min(100, Math.round(100 - level * 0.5)));
+      vars["--nf-page-alpha"] = pageBase + "%";
+      vars["--nf-page-alpha-strong"] = Math.min(100, pageBase + 20) + "%";
     }
     return vars;
   };

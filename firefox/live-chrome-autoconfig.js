@@ -131,9 +131,112 @@ var NIXFOX_LIVE_CHROME = (function () {
     }
   }
 
-  // --- Privileged chrome actions (sidebar toggle / focus) -----------------
-  function executeAction(win, action) {
+  // --- Privileged chrome actions (sidebar / focus / split view) -----------
+  function setNixfoxSplitOrientation(win, orientation) {
     try {
+      const gb = win.gBrowser;
+      const tp = gb && gb.tabpanels;
+      if (!tp) return;
+      if (orientation === "vertical") tp.setAttribute("data-nixfox-split", "vertical");
+      else if (orientation === "horizontal") tp.setAttribute("data-nixfox-split", "horizontal");
+      else tp.removeAttribute("data-nixfox-split");
+      try {
+        const splitter = tp.splitViewSplitter;
+        if (splitter) {
+          if (orientation === "vertical") splitter.setAttribute("orient", "vertical");
+          else splitter.removeAttribute("orient");
+        }
+      } catch (_e) {}
+      if (orientation === "vertical" || !orientation) {
+        try {
+          for (const panel of tp.querySelectorAll(".split-view-panel")) {
+            panel.removeAttribute("width");
+            panel.style.removeProperty("width");
+            panel.style.removeProperty("height");
+          }
+        } catch (_e) {}
+      }
+    } catch (_e) {}
+  }
+
+  function executeSplitView(win, payload) {
+    try {
+      const gb = win.gBrowser;
+      if (!gb) return;
+      const tabs = Array.from(gb.tabs || []);
+      const idxA = Number(payload && payload.indexA);
+      const idxB = Number(payload && payload.indexB);
+      let tabA = Number.isInteger(idxA) && tabs[idxA] ? tabs[idxA] : gb.selectedTab;
+      let tabB = Number.isInteger(idxB) && tabs[idxB] ? tabs[idxB] : null;
+      if (!tabA) tabA = gb.selectedTab;
+      if (!tabA || !tabB || tabA === tabB) return;
+      if (tabA.pinned || tabB.pinned) return;
+      // Resolve tab references first, then dissolve any existing split views
+      // containing either tab so tab index shifts cannot invalidate them.
+      const views = new Set();
+      for (const t of [tabA, tabB]) {
+        try {
+          if (t.splitview) views.add(t.splitview);
+        } catch (_e) {}
+      }
+      for (const sv of views) {
+        try {
+          sv.unsplitTabs("menu_separate");
+        } catch (_e) {}
+      }
+      const sv = gb.addTabSplitView([tabA, tabB], { trigger: "menu_add" });
+      if (!sv) return;
+      const orientation = payload && payload.orientation === "vertical" ? "vertical" : "horizontal";
+      setNixfoxSplitOrientation(win, orientation);
+      const focus = payload && payload.focus;
+      const focusTab = focus === "b" ? tabB : tabA;
+      try {
+        gb.selectedTab = focusTab;
+      } catch (_e) {}
+      try {
+        if (gb.tabpanels && gb.tabpanels.splitViewSplitter) {
+          if (orientation === "vertical") gb.tabpanels.splitViewSplitter.setAttribute("orient", "vertical");
+          else gb.tabpanels.splitViewSplitter.removeAttribute("orient");
+        }
+      } catch (_e) {}
+    } catch (e) {
+      try {
+        pref("nixfox.autoconfig.error", "split-view: " + e);
+      } catch (_e2) {}
+    }
+  }
+
+  function executeUnsplitView(win) {
+    try {
+      const gb = win.gBrowser;
+      if (!gb) return;
+      const tab = gb.selectedTab;
+      const sv = gb.activeSplitView || (tab && tab.splitview);
+      if (sv) {
+        try {
+          sv.unsplitTabs("menu_separate");
+        } catch (_e) {}
+      }
+      setNixfoxSplitOrientation(win, null);
+    } catch (e) {
+      try {
+        pref("nixfox.autoconfig.error", "unsplit-view: " + e);
+      } catch (_e2) {}
+    }
+  }
+
+  function executeAction(win, action, payload) {
+    try {
+      if (action === "split-view") {
+        executeSplitView(win, payload || {});
+        return;
+      } else if (action === "unsplit-view") {
+        executeUnsplitView(win);
+        return;
+      } else if (action === "set-split-orientation") {
+        setNixfoxSplitOrientation(win, payload && payload.orientation);
+        return;
+      }
       if (action === "toggle-sidebar") {
         if (win.SidebarController) win.SidebarController.toggle(SIDEBAR_ID);
       } else if (action === "show-sidebar") {
@@ -292,8 +395,19 @@ var NIXFOX_LIVE_CHROME = (function () {
           if (token && token !== lastAction) {
             lastAction = token;
             if (win.document && win.document.hasFocus()) {
-              const action = token.split("|")[1] || "";
-              if (action) executeAction(win, action);
+              const p1 = token.indexOf("|");
+              const rest = p1 >= 0 ? token.slice(p1 + 1) : token;
+              const p2 = rest.indexOf("|");
+              const action = (p2 >= 0 ? rest.slice(0, p2) : rest).trim();
+              let payload = {};
+              if (p2 >= 0) {
+                try {
+                  payload = JSON.parse(rest.slice(p2 + 1));
+                } catch (_eParse) {
+                  payload = {};
+                }
+              }
+              if (action) executeAction(win, action, payload);
             }
           }
         } catch (_e) {}

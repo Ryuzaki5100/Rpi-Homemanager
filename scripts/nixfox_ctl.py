@@ -305,7 +305,7 @@ def page_alpha_percentages(knobs: dict) -> tuple[str, str]:
     if not knobs.get("transparency", True):
         return ("100%", "100%")
     level = clamp(int(knobs.get("transparency_level", 30)), 0, 100)
-    base = clamp(100 - level, 0, 100)
+    base = clamp(int(round(100 - level * 0.5)), 0, 100)
     strong = clamp(base + 20, 0, 100)
     return (f"{base}%", f"{strong}%")
 
@@ -438,18 +438,21 @@ def set_theme(state: dict, name: str) -> dict:
     return save_state(state)
 
 
-def post_chrome_action(action: str) -> dict:
-    """Queue a privileged chrome action (sidebar toggle, focus move).
+def post_chrome_action(action: str, payload: dict | None = None) -> dict:
+    """Queue a privileged chrome action (sidebar toggle, focus move, split view).
 
     live-chrome-autoconfig.js polls this file in every browser window and runs
-    the action in the focused window. Doing sidebar/focus work from the
-    AutoConfig bridge sidesteps the user-gesture restriction on
-    browser.sidebarAction.toggle() from extension background contexts.
+    the action in the focused window. Doing sidebar/focus/split-view work from
+    the AutoConfig bridge sidesteps privileged chrome restrictions from
+    extension background contexts.
     """
     action = str(action or "").strip()
     if not action:
         return {"ok": False, "error": "missing action"}
-    token = f"{time.time_ns()}|{action}\n"
+    token = f"{time.time_ns()}|{action}"
+    if payload:
+        token += "|" + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    token += "\n"
     atomic_write(action_file(), token)
     return {"ok": True, "action": action, "token": token.strip()}
 
@@ -1039,7 +1042,7 @@ def native_handle(message: dict) -> dict:
             state = reset_state()
             return state_payload(state)
         if cmd == "chromeAction":
-            return post_chrome_action(message.get("action", ""))
+            return post_chrome_action(message.get("action", ""), message.get("payload"))
         if cmd == "sysinfo":
             return {"ok": True, "sysinfo": sysinfo()}
         if cmd == "termOpen":
@@ -1262,9 +1265,17 @@ def main(argv: list[str]) -> int:
             return 0
         if cmd == "action":
             if not rest:
-                print("usage: nixfox-ctl action <toggle-sidebar|focus-sidebar|focus-content>", file=sys.stderr)
+                print(
+                    "usage: nixfox-ctl action <toggle-sidebar|focus-sidebar|focus-content> [json-payload]",
+                    file=sys.stderr,
+                )
                 return 2
-            res = post_chrome_action(rest[0])
+            payload = None
+            if len(rest) > 1:
+                parsed = json.loads(rest[1])
+                if isinstance(parsed, dict):
+                    payload = parsed
+            res = post_chrome_action(rest[0], payload)
             if not res.get("ok"):
                 print(f"nixfox-ctl: {res.get('error')}", file=sys.stderr)
                 return 1

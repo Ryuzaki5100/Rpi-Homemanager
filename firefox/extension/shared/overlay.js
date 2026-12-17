@@ -44,6 +44,7 @@
   const CATEGORY_ORDER = [
     "SEARCH",
     "TERMINAL",
+    "SPLIT",
     "RECENT",
     "TABS",
     "COMMANDS",
@@ -778,6 +779,22 @@
       action: { type: "command", id },
     }));
     items.push(...terminalItems);
+
+    const splitItems = [
+      ["split-horizontal", "Split view horizontal (side by side)", "Space s"],
+      ["split-vertical", "Split view vertical (top / bottom)", "Space v"],
+      ["split-terminal-h", "Split with terminal (side by side)", "webpage + terminal"],
+      ["split-terminal-v", "Split with terminal (top / bottom)", "webpage + terminal"],
+      ["unsplit-view", "Unsplit current view", ""],
+    ].map(([id, title, keyhint]) => ({
+      cat: "SPLIT",
+      title,
+      subtitle: "native split view",
+      badge: "SPLIT",
+      keyhint,
+      action: { type: "command", id },
+    }));
+    items.push(...splitItems);
 
     const recentTabs = data.recentTabs || [];
     recentTabs.forEach((tab, i) => {

@@ -137,6 +137,9 @@
   let commandOpen = false;
   let hintState = null;
   let visualState = null;
+  let inputNormalEl = null;
+  let lastEditable = null;
+  let lastCaret = null;
   let statePayload = null;
   let contextOverride = null;
   let compItems = [];
@@ -259,6 +262,7 @@
   function renderStatusContext() {
     if (!statusContextEl) return;
     let text = pageContextText();
+    if (isInputNormalActive(deepActiveElement())) text = "input-normal · " + text;
     if (visualState) {
       let count = 0;
       try {
@@ -297,6 +301,7 @@
     if (visualState) return "visual";
     if (surface === "terminal") return "terminal";
     const active = deepActiveElement();
+    if (isInputNormalActive(active)) return "normal";
     const editable = isEditableElement(active) && !isVimUiNode(active);
     if (surface === "sidebar") return editable ? "insert" : "tree";
     if (editable) return "insert";
@@ -349,6 +354,9 @@
     { name: "palette", desc: "Open the NIXFOX command palette" },
     { name: "sidebar", desc: "Focus/open or hide the tab-tree sidebar" },
     { name: "glass", desc: "Open the GLASS transparency panel" },
+    { name: "split", desc: "Horizontal split (side by side): split [url|terminal|start]" },
+    { name: "vsplit", desc: "Vertical split (top/bottom): vsplit [url|terminal|start]" },
+    { name: "unsplit", desc: "Close the current split view" },
     { name: "theme", desc: "Switch palette: theme <name>" },
     { name: "crt", desc: "CRT controls: crt preset|set|toggle|transparency|reset" },
     { name: "open", desc: "Open URL in current tab: open <url>" },
@@ -768,8 +776,468 @@
     return st.visibility !== "hidden" && st.display !== "none" && Number(st.opacity) !== 0;
   }
 
+  // -----------------------------------------------------------------------
+  // Text-field insert/normal mode helpers
+  // -----------------------------------------------------------------------
+
+  function inputSupportsCaret(el) {
+    if (!el || (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA")) return false;
+    try {
+      return typeof el.selectionStart === "number";
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  function saveEditableState(el) {
+    if (!el || el.nodeType !== 1) return;
+    lastEditable = el;
+    try {
+      if (inputSupportsCaret(el)) {
+        lastCaret = {
+          kind: "input",
+          start: el.selectionStart,
+          end: el.selectionEnd,
+          direction: el.selectionDirection || "none",
+        };
+      } else if (el.isContentEditable) {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount) lastCaret = { kind: "range", range: sel.getRangeAt(0).cloneRange() };
+      }
+    } catch (_e) {}
+  }
+
+  function restoreEditableState(el) {
+    if (!el) return;
+    try {
+      if (inputSupportsCaret(el)) {
+        const len = String(el.value || "").length;
+        let start = len;
+        let end = len;
+        if (lastCaret && lastCaret.kind === "input") {
+          start = Math.max(0, Math.min(Number(lastCaret.start) || 0, len));
+          end = Math.max(start, Math.min(Number(lastCaret.end == null ? start : lastCaret.end), len));
+        }
+        el.setSelectionRange(start, end, (lastCaret && lastCaret.direction) || "none");
+      } else if (el.isContentEditable && lastCaret && lastCaret.kind === "range") {
+        const sel = window.getSelection();
+        const r = lastCaret.range;
+        if (sel && r && el.contains(r.startContainer)) {
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+      }
+    } catch (_e) {}
+  }
+
+  function isInputNormalActive(activeEl) {
+    if (!inputNormalEl) return false;
+    if (!inputNormalEl.isConnected) {
+      inputNormalEl = null;
+      return false;
+    }
+    const active = activeEl || deepActiveElement();
+    if (active && active !== inputNormalEl && !(inputNormalEl.contains && inputNormalEl.contains(active))) {
+      inputNormalEl = null;
+      return false;
+    }
+    return true;
+  }
+
+  function leaveInputNormal(blurEl) {
+    if (!inputNormalEl) return;
+    saveEditableState(inputNormalEl);
+    const el = inputNormalEl;
+    inputNormalEl = null;
+    if (blurEl) {
+      try {
+        el.blur();
+      } catch (_e) {}
+    }
+    updateMode();
+  }
+
+  function resumeLastEditable() {
+    if (!lastEditable || !lastEditable.isConnected) return false;
+    if (isVimUiNode(lastEditable)) return false;
+    if (lastEditable.disabled || lastEditable.readOnly) return false;
+    if (!isVisible(lastEditable)) return false;
+    try {
+      lastEditable.focus({ preventScroll: false });
+    } catch (_e) {
+      try {
+        lastEditable.focus();
+      } catch (_e2) {
+        return false;
+      }
+    }
+    restoreEditableState(lastEditable);
+    updateMode();
+    return true;
+  }
+
+  function inputLineBounds(el) {
+    const v = String(el.value || "");
+    let pos = el.selectionStart;
+    if (typeof pos !== "number") pos = v.length;
+    pos = Math.max(0, Math.min(pos, v.length));
+    const lineStart = v.lastIndexOf("\n", pos - 1) + 1;
+    let lineEnd = v.indexOf("\n", pos);
+    if (lineEnd === -1) lineEnd = v.length;
+    return { v, pos, lineStart, lineEnd };
+  }
+
+  function moveInputCaret(el, pos) {
+    if (!inputSupportsCaret(el)) return;
+    const len = String(el.value || "").length;
+    const p = Math.max(0, Math.min(Number(pos) || 0, len));
+    try {
+      el.setSelectionRange(p, p, "none");
+    } catch (_e) {}
+  }
+
+  function moveInputLine(el, dir) {
+    if (!inputSupportsCaret(el)) return;
+    const v = String(el.value || "");
+    let pos = el.selectionStart;
+    if (typeof pos !== "number") return;
+    const lineStart = v.lastIndexOf("\n", pos - 1) + 1;
+    const col = pos - lineStart;
+    if (dir < 0) {
+      if (lineStart === 0) return;
+      const prevEnd = lineStart - 1;
+      const prevStart = v.lastIndexOf("\n", prevEnd - 1) + 1;
+      moveInputCaret(el, Math.min(prevStart + col, prevEnd));
+    } else {
+      const lineEnd = v.indexOf("\n", pos);
+      if (lineEnd === -1) return;
+      const nextStart = lineEnd + 1;
+      const nextEndIdx = v.indexOf("\n", nextStart);
+      const nextEnd = nextEndIdx === -1 ? v.length : nextEndIdx;
+      moveInputCaret(el, Math.min(nextStart + col, nextEnd));
+    }
+  }
+
+  function isWordChar(ch) {
+    return /[A-Za-z0-9_]/.test(ch || "");
+  }
+
+  function inputWordForward(v, pos) {
+    const n = v.length;
+    let i = Math.max(0, Math.min(pos, n));
+    if (i >= n) return n;
+    if (/\s/.test(v[i])) {
+      while (i < n && /\s/.test(v[i])) i++;
+      return i;
+    }
+    if (isWordChar(v[i])) {
+      while (i < n && isWordChar(v[i])) i++;
+    } else {
+      while (i < n && !isWordChar(v[i]) && !/\s/.test(v[i])) i++;
+    }
+    while (i < n && /\s/.test(v[i])) i++;
+    return i;
+  }
+
+  function inputWordBackward(v, pos) {
+    let i = Math.max(0, Math.min(pos, v.length));
+    while (i > 0 && /\s/.test(v[i - 1])) i--;
+    if (i === 0) return 0;
+    if (isWordChar(v[i - 1])) {
+      while (i > 0 && isWordChar(v[i - 1])) i--;
+    } else {
+      while (i > 0 && !isWordChar(v[i - 1]) && !/\s/.test(v[i - 1])) i--;
+    }
+    return i;
+  }
+
+  function inputWordEndIndex(v, pos) {
+    const n = v.length;
+    let i = Math.max(0, Math.min(pos, n));
+    while (i < n && /\s/.test(v[i])) i++;
+    if (i >= n) return n;
+    if (isWordChar(v[i])) {
+      while (i < n && isWordChar(v[i])) i++;
+    } else {
+      while (i < n && !isWordChar(v[i]) && !/\s/.test(v[i])) i++;
+    }
+    return Math.max(0, i - 1);
+  }
+
+  function setEditableValue(el, value) {
+    const tag = el.tagName;
+    try {
+      const proto = tag === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const desc = Object.getOwnPropertyDescriptor(proto, "value");
+      if (desc && desc.set) desc.set.call(el, value);
+      else el.value = value;
+    } catch (_e) {
+      try {
+        el.value = value;
+      } catch (_e2) {}
+    }
+    try {
+      el.dispatchEvent(
+        new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward", data: null })
+      );
+    } catch (_e3) {
+      try {
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      } catch (_e4) {}
+    }
+  }
+
+  function deleteInputChar(el, forward) {
+    if (!inputSupportsCaret(el)) return;
+    const v = String(el.value || "");
+    let start = el.selectionStart;
+    let end = el.selectionEnd;
+    if (typeof start !== "number" || typeof end !== "number") return;
+    if (end > start) {
+      setEditableValue(el, v.slice(0, start) + v.slice(end));
+      moveInputCaret(el, start);
+      return;
+    }
+    if (forward) {
+      if (start >= v.length) return;
+      setEditableValue(el, v.slice(0, start) + v.slice(start + 1));
+      moveInputCaret(el, start);
+    } else {
+      if (start <= 0) return;
+      setEditableValue(el, v.slice(0, start - 1) + v.slice(start));
+      moveInputCaret(el, start - 1);
+    }
+  }
+
+  function handleInputNormalKeydown(e, el) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const key = e.key;
+    if (key === "Escape") {
+      consume(e);
+      leaveInputNormal(true);
+      return true;
+    }
+    let handled = true;
+    switch (key) {
+      case "i": {
+        consume(e);
+        try {
+          if (inputSupportsCaret(el) && el.selectionEnd > el.selectionStart) {
+            moveInputCaret(el, el.selectionStart);
+          }
+        } catch (_e) {}
+        inputNormalEl = null;
+        saveEditableState(el);
+        updateMode();
+        return true;
+      }
+      case "a": {
+        consume(e);
+        try {
+          if (inputSupportsCaret(el)) {
+            const b = inputLineBounds(el);
+            if (el.selectionStart !== el.selectionEnd) {
+              moveInputCaret(el, el.selectionEnd);
+            } else if (b.pos < b.lineEnd) {
+              moveInputCaret(el, b.pos + 1);
+            }
+          } else if (el.isContentEditable) {
+            const sel = window.getSelection();
+            if (sel) sel.modify("move", "forward", "character");
+          }
+        } catch (_e) {}
+        inputNormalEl = null;
+        saveEditableState(el);
+        updateMode();
+        return true;
+      }
+      case "I": {
+        consume(e);
+        try {
+          if (inputSupportsCaret(el)) {
+            const b = inputLineBounds(el);
+            let p = b.lineStart;
+            while (p < b.lineEnd && /[ \t]/.test(b.v[p])) p++;
+            moveInputCaret(el, p);
+          } else if (el.isContentEditable) {
+            const sel = window.getSelection();
+            if (sel) sel.modify("move", "backward", "lineboundary");
+          }
+        } catch (_e) {}
+        inputNormalEl = null;
+        saveEditableState(el);
+        updateMode();
+        return true;
+      }
+      case "A": {
+        consume(e);
+        try {
+          if (inputSupportsCaret(el)) {
+            const b = inputLineBounds(el);
+            moveInputCaret(el, b.lineEnd);
+          } else if (el.isContentEditable) {
+            const sel = window.getSelection();
+            if (sel) sel.modify("move", "forward", "lineboundary");
+          }
+        } catch (_e) {}
+        inputNormalEl = null;
+        saveEditableState(el);
+        updateMode();
+        return true;
+      }
+      case "h":
+      case "ArrowLeft": {
+        if (inputSupportsCaret(el)) {
+          const pos = el.selectionStart !== el.selectionEnd ? el.selectionStart : el.selectionStart - 1;
+          moveInputCaret(el, pos);
+        } else if (el.isContentEditable) {
+          const sel = window.getSelection();
+          if (sel) {
+            if (sel.isCollapsed) sel.modify("move", "backward", "character");
+            else {
+              const r = sel.getRangeAt(0);
+              sel.removeAllRanges();
+              sel.addRange(r);
+            }
+          }
+        }
+        break;
+      }
+      case "l":
+      case "ArrowRight": {
+        if (inputSupportsCaret(el)) {
+          const pos = el.selectionStart !== el.selectionEnd ? el.selectionEnd : el.selectionStart + 1;
+          moveInputCaret(el, pos);
+        } else if (el.isContentEditable) {
+          const sel = window.getSelection();
+          if (sel) sel.modify("move", "forward", "character");
+        }
+        break;
+      }
+      case "j":
+      case "ArrowDown": {
+        if (inputSupportsCaret(el) && el.tagName === "TEXTAREA") {
+          moveInputLine(el, 1);
+        } else if (inputSupportsCaret(el)) {
+          smoothScrollBy(0, LINE_PX);
+        } else if (el.isContentEditable) {
+          const sel = window.getSelection();
+          if (sel) sel.modify("move", "forward", "line");
+        }
+        break;
+      }
+      case "k":
+      case "ArrowUp": {
+        if (inputSupportsCaret(el) && el.tagName === "TEXTAREA") {
+          moveInputLine(el, -1);
+        } else if (inputSupportsCaret(el)) {
+          smoothScrollBy(0, -LINE_PX);
+        } else if (el.isContentEditable) {
+          const sel = window.getSelection();
+          if (sel) sel.modify("move", "backward", "line");
+        }
+        break;
+      }
+      case "w": {
+        if (inputSupportsCaret(el)) {
+          moveInputCaret(el, inputWordForward(String(el.value || ""), el.selectionEnd));
+        } else if (el.isContentEditable) {
+          const sel = window.getSelection();
+          if (sel) sel.modify("move", "forward", "word");
+        }
+        break;
+      }
+      case "b": {
+        if (inputSupportsCaret(el)) {
+          moveInputCaret(el, inputWordBackward(String(el.value || ""), el.selectionStart));
+        } else if (el.isContentEditable) {
+          const sel = window.getSelection();
+          if (sel) sel.modify("move", "backward", "word");
+        }
+        break;
+      }
+      case "e": {
+        if (inputSupportsCaret(el)) {
+          moveInputCaret(el, inputWordEndIndex(String(el.value || ""), el.selectionStart));
+        } else if (el.isContentEditable) {
+          const sel = window.getSelection();
+          if (sel) sel.modify("move", "forward", "word");
+        }
+        break;
+      }
+      case "0":
+      case "Home": {
+        if (inputSupportsCaret(el)) {
+          moveInputCaret(el, inputLineBounds(el).lineStart);
+        } else if (el.isContentEditable) {
+          const sel = window.getSelection();
+          if (sel) sel.modify("move", "backward", "lineboundary");
+        }
+        break;
+      }
+      case "^": {
+        if (inputSupportsCaret(el)) {
+          const b = inputLineBounds(el);
+          let p = b.lineStart;
+          while (p < b.lineEnd && /[ \t]/.test(b.v[p])) p++;
+          moveInputCaret(el, p);
+        }
+        break;
+      }
+      case "$":
+      case "End": {
+        if (inputSupportsCaret(el)) {
+          moveInputCaret(el, inputLineBounds(el).lineEnd);
+        } else if (el.isContentEditable) {
+          const sel = window.getSelection();
+          if (sel) sel.modify("move", "forward", "lineboundary");
+        }
+        break;
+      }
+      case "x":
+      case "Delete": {
+        if (inputSupportsCaret(el)) deleteInputChar(el, true);
+        else if (el.isContentEditable) {
+          const sel = window.getSelection();
+          if (sel) {
+            if (sel.isCollapsed) sel.modify("extend", "forward", "character");
+            if (!sel.isCollapsed) document.execCommand("delete");
+          }
+        }
+        break;
+      }
+      case "X":
+      case "Backspace": {
+        if (inputSupportsCaret(el)) deleteInputChar(el, false);
+        else if (el.isContentEditable) {
+          const sel = window.getSelection();
+          if (sel) {
+            if (sel.isCollapsed) sel.modify("extend", "backward", "character");
+            if (!sel.isCollapsed) document.execCommand("delete");
+          }
+        }
+        break;
+      }
+      default:
+        handled = false;
+        break;
+    }
+    if (handled) {
+      consume(e);
+      saveEditableState(el);
+      return true;
+    }
+    // Let normal-mode page commands work (Space leader, :, f, H/L, d/u, r...)
+    // while always blocking the key from typing into the field.
+    handleNormalKeydown(e);
+    if (!e.defaultPrevented) consume(e);
+    if (inputNormalEl && inputNormalEl.isConnected) saveEditableState(inputNormalEl);
+    return true;
+  }
+
   function focusFirstInput() {
     if (visualState) exitVisual(true);
+    if (resumeLastEditable()) return true;
     const candidates = Array.from(
       document.querySelectorAll(
         'input, textarea, select, [contenteditable="true"], [contenteditable=""]'
@@ -1056,6 +1524,7 @@
       consume(e);
       jPendingAt = 0;
       jPendingEl = null;
+      saveEditableState(target);
       const overlay = getOverlay();
       if (overlay && overlay.handleMessage) {
         try {
@@ -1095,20 +1564,23 @@
       if (!hadJ) return;
       const currentEl = deepActiveElement();
       consume(e);
-      removeTypedJ(currentEl || prevEl || target);
-      try {
-        (currentEl || prevEl || target).blur();
-      } catch (_e) {}
+      const el = currentEl || prevEl || target;
+      removeTypedJ(el);
       if (e.key === "k") {
-        const overlay = getOverlay();
-        if (overlay && overlay.handleMessage) {
-          try {
-            overlay.handleMessage({ type: "overlay", action: "escape" });
-          } catch (_e2) {}
-        }
+        // jk -> NORMAL mode with the field still focused and the caret live.
+        inputNormalEl = el;
+        lastEditable = el;
+        try {
+          el.focus({ preventScroll: true });
+        } catch (_e0) {}
+        saveEditableState(el);
         updateMode();
       } else {
-        // jl -> leave insert mode and open the ':' command line.
+        // jl -> save the field, leave insert mode and open the ':' bar.
+        saveEditableState(el);
+        try {
+          el.blur();
+        } catch (_e1) {}
         updateMode();
         openCommandBar("");
       }
@@ -1523,6 +1995,16 @@
         openPalette();
         return;
       }
+      if (k === "s") {
+        consume(e);
+        runCommandLine("split");
+        return;
+      }
+      if (k === "v") {
+        consume(e);
+        runCommandLine("vsplit");
+        return;
+      }
     } else {
       pendingSpaceAt = 0;
     }
@@ -1675,6 +2157,10 @@
       if (handleVisualKeydown(e)) return;
     }
     const active = deepActiveElement();
+    if (isInputNormalActive(active)) {
+      handleInputNormalKeydown(e, active);
+      return;
+    }
     const editable = isEditableElement(active) && !isVimUiNode(active);
     if (editable) {
       handleInsertKeydown(e, active);
@@ -1708,8 +2194,15 @@
     });
     document.addEventListener(
       "mousedown",
-      () => {
+      (e) => {
         if (visualState) exitVisual(false);
+        if (inputNormalEl) {
+          const t = e.target;
+          if (t === inputNormalEl || (inputNormalEl.contains && inputNormalEl.contains(t))) {
+            inputNormalEl = null;
+            updateMode();
+          }
+        }
       },
       true
     );
@@ -1733,14 +2226,24 @@
 
   document.addEventListener(
     "focusin",
-    () => {
+    (e) => {
+      const t = e.target;
+      if (t && t.nodeType === 1 && isEditableElement(t) && !isVimUiNode(t)) {
+        lastEditable = t;
+        if (inputNormalEl && inputNormalEl !== t) inputNormalEl = null;
+      }
       updateMode();
     },
     true
   );
   document.addEventListener(
     "focusout",
-    () => {
+    (e) => {
+      const t = e.target;
+      if (t && t.nodeType === 1 && isEditableElement(t) && !isVimUiNode(t)) {
+        saveEditableState(t);
+        if (inputNormalEl === t) inputNormalEl = null;
+      }
       setTimeout(updateMode, 0);
     },
     true
@@ -1755,6 +2258,11 @@
   window.addEventListener("blur", () => {
     if (commandOpen) closeCommandBar();
     if (hintState) cancelHints();
+    if (inputNormalEl) {
+      saveEditableState(inputNormalEl);
+      inputNormalEl = null;
+      updateMode();
+    }
   });
 
   connectState();
