@@ -850,6 +850,9 @@
       ["close-tab", "Close current tab", "x"],
       ["duplicate-tab", "Duplicate current tab", ""],
       ["reload", "Reload current tab", "r"],
+      ["terminal-tab", "Open NIXFOX terminal tab (shell + tmux-style splits)", ":terminal"],
+      ["terminal-external", "Open external Terminal.app / default terminal", ":terminalapp"],
+      ["terminal-ghostty", "Open external Ghostty window (macOS/Linux)", ":ghostty"],
       ["toggle-sidebar", "Toggle NIXFOX tab tree sidebar", "gB / Space e"],
       ["glass-panel", "Open GLASS transparency panel (slider)", "gC"],
       [

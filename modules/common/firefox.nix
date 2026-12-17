@@ -271,12 +271,32 @@ let
       desc = "Focus first input and enter insert mode (NIXFOX bind)";
     }
     {
-      key = "<M-h> / <M-l>";
+      key = "Alt+h / Alt+l";
       desc = "Focus the tab-tree sidebar / focus page content (NIXFOX binds)";
+    }
+    {
+      key = "Alt+\\ / Alt+-";
+      desc = "Terminal tab: split active pane right / down (NIXFOX terminal)";
+    }
+    {
+      key = "Alt+hjkl / Alt+z / Alt+x / Alt+t";
+      desc = "Terminal tab: focus pane / zoom / close / new terminal tab";
+    }
+    {
+      key = "jk (insert, quick)";
+      desc = "Leave insert mode → normal mode (fast chord, 200 ms)";
+    }
+    {
+      key = "jl (insert, quick)";
+      desc = "Leave insert mode and open the command line (fast chord)";
     }
     {
       key = "<Esc>";
       desc = "Leave insert mode / close NIXFOX palette, HUD & GLASS";
+    }
+    {
+      key = ":terminal / :terminalapp / :ghostty";
+      desc = "Open embedded NIXFOX terminal tab / OS terminal / Ghostty";
     }
     {
       key = "Alt+Shift+P";
@@ -315,9 +335,23 @@ let
 
   nixfoxCtl = pkgs.callPackage ../../pkgs/nixfox-ctl.nix { };
 
+  # xterm.js powers the embedded NIXFOX terminal (browser tab with real shell
+  # sessions via the nixfox native PTY host). Pinned npm tarballs, copied into
+  # the extension package at build time.
+  xtermJs = pkgs.fetchurl {
+    name = "xterm-5.5.0.tgz";
+    url = "https://registry.npmjs.org/@xterm/xterm/-/xterm-5.5.0.tgz";
+    hash = "sha256-vZVPpyGHIXAYjMXX6D6I2zyDyaGKTo0kwng9JkkfWdI=";
+  };
+  xtermAddonFit = pkgs.fetchurl {
+    name = "xterm-addon-fit-0.10.0.tgz";
+    url = "https://registry.npmjs.org/@xterm/addon-fit/-/addon-fit-0.10.0.tgz";
+    hash = "sha256-kXrESXJFPV7tUu3B5QJgx2OYzkjPIpDC5gZxECu6CzM=";
+  };
+
   nixfoxExtension = pkgs.callPackage ../../pkgs/nixfox-extension.nix {
     srcDir = firefoxSrcDir + "/extension";
-    inherit themesJs keymapJs glyphJs addonId;
+    inherit themesJs keymapJs glyphJs addonId xtermJs xtermAddonFit;
     version = "0.1.0";
   };
 
@@ -417,6 +451,15 @@ let
     set searchengine duckduckgo
     set tabsort mru
     set hintdelay 150
+    set smoothscroll true
+    set scrollduration 220
+    " Use physical key codes so macOS Option/Alt+HJKL arrives as <A-hjkl>.
+    set keyboardlayoutforce true
+
+    " NIXFOX embedded terminal tab + external terminal launchers.
+    command terminal jsb browser.runtime.sendMessage("nixfox@ryuzaki.dev", {cmd:"terminal"})
+    command terminalapp jsb browser.runtime.sendMessage("nixfox@ryuzaki.dev", {cmd:"terminalExternal",app:"terminal"})
+    command ghostty jsb browser.runtime.sendMessage("nixfox@ryuzaki.dev", {cmd:"terminalExternal",app:"ghostty"})
 
     " NIXFOX command palette + recent-tab MRU HUD bridges.
     bind --mode=normal <C-p> ${sendNixfox ''{cmd:"palette"}''}
@@ -434,8 +477,8 @@ let
 
     " Focus control between the tab-tree sidebar and page content (matches the
     " Alt+h / Alt+l pane navigation in ~/nixvim's tmux-navigator).
-    bind --mode=normal <M-h> ${sendNixfox ''{cmd:"focus",target:"sidebar"}''}
-    bind --mode=normal <M-l> ${sendNixfox ''{cmd:"focus",target:"content"}''}
+    bind --mode=normal <A-h> ${sendNixfox ''{cmd:"focus",target:"sidebar"}''}
+    bind --mode=normal <A-l> ${sendNixfox ''{cmd:"focus",target:"content"}''}
 
     " Escape always reaches NIXFOX so palette / HUD / GLASS close reliably even
     " while Tridactyl owns the focused input.
@@ -446,10 +489,10 @@ let
 
   nativeHostManifest = builtins.toJSON {
     name = "nixfox";
-    description = "NIXFOX native helper (state, CRT knobs, system info)";
+    description = "NIXFOX native helper (state, CRT knobs, terminal PTYs, system info)";
     path = "${nixfoxCtl}/bin/nixfox-native-host";
     type = "stdio";
-    allowed_extensions = [ addonId ];
+    allowed_extensions = [ addonId "tridactyl.vim@cmcaine.co.uk" ];
   } + "\n";
 
   userChromeCss = ''

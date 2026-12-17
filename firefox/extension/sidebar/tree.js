@@ -352,6 +352,9 @@
     try {
       await browser.tabs.update(tabId, { active: true });
       await browser.windows.update(windowId, { focused: true });
+      // Opening a tab from the tree hands keyboard control to the page
+      // (Neovim file-tree workflow: Enter opens, leader+h brings the tree back).
+      sendBackground({ type: "focusContent" });
     } catch (_e) {}
   }
 
@@ -423,6 +426,7 @@
         try {
           await browser.windows.update(win.id, { focused: true });
           if (win.activeTabId != null) await browser.tabs.update(win.activeTabId, { active: true });
+          sendBackground({ type: "focusContent" });
         } catch (_e) {}
       }
     } else {
@@ -437,6 +441,8 @@
   function isTypingTarget(target) {
     return target && (target.id === "filter" || target.tagName === "INPUT" || target.tagName === "TEXTAREA");
   }
+
+  let pendingSpaceAt = 0;
 
   function onKeydown(e) {
     if (isTypingTarget(e.target)) {
@@ -455,12 +461,34 @@
       }
       return;
     }
-    if (e.altKey && (e.key === "l" || e.key === "ArrowRight")) {
-      e.preventDefault();
-      sendBackground({ type: "focusContent" });
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (e.key === "l" || e.key === "L" || e.key === "ArrowRight" || e.code === "KeyL") {
+        e.preventDefault();
+        sendBackground({ type: "focusContent" });
+      }
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    // Space leader: Space e / Space h toggle the sidebar even when the tree
+    // itself owns keyboard focus.
+    if (e.key === " ") {
+      e.preventDefault();
+      pendingSpaceAt = Date.now();
+      return;
+    }
+    if (pendingSpaceAt) {
+      const elapsed = Date.now() - pendingSpaceAt;
+      pendingSpaceAt = 0;
+      if (elapsed < 800) {
+        const k = e.key.toLowerCase();
+        if (k === "e" || k === "h") {
+          e.preventDefault();
+          sendBackground({ type: "toggleSidebar" });
+          return;
+        }
+      }
+    }
     const key = e.key;
     if (key === "j" || key === "ArrowDown") {
       e.preventDefault();
@@ -547,6 +575,12 @@
 
   function setupTreeEvents() {
     const treeEl = $("#tree");
+    window.addEventListener("focus", () => {
+      sendBackground({ type: "sidebarFocus", focused: true });
+    });
+    window.addEventListener("blur", () => {
+      sendBackground({ type: "sidebarFocus", focused: false });
+    });
 
     treeEl.addEventListener("click", (e) => {
       const toggleWin = e.target.closest("[data-toggle-windows]");
@@ -726,7 +760,10 @@
         if (!msg || typeof msg !== "object") return;
         if (msg.type === "focus-tree") {
           const treeEl = $("#tree");
-          if (treeEl) treeEl.focus();
+          if (treeEl) {
+            try { window.focus(); } catch (_e) {}
+            treeEl.focus();
+          }
           return;
         }
         if (msg.type === "stateChanged" && msg.payload && msg.payload.ok) applyTheme(msg.payload);

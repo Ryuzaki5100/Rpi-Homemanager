@@ -1,0 +1,231 @@
+/* NIXFOX embedded terminal — follows the active CRT palette live. */
+:root {
+  --nf-bg: #0a0a08;
+  --nf-bg-alt: #12100c;
+  --nf-bg-float: #1a1612;
+  --nf-fg: #ffb000;
+  --nf-fg-bright: #ffcc00;
+  --nf-fg-dim: #996600;
+  --nf-fg-muted: #805500;
+  --nf-accent: #ffbb00;
+  --nf-border: #805500;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--nf-bg, #0a0a08);
+  color: var(--nf-fg, #ffb000);
+  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", monospace;
+  font-size: 12px;
+}
+
+body {
+  position: relative;
+}
+
+/* Faint CRT scanline texture over the terminal page chrome. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    var(--nf-scanline, rgba(0, 0, 0, 0.35)) 3px,
+    rgba(0, 0, 0, 0) 4px
+  );
+  opacity: 0.22;
+}
+
+#term-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+  background:
+    radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.45) 100%),
+    var(--nf-bg, #0a0a08);
+}
+
+#term-top,
+#term-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: 5px 12px;
+  background: var(--nf-bg-alt, #12100c);
+  color: var(--nf-fg, #ffb000);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+#term-top {
+  border-bottom: 1px solid var(--nf-border, #805500);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+#term-foot {
+  border-top: 1px solid var(--nf-border, #805500);
+  font-size: 10px;
+  color: var(--nf-fg-dim, #996600);
+}
+
+.term-brand {
+  color: var(--nf-fg-bright, #ffcc00);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.term-top-meta {
+  color: var(--nf-fg-dim, #996600);
+  font-size: 10px;
+}
+
+.term-hints {
+  margin-left: auto;
+  color: var(--nf-fg-dim, #996600);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.term-hints b {
+  color: var(--nf-fg, #ffb000);
+  font-weight: 600;
+}
+
+.sep {
+  opacity: 0.55;
+}
+
+.dim {
+  color: var(--nf-fg-dim, #996600);
+}
+
+#term-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  padding: 4px;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.nf-term-split {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.nf-term-split.row {
+  flex-direction: row;
+}
+
+.nf-term-split.column {
+  flex-direction: column;
+}
+
+.nf-term-pane {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid var(--nf-border, #805500);
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.nf-term-pane.active {
+  border-color: var(--nf-accent, #ffbb00);
+  box-shadow:
+    inset 0 0 28px rgba(0, 0, 0, 0.4),
+    0 0 0 1px var(--nf-accent, #ffbb00);
+}
+
+.nf-term-pane-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px;
+  background: var(--nf-bg-alt, #12100c);
+  border-bottom: 1px solid var(--nf-border, #805500);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--nf-fg-dim, #996600);
+}
+
+.nf-term-pane.active .nf-term-pane-head {
+  background: var(--nf-bg-float, #1a1612);
+  color: var(--nf-fg-bright, #ffcc00);
+}
+
+.nf-term-pane-title {
+  color: inherit;
+  font-weight: 600;
+}
+
+.nf-term-pane-title::before {
+  content: "◈ ";
+  color: var(--nf-accent, #ffbb00);
+}
+
+.nf-term-pane-meta {
+  margin-left: auto;
+  opacity: 0.75;
+}
+
+.nf-term-xterm {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  padding: 3px 4px;
+  overflow: hidden;
+  background: transparent;
+}
+
+.nf-term-xterm .xterm {
+  height: 100%;
+  width: 100%;
+}
+
+.nf-term-xterm .xterm-viewport {
+  background-color: transparent !important;
+  scrollbar-color: var(--nf-border, #805500) var(--nf-bg, #0a0a08);
+}
+
+.nf-term-xterm .xterm-screen {
+  width: 100%;
+}
+
+.nf-term-pane.active .nf-term-xterm .xterm-cursor-block {
+  box-shadow: 0 0 8px var(--nf-glow, rgba(255, 176, 0, 0.4));
+}
+
+#term-pane-info {
+  color: var(--nf-fg, #ffb000);
+}
+
+.term-foot-hint {
+  margin-left: auto;
+  opacity: 0.7;
+}

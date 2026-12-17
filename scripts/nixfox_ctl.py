@@ -18,16 +18,24 @@ defaults from ~/.config/nixfox/defaults.json.
 """
 from __future__ import annotations
 
+import base64
 import copy
+import errno
+import fcntl
 import json
 import os
 import platform
+import pty
 import re
+import select
+import shutil
+import signal
 import socket
 import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 from pathlib import Path
 
@@ -650,6 +658,345 @@ def sysinfo() -> dict:
 
 
 # ---------------------------------------------------------------------------
+# embedded terminal PTY sessions + external terminal launcher
+# ---------------------------------------------------------------------------
+
+TERM_SESSIONS: dict[int, dict] = {}
+TERM_FD_TO_ID: dict[int, int] = {}
+TERM_NEXT_ID = 0
+
+
+def _as_int(value, default: int, low: int, high: int) -> int:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        n = default
+    return max(low, min(high, n))
+
+
+def _user_shell() -> str:
+    shell = os.environ.get("SHELL")
+    if shell and os.path.exists(shell):
+        return shell
+    try:
+        import pwd
+
+        shell = pwd.getpwuid(os.getuid()).pw_shell
+        if shell and os.path.exists(shell):
+            return shell
+    except Exception:
+        pass
+    return "/bin/zsh" if sys.platform == "darwin" else "/bin/bash"
+
+
+def _split_panes_process_group(pid: int) -> None:
+    if pid <= 0:
+        return
+    try:
+        os.killpg(pid, signal.SIGHUP)
+        return
+    except ProcessLookupError:
+        return
+    except Exception:
+        pass
+    try:
+        os.kill(pid, signal.SIGHUP)
+    except Exception:
+        pass
+
+
+def term_open(message: dict) -> dict:
+    global TERM_NEXT_ID
+    shell = str(message.get("shell") or _user_shell())
+    if not os.path.isabs(shell):
+        shell = shutil.which(shell) or shell
+    if not os.path.exists(shell):
+        return {"ok": False, "error": f"shell not found: {shell}"}
+    cols = _as_int(message.get("cols"), 80, 2, 500)
+    rows = _as_int(message.get("rows"), 24, 2, 300)
+    cwd = str(message.get("cwd") or os.path.expanduser("~"))
+    if not os.path.isdir(cwd):
+        cwd = os.path.expanduser("~")
+    try:
+        pid, fd = pty.fork()
+    except Exception as exc:
+        return {"ok": False, "error": f"pty fork: {exc}"}
+    if pid == 0:
+        try:
+            try:
+                os.chdir(cwd)
+            except OSError:
+                pass
+            env = os.environ.copy()
+            env["TERM"] = "xterm-256color"
+            env["COLORTERM"] = "truecolor"
+            env["TERM_PROGRAM"] = "nixfox"
+            env["TERM_PROGRAM_VERSION"] = "0.1.0"
+            name = os.path.basename(shell)
+            os.execve(shell, ["-" + name], env)
+        except Exception:
+            os._exit(127)
+    try:
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    except Exception:
+        pass
+    TERM_NEXT_ID += 1
+    tid = TERM_NEXT_ID
+    TERM_SESSIONS[tid] = {"fd": fd, "pid": pid, "shell": shell, "cwd": cwd}
+    TERM_FD_TO_ID[fd] = tid
+    return {
+        "ok": True,
+        "id": tid,
+        "pid": pid,
+        "shell": shell,
+        "cwd": cwd,
+        "cols": cols,
+        "rows": rows,
+    }
+
+
+def term_write(message: dict) -> dict:
+    tid = _as_int(message.get("id"), 0, 0, 1 << 30)
+    sess = TERM_SESSIONS.get(tid)
+    if not sess:
+        return {"ok": False, "error": "no such terminal"}
+    try:
+        raw = base64.b64decode(str(message.get("data") or ""))
+    except Exception:
+        return {"ok": False, "error": "bad terminal input"}
+    if not raw:
+        return {"ok": True}
+    try:
+        view = memoryview(raw)
+        while view:
+            written = os.write(sess["fd"], view)
+            if written <= 0:
+                break
+            view = view[written:]
+    except OSError as exc:
+        if exc.errno not in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EIO):
+            return {"ok": False, "error": str(exc)}
+    return {"ok": True}
+
+
+def term_resize(message: dict) -> dict:
+    tid = _as_int(message.get("id"), 0, 0, 1 << 30)
+    sess = TERM_SESSIONS.get(tid)
+    if not sess:
+        return {"ok": False, "error": "no such terminal"}
+    cols = _as_int(message.get("cols"), 80, 2, 500)
+    rows = _as_int(message.get("rows"), 24, 2, 300)
+    try:
+        fcntl.ioctl(
+            sess["fd"], termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0)
+        )
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+    try:
+        os.kill(sess["pid"], signal.SIGWINCH)
+    except Exception:
+        pass
+    return {"ok": True}
+
+
+def _reap(pid: int, wait: bool = False) -> int | None:
+    if pid <= 0:
+        return None
+    try:
+        wpid, status = os.waitpid(pid, 0 if wait else os.WNOHANG)
+    except (ChildProcessError, OSError):
+        return None
+    if wpid == 0:
+        return None
+    if os.WIFEXITED(status):
+        return os.WEXITSTATUS(status)
+    if os.WIFSIGNALED(status):
+        return 128 + os.WTERMSIG(status)
+    return None
+
+
+def term_close(message: dict) -> dict:
+    tid = _as_int(message.get("id"), 0, 0, 1 << 30)
+    sess = TERM_SESSIONS.pop(tid, None)
+    if not sess:
+        return {"ok": True}
+    fd = sess["fd"]
+    pid = sess["pid"]
+    TERM_FD_TO_ID.pop(fd, None)
+    _split_panes_process_group(pid)
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+    code = _reap(pid, wait=False)
+    if code is None:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except Exception:
+            pass
+    return {"ok": True}
+
+
+def _finish_term(tid: int) -> None:
+    sess = TERM_SESSIONS.pop(tid, None)
+    if not sess:
+        return
+    fd = sess["fd"]
+    pid = sess["pid"]
+    TERM_FD_TO_ID.pop(fd, None)
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+    code = _reap(pid, wait=False)
+    if code is None:
+        _split_panes_process_group(pid)
+        code = _reap(pid, wait=False)
+    if code is None:
+        code = 0
+    try:
+        native_write({"event": "termExit", "id": tid, "code": code})
+    except Exception:
+        pass
+
+
+def _close_all_terms() -> None:
+    for tid in list(TERM_SESSIONS):
+        sess = TERM_SESSIONS.pop(tid, None)
+        if not sess:
+            continue
+        TERM_FD_TO_ID.pop(sess["fd"], None)
+        _split_panes_process_group(sess["pid"])
+        try:
+            os.close(sess["fd"])
+        except OSError:
+            pass
+        _reap(sess["pid"], wait=False)
+
+
+def _mac_app_path(candidates: list[str]) -> str | None:
+    for path in candidates:
+        if path and os.path.exists(path):
+            return path
+    return None
+
+
+def open_external_terminal(message: dict) -> dict:
+    """Spawn the OS terminal: Terminal.app or Ghostty on macOS, the user's
+    default terminal on Linux. `app` can be "ghostty" or "terminal"."""
+    app = str(message.get("app") or "").strip().lower()
+    cwd = str(message.get("cwd") or os.path.expanduser("~"))
+    if not os.path.isdir(cwd):
+        cwd = os.path.expanduser("~")
+    if sys.platform == "darwin":
+        if app == "ghostty":
+            ghostty_app = _mac_app_path(
+                [
+                    "/Applications/Ghostty.app",
+                    os.path.expanduser("~/Applications/Ghostty.app"),
+                    os.path.expanduser("~/Applications/Home Manager Apps/Ghostty.app"),
+                ]
+            )
+            if ghostty_app:
+                try:
+                    subprocess.Popen(
+                        [
+                            "open",
+                            "-na",
+                            ghostty_app,
+                            "--args",
+                            f"--working-directory={cwd}",
+                        ],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+                    return {"ok": True, "app": "ghostty", "path": ghostty_app}
+                except Exception as exc:
+                    return {"ok": False, "error": f"ghostty launch: {exc}"}
+            binary = shutil.which("ghostty")
+            if binary:
+                try:
+                    subprocess.Popen(
+                        [binary, f"--working-directory={cwd}"],
+                        cwd=cwd,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+                    return {"ok": True, "app": "ghostty", "path": binary}
+                except Exception as exc:
+                    return {"ok": False, "error": f"ghostty launch: {exc}"}
+            return {"ok": False, "error": "Ghostty not found"}
+        terminal_app = _mac_app_path(
+            [
+                "/System/Applications/Utilities/Terminal.app",
+                "/Applications/Utilities/Terminal.app",
+                "/Applications/Terminal.app",
+            ]
+        )
+        if not terminal_app:
+            return {"ok": False, "error": "Terminal.app not found"}
+        try:
+            subprocess.Popen(
+                ["open", "-na", terminal_app, cwd],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return {"ok": True, "app": "terminal", "path": terminal_app}
+        except Exception as exc:
+            return {"ok": False, "error": f"Terminal launch: {exc}"}
+    # Linux / other Unix: Ghostty when asked and available, otherwise default.
+    if app == "ghostty":
+        binary = shutil.which("ghostty")
+        if binary:
+            try:
+                subprocess.Popen(
+                    [binary, f"--working-directory={cwd}"],
+                    cwd=cwd,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                return {"ok": True, "app": "ghostty", "path": binary}
+            except Exception as exc:
+                return {"ok": False, "error": f"ghostty launch: {exc}"}
+        return {"ok": False, "error": "Ghostty not found"}
+    preferred = os.environ.get("TERMINAL", "").strip()
+    binary = shutil.which(preferred) if preferred else None
+    if not binary:
+        for name in (
+            "x-terminal-emulator",
+            "xdg-terminal-exec",
+            "gnome-terminal",
+            "konsole",
+            "alacritty",
+            "kitty",
+            "wezterm",
+            "foot",
+            "xterm",
+        ):
+            candidate = shutil.which(name)
+            if candidate:
+                binary = candidate
+                break
+    if not binary:
+        return {"ok": False, "error": "no default terminal found (set $TERMINAL)"}
+    try:
+        subprocess.Popen(
+            [binary],
+            cwd=cwd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return {"ok": True, "app": "default", "path": binary}
+    except Exception as exc:
+        return {"ok": False, "error": f"terminal launch: {exc}"}
+
+
+# ---------------------------------------------------------------------------
 # native messaging host
 # ---------------------------------------------------------------------------
 
@@ -677,6 +1024,16 @@ def native_handle(message: dict) -> dict:
             return post_chrome_action(message.get("action", ""))
         if cmd == "sysinfo":
             return {"ok": True, "sysinfo": sysinfo()}
+        if cmd == "termOpen":
+            return term_open(message)
+        if cmd == "termWrite":
+            return term_write(message)
+        if cmd == "termResize":
+            return term_resize(message)
+        if cmd == "termClose":
+            return term_close(message)
+        if cmd == "openTerminal":
+            return open_external_terminal(message)
         return {"ok": False, "error": f"unknown command: {cmd}"}
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
@@ -704,24 +1061,85 @@ def native_write(message: dict) -> None:
     sys.stdout.buffer.flush()
 
 
+def _native_handle_message(request: dict):
+    try:
+        response = native_handle(request)
+    except Exception as exc:  # noqa: BLE001
+        response = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+    if isinstance(response, dict) and "_id" in request:
+        response["_id"] = request["_id"]
+    return response
+
+
 def native_loop() -> int:
     # Chrome/Firefox can also pass one initial argument identifying the caller;
-    # it is not needed here.
-    while True:
-        try:
-            message = native_read()
-        except (ValueError, UnicodeDecodeError):
-            break
-        if message is None:
-            break
-        request = message if isinstance(message, dict) else {}
-        response = native_handle(request)
-        if "_id" in request:
-            response["_id"] = request["_id"]
-        try:
-            native_write(response)
-        except BrokenPipeError:
-            break
+    # it is not needed here. The loop multiplexes framed native messages on
+    # stdin with live PTY output for the embedded browser terminal.
+    stdin_fd = sys.stdin.fileno()
+    inbuf = bytearray()
+    try:
+        while True:
+            watch = [stdin_fd] + [s["fd"] for s in TERM_SESSIONS.values()]
+            timeout = 0.25 if TERM_SESSIONS else None
+            try:
+                readable, _, _ = select.select(watch, [], [], timeout)
+            except InterruptedError:
+                continue
+            except OSError:
+                break
+            for fd in readable:
+                if fd == stdin_fd:
+                    try:
+                        chunk = os.read(stdin_fd, 65536)
+                    except OSError:
+                        chunk = b""
+                    if not chunk:
+                        return 0
+                    inbuf.extend(chunk)
+                    while len(inbuf) >= 4:
+                        (length,) = struct.unpack("<I", inbuf[:4])
+                        if length == 0 or length > 32 * 1024 * 1024:
+                            return 0
+                        if len(inbuf) < 4 + length:
+                            break
+                        raw = bytes(inbuf[4 : 4 + length])
+                        del inbuf[: 4 + length]
+                        try:
+                            message = json.loads(raw.decode("utf-8"))
+                        except (ValueError, UnicodeDecodeError):
+                            message = {}
+                        request = message if isinstance(message, dict) else {}
+                        response = _native_handle_message(request)
+                        if response is not None:
+                            try:
+                                native_write(response)
+                            except (BrokenPipeError, OSError):
+                                return 0
+                else:
+                    tid = TERM_FD_TO_ID.get(fd)
+                    if tid is None:
+                        continue
+                    try:
+                        data = os.read(fd, 65536)
+                    except OSError:
+                        data = b""
+                    if not data:
+                        _finish_term(tid)
+                    else:
+                        try:
+                            native_write(
+                                {
+                                    "event": "termData",
+                                    "id": tid,
+                                    "data": base64.b64encode(data).decode("ascii"),
+                                }
+                            )
+                        except (BrokenPipeError, OSError):
+                            return 0
+    except (BrokenPipeError, KeyboardInterrupt):
+        return 0
+    finally:
+        _close_all_terms()
     return 0
 
 

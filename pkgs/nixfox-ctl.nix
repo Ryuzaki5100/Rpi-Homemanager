@@ -15,7 +15,7 @@ stdenv.mkDerivation {
     runHook postInstall
   '';
   meta = {
-    description = "NIXFOX runtime state, CRT knob and system-info helper";
+    description = "NIXFOX runtime state, CRT knob, PTY terminal host and system-info helper";
     mainProgram = "nixfox-ctl";
     platforms = lib.platforms.all;
   };

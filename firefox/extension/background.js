@@ -112,9 +112,46 @@
 
   const pagePorts = new Map(); // tabId -> port (start page / standalone palette page)
   const sidebarPorts = new Set();
+  let sidebarFocused = false;
+
+  function focusSidebarTree() {
+    for (const delay of [160, 420, 900, 1600]) {
+      setTimeout(() => {
+        for (const port of sidebarPorts) {
+          try { port.postMessage({ type: "focus-tree" }); } catch (_e) {}
+        }
+      }, delay);
+    }
+  }
+
+  async function focusSidebarSmart() {
+    const res = await nativeCall({ cmd: "chromeAction", action: "focus-sidebar" });
+    sidebarFocused = true;
+    focusSidebarTree();
+    return res || { ok: false, error: "focus failed" };
+  }
+
+  async function focusContentSmart() {
+    sidebarFocused = false;
+    const res = await nativeCall({ cmd: "chromeAction", action: "focus-content" });
+    return res || { ok: false, error: "focus failed" };
+  }
+
+  async function toggleSidebarSmart() {
+    if (sidebarFocused) {
+      sidebarFocused = false;
+      const res = await nativeCall({ cmd: "chromeAction", action: "hide-sidebar" });
+      return res || { ok: false, error: "hide-sidebar failed" };
+    }
+    return await focusSidebarSmart();
+  }
 
   browser.runtime.onConnect.addListener((port) => {
-    if (port.name === "start" || port.name === "palette") {
+    if (
+      port.name === "start" ||
+      port.name === "palette" ||
+      port.name === "terminal"
+    ) {
       const tabId = port.sender && port.sender.tab ? port.sender.tab.id : null;
       if (tabId != null) pagePorts.set(tabId, port);
       port.onDisconnect.addListener(() => {
@@ -129,7 +166,14 @@
       });
     } else if (port.name === "sidebar") {
       sidebarPorts.add(port);
-      port.onDisconnect.addListener(() => sidebarPorts.delete(port));
+      port.onMessage.addListener((msg) => {
+        if (!msg || typeof msg !== "object") return;
+        if (msg.type === "sidebarFocus") sidebarFocused = !!msg.focused;
+      });
+      port.onDisconnect.addListener(() => {
+        sidebarPorts.delete(port);
+        if (sidebarPorts.size === 0) sidebarFocused = false;
+      });
     }
   });
 
@@ -420,6 +464,25 @@
       case "reload":
         if (active) await browser.tabs.reload(active.id);
         return { ok: true };
+      case "terminal-tab": {
+        const tab = await browser.tabs.create({
+          url: browser.runtime.getURL("terminal/terminal.html"),
+          active: true,
+        });
+        return { ok: true, tabId: tab.id, notice: "NIXFOX terminal opened" };
+      }
+      case "terminal-external": {
+        const res = await nativeCall({ cmd: "openTerminal", app: "terminal" });
+        return Object.assign({}, res || { ok: false, error: "terminal launch failed" }, {
+          notice: res && res.ok ? "External terminal launched" : (res && res.error) || "terminal launch failed",
+        });
+      }
+      case "terminal-ghostty": {
+        const res = await nativeCall({ cmd: "openTerminal", app: "ghostty" });
+        return Object.assign({}, res || { ok: false, error: "Ghostty launch failed" }, {
+          notice: res && res.ok ? "Ghostty launched" : (res && res.error) || "Ghostty launch failed",
+        });
+      }
       case "toggle-sidebar": {
         const res = await nativeCall({ cmd: "chromeAction", action: "toggle-sidebar" });
         return res && res.ok ? { ok: true } : (res || { ok: false, error: "chrome action failed" });
@@ -592,9 +655,16 @@
       case "mruCommitTo":
         return await mruCommitTo(message.tabId);
       case "toggleSidebar":
-        return await nativeCall({ cmd: "chromeAction", action: "toggle-sidebar" });
+        return await toggleSidebarSmart();
+      case "focusSidebar":
+        return await focusSidebarSmart();
       case "focusContent":
-        return await nativeCall({ cmd: "chromeAction", action: "focus-content" });
+        return await focusContentSmart();
+      case "sidebarFocus":
+        sidebarFocused = !!message.focused;
+        return { ok: true };
+      case "openPalette":
+        return togglePaletteOnActiveTab();
       case "getMRU": {
         const active = await getActiveTab();
         if (!active) return { ok: false, error: "no active tab" };
@@ -634,20 +704,24 @@
       case "mruCancel":
         return mruCancel();
       case "sidebar":
-        return await nativeCall({ cmd: "chromeAction", action: "toggle-sidebar" });
+        return await toggleSidebarSmart();
+      case "terminal": {
+        const tab = await browser.tabs.create({
+          url: browser.runtime.getURL("terminal/terminal.html"),
+          active: true,
+        });
+        return { ok: true, tabId: tab.id };
+      }
+      case "terminalExternal": {
+        const res = await nativeCall({
+          cmd: "openTerminal",
+          app: message.app || "terminal",
+        });
+        return res || { ok: false, error: "terminal launch failed" };
+      }
       case "focus": {
-        const target = message.target === "sidebar" ? "focus-sidebar" : "focus-content";
-        const res = await nativeCall({ cmd: "chromeAction", action: target });
-        if (target === "focus-sidebar") {
-          for (const delay of [200, 650]) {
-            setTimeout(() => {
-              for (const port of sidebarPorts) {
-                try { port.postMessage({ type: "focus-tree" }); } catch (_e) {}
-              }
-            }, delay);
-          }
-        }
-        return res || { ok: false, error: "focus failed" };
+        if (message.target === "sidebar") return await focusSidebarSmart();
+        return await focusContentSmart();
       }
       case "state":
         return getState(true);

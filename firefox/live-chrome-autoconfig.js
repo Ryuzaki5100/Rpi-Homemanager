@@ -138,16 +138,53 @@ var NIXFOX_LIVE_CHROME = (function () {
         if (win.SidebarController) win.SidebarController.toggle(SIDEBAR_ID);
       } else if (action === "show-sidebar") {
         if (win.SidebarController) win.SidebarController.show(SIDEBAR_ID);
+      } else if (action === "hide-sidebar") {
+        try {
+          if (win.SidebarController) {
+            if (win.SidebarController.isOpen) win.SidebarController.toggle(SIDEBAR_ID);
+          }
+        } catch (_e) {}
+        try {
+          if (win.gBrowser && win.gBrowser.selectedBrowser) {
+            win.gBrowser.selectedBrowser.focus();
+          }
+        } catch (_e) {}
       } else if (action === "focus-sidebar") {
-        if (win.SidebarController) win.SidebarController.show(SIDEBAR_ID);
-        for (const delay of [100, 500]) {
-          win.setTimeout(() => {
-            try {
-              const sb = win.document.getElementById("sidebar");
-              if (sb) sb.focus();
-            } catch (_e) {}
-          }, delay);
-        }
+        try {
+          if (win.SidebarController) {
+            const sc = win.SidebarController;
+            if (!sc.isOpen) sc.show(SIDEBAR_ID);
+            const focusBrowser = () => {
+              try {
+                const sb = sc.browser || win.document.getElementById("sidebar");
+                if (!sb) return;
+                try { win.focus(); } catch (_e0) {}
+                try { sb.focus(); } catch (_e1) {}
+                const wrapDoc =
+                  sb.contentDocument || (sb.contentWindow && sb.contentWindow.document);
+                const inner =
+                  wrapDoc &&
+                  (wrapDoc.getElementById("webext-panels-browser") ||
+                    wrapDoc.querySelector("browser"));
+                if (inner) {
+                  try { inner.focus(); } catch (_e2) {}
+                  try {
+                    if (inner.contentWindow) inner.contentWindow.focus();
+                  } catch (_e3) {}
+                  try {
+                    const innerDoc =
+                      inner.contentDocument ||
+                      (inner.contentWindow && inner.contentWindow.document);
+                    const tree = innerDoc && innerDoc.getElementById("tree");
+                    if (tree) tree.focus();
+                  } catch (_e4) {}
+                }
+              } catch (_e5) {}
+            };
+            focusBrowser();
+            win.setTimeout(focusBrowser, 90);
+          }
+        } catch (_e) {}
       } else if (action === "focus-content") {
         try {
           if (win.gBrowser && win.gBrowser.selectedBrowser) {
@@ -239,6 +276,10 @@ var NIXFOX_LIVE_CHROME = (function () {
       apply(win);
       nativeMakeTransparent();
       let lastAction = "";
+      // Do not replay a stale action from a previous session on startup.
+      try {
+        lastAction = readText(ACTION_FILE).trim();
+      } catch (_e0) {}
       const timer = win.setInterval(() => {
         if (win.closed) {
           win.clearInterval(timer);
