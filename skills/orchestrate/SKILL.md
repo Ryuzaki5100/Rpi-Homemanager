@@ -1,7 +1,7 @@
 ---
 name: orchestrate
 description: Run a task with the 10-80-10 loop - the session's own model (Opus) plans (10%) and reviews (10%), while delegated workers execute (80%) on the cheapest capable tier (Sonnet builds, Haiku searches and does chores). Also "/orchestrate report" for spend per model and "/orchestrate audit" for wasted spend. Use when the user types /orchestrate, or asks to run work "with the loop" or "10-80-10".
-argument-hint: "<task> | report [--days N|--all] | audit"
+argument-hint: "<task> [--daily N] | budget | report [--days N|--all] | audit"
 ---
 
 # Orchestrate: the 10-80-10 loop
@@ -11,7 +11,9 @@ the task follows the `/orchestrate` command prompt). If invoked without argument
 current request; ask only if there is no task in context.
 
 If the arguments are just `report` (or `spend`, `cost`), do **Report** below; if just `audit`, do
-**Audit** below. Anything else is a task for the loop.
+**Audit** below; if just `budget`, do **Budget status** below. Anything else is a task for the loop,
+and the daily budget below always applies to it; no keyword is needed. A `--daily N` flag in the
+task (for example `/orchestrate --daily 20 build the GUI`) overrides today's allowance to N points.
 
 Read the repository's `AGENTS.md` / `CLAUDE.md` if present. If the repo has
 `docs/workflow/orchestration.md`, read it now and follow it; it is the project's exact rulebook and
@@ -30,6 +32,70 @@ apply. Tell the user to run `/orchestrate` from a normal session (not `prodev gu
 
 The percentages are a budget for orchestrator tokens, not a quota: if you are editing code or
 reading many files line by line, you are spending the 80% at the orchestrator's price.
+
+## Budget: Opus where it decides, OpenCode where it types
+
+Goal: use Opus fully for what only it does well (judgment) and keep the Claude weekly limit for
+that, while volume work runs on OpenCode at no cost to Claude. Quality is held by contracts and
+re-run checks, not by which model typed the code.
+
+**Opus spends on:** planning and cutting steps, writing briefs, reading diffs, re-running checks,
+deciding pass/fail, hard diagnosis, and one final look at a visual result. **Opus never spends on:**
+bulk reading, typing code, render/edit loops, retries, or watching long commands.
+
+1. **Daily budget (always on).** Spread the weekly limit evenly over the days left:
+   - **Read usage** with `get_usage` (Claude desktop; otherwise ask the user for the weekly %).
+   - **Baseline:** the first time each day, record the weekly % in
+     `~/.local/state/orchestrate/budget.json` as `{date, start_pct, allowance, override}`. Reuse that
+     record for the rest of the day.
+   - **Allowance:** `allowance = (100 - start_pct) / days_left`, where `days_left` counts today up to
+     the weekly reset, rounded up. With a fresh week that is about 14 points a day.
+   - **Cap:** `cap = start_pct + allowance`.
+   - **Opening line:** say in one line "weekly X%, today's cap Y% (allowance Z)".
+   - **Estimate:** before executing, estimate the task in weekly points from its step count and tiers,
+     for example 1–2 points for a small Opus-reviewed stage with OpenCode workers. If the estimate
+     exceeds what's left today, warn and offer to split it across days.
+   - **Re-check** after every step and before every review round:
+     - **at cap −1:** warn, finish the current review, commit what passes, checkpoint, stop
+     - **at the cap:** halt on its own, checkpoint, and tell the user how much is left in the week and
+       when tomorrow's allowance starts
+     - **5-hour window ≥80%:** pause until it resets
+   - **Override:** the user may raise today's allowance (`--daily N`, or by saying so). Record
+     `override` in the state file, and say once in one line what that does to the remaining days'
+     allowance. Keep enforcing the new cap the same way.
+2. **OpenCode is the default `code`/`chore` worker.** Dispatch through the work ledger
+   (`node "$CLI" dispatch <id> --tier code --harness opencode --wait`) or `opencode run`, as a
+   background command with an explicit timeout. Claude workers are the fallback:
+   - Sonnet `loop-builder` only after 2 failed dispatches
+   - Haiku for search/read/chore when OpenCode isn't set up
+3. **Kill runaway workers.** Before testing a worker's result, check that its process has exited
+   (`ps`). A dispatch that hit its timeout can keep writing, and it once wiped build outputs
+   mid-test. Never test while a writer is live in the same worktree.
+4. **Fresh session per stage.** Never execute in a long planning session: every turn resends its
+   context. Write the plan to a file and start each stage in a new session whose prompt is the plan
+   path, the stage number and the budget rules. Keep state in the ledger or plan file, not in chat.
+5. **Read little, check everything.** Read `git diff --stat` and then the changed files, plus check
+   output tails of at most 30 lines. Never read whole logs, transcripts or generated files. Re-run
+   every check yourself; a worker's numbers are a claim.
+6. **No images in loops.** Use measured numbers (scripts, gates) and a local or cheap critic for
+   anything visual. Opus sees at most one ≤768 px contact sheet per batch, never per candidate.
+   Generation runs as a headless batch CLI, never as an MCP edit/render chat.
+7. **Cap the expensive helpers.** `loop-expert` gives a diagnosis and patch plan in ≤40 turns and
+   never renders or edits. `loop-reviewer` only for diffs over ~300 lines or risky logic; small
+   diffs are reviewed in-thread. `general-purpose` always gets an explicit `model`.
+8. **Two failed rounds → stop and ask**, rather than escalating into an Opus loop.
+9. **Watch where usage goes and suggest fixes.** After each step, compare the usage delta with the
+   estimate. When a step costs more than about 1.5× its estimate, or one model or agent dominates
+   (check `spend.js --days 1` or the repo's `tools/usage/spend.mjs`), tell the user in one or two
+   lines: where it went, and one concrete fix, such as moving a step to OpenCode, splitting a long
+   session, dropping image reads or lowering a worker's tier. Offer it; apply it only if the user
+   accepts, and don't repeat a suggestion they declined.
+10. **Report spend.** In the close, give the weekly % at start and end, today's cap and how much of
+    it was used, and which steps ran on OpenCode vs Claude.
+
+Quality gates that make cheap workers safe: every brief has done-when plus a check command, the
+orchestrator re-runs the checks, the repo's local CI runs before any push, and a fault class that
+slips through gets a test in the fix.
 
 ## 0. Session state and ledger (when present)
 
@@ -146,6 +212,14 @@ No push. Commit only if the user asked or the task says so. Never force anything
 
 If the repo's `docs/workflow/orchestration.md` exists, its model/tier names and project-specific
 rules take precedence over the generic mapping above.
+
+## Budget status (`/orchestrate budget`)
+
+Change nothing; just report. Read usage and the state file, and show:
+- weekly %, the reset time and days left
+- today's start %, allowance, cap and what's used so far, plus any override
+- the allowance per day for the remaining days at the current pace
+- the top spender today (`spend.js --days 1`), and at most two suggestions to reduce it
 
 ## Report (`/orchestrate report`)
 
