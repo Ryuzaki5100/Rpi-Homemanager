@@ -910,13 +910,16 @@ in
         marker="$HOME/Applications/.Nixfox.app.store-path"
         if [ ! -d "$dst" ] || [ "$(cat "$marker" 2>/dev/null)" != "$src" ]; then
           $DRY_RUN_CMD mkdir -p "$HOME/Applications"
-          $DRY_RUN_CMD rm -rf "$dst.new"
-          $DRY_RUN_CMD /bin/cp -R "$src" "$dst.new"
-          $DRY_RUN_CMD /bin/chmod -R u+w "$dst.new"
-          $DRY_RUN_CMD rm -rf "$dst.old"
-          [ ! -e "$dst" ] || $DRY_RUN_CMD /bin/mv "$dst" "$dst.old"
-          $DRY_RUN_CMD /bin/mv "$dst.new" "$dst"
-          $DRY_RUN_CMD rm -rf "$dst.old"
+          # Stage in a .noindex folder: Spotlight would otherwise index the
+          # half-copied bundle as a plain folder and keep that record after the mv.
+          stage="$HOME/Applications/.nixfox-stage.noindex"
+          $DRY_RUN_CMD rm -rf "$stage"
+          $DRY_RUN_CMD mkdir -p "$stage"
+          $DRY_RUN_CMD /bin/cp -R "$src" "$stage/Nixfox.app"
+          $DRY_RUN_CMD /bin/chmod -R u+w "$stage/Nixfox.app"
+          [ ! -e "$dst" ] || $DRY_RUN_CMD /bin/mv "$dst" "$stage/old.app"
+          $DRY_RUN_CMD /bin/mv "$stage/Nixfox.app" "$dst"
+          $DRY_RUN_CMD rm -rf "$stage"
           if [ -z "''${DRY_RUN:-}" ]; then printf '%s' "$src" > "$marker"; fi
           $DRY_RUN_CMD /usr/bin/touch "$dst"
           $DRY_RUN_CMD /usr/bin/mdimport "$dst" || true
