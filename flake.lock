@@ -306,26 +306,6 @@
         "type": "github"
       }
     },
-    "project-hub": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797580752,
-        "narHash": "sha256-Pl0X3r914ZOB73e0FXvb71y9AYbkFuCUvZAOGE92EzU=",
-        "ref": "refs/heads/main",
-        "rev": "ca6c3865aef5722c9dbd5ea9d2b34f04372c152a",
-        "revCount": 2,
-        "type": "git",
-        "url": "file:///Users/ryuzaki/projects/project-hub"
-      },
-      "original": {
-        "type": "git",
-        "url": "file:///Users/ryuzaki/projects/project-hub"
-      }
-    },
     "qmd": {
       "inputs": {
         "flake-utils": [
@@ -360,8 +340,7 @@
         "learnharness-tui": "learnharness-tui",
         "nix-openclaw": "nix-openclaw",
         "nixpkgs": "nixpkgs_3",
-        "pebble": "pebble",
-        "project-hub": "project-hub"
+        "pebble": "pebble"
       }
     },
     "systems": {
