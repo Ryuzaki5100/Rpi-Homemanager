@@ -308,6 +308,44 @@ def test_which_key_cells_never_overlap(inputs):
     d.set_window_size(1000, 700)
 
 
+def test_command_completions_never_overlap_and_are_opaque(inputs):
+    """At a large UI font the completion rows used to be squeezed into a fixed
+    160px box (overlapping text) over a slightly see-through panel."""
+    d = inputs
+    focus_page(d)
+    d.execute_script("document.documentElement.style.setProperty('--nf-ui-font-size', '20px')")
+    try:
+        keys(d, ":")
+        time.sleep(0.4)
+        assert cmd_open(d)
+        res = vim_js(d, """
+          const root = arguments[0];
+          const rows = [...root.querySelectorAll('.nf-vim-completion')];
+          const r = rows.map(e => e.getBoundingClientRect());
+          let overlap = 0, squashed = 0;
+          const fs = parseFloat(getComputedStyle(rows[0]).fontSize);
+          for (let i = 0; i < r.length; i++) {
+            if (r[i].height < fs * 1.2) squashed++;
+            if (i && r[i].top < r[i - 1].bottom - 0.5) overlap++;
+          }
+          const bg = getComputedStyle(root.querySelector('.nf-vim-cmdwrap')).backgroundColor;
+          return {n: rows.length, overlap, squashed, bg};""")
+        assert res["n"] >= 8 and res["overlap"] == 0 and res["squashed"] == 0, res
+        bg = res["bg"]
+        assert not bg.startswith("rgba") or bg.rstrip(")").split(",")[-1].strip() in ("1", "1.0"), bg
+        # Moving the selection past the visible rows keeps it in view.
+        for _ in range(12):
+            keys(d, Keys.TAB)
+        vis = vim_js(d, """
+          const box = arguments[0].querySelector('.nf-vim-completions').getBoundingClientRect();
+          const sel = arguments[0].querySelector('.nf-vim-completion.selected').getBoundingClientRect();
+          return sel.top >= box.top - 0.5 && sel.bottom <= box.bottom + 0.5;""")
+        assert vis
+        keys(d, Keys.ESCAPE)
+    finally:
+        d.execute_script("document.documentElement.style.removeProperty('--nf-ui-font-size')")
+
+
 def test_ui_font_size_var_scales_ui_not_page(inputs):
     d = inputs
     sizes = lambda: vim_js(d, """
@@ -339,7 +377,9 @@ def test_ui_font_size_slider_live_update(inputs):
     keys(d, Keys.ESCAPE)
 
 
-def test_ui_font_size_knob_clamps():
+def test_ui_font_size_knob_clamps(monkeypatch, tmp_path):
+    # coerce_knob saves state: never let it reach the real ~/.local/state/firefox.
+    monkeypatch.setenv("NIXFOX_STATE_DIR", str(tmp_path))
     import importlib.util, pathlib
     spec = importlib.util.spec_from_file_location(
         "nixfox_ctl_fs", pathlib.Path(__file__).resolve().parents[2] / "scripts" / "nixfox_ctl.py")
