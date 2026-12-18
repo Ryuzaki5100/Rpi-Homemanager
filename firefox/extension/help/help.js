@@ -25,12 +25,27 @@
     return e;
   }
 
+  const INLINE = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[[^\]]+\]\([^)\s]+\))/;
+
+  function safeHref(u) {
+    return /^https?:\/\//i.test(u) || /^(?:#|\.{0,2}\/)[\w./#%-]*$/.test(u);
+  }
+
   function inline(parent, text) {
-    const parts = String(text).split(/(`[^`]+`)/);
-    for (const p of parts) {
+    for (const p of String(text).split(INLINE)) {
       if (!p) continue;
+      let m;
       if (p.length > 2 && p[0] === "`" && p[p.length - 1] === "`") parent.appendChild(el("code", p.slice(1, -1)));
-      else parent.appendChild(document.createTextNode(p));
+      else if (p.length > 4 && p.startsWith("**") && p.endsWith("**")) inline(parent.appendChild(el("strong")), p.slice(2, -2));
+      else if (p.length > 2 && p[0] === "*" && p[p.length - 1] === "*") inline(parent.appendChild(el("em")), p.slice(1, -1));
+      else if ((m = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(p)) && safeHref(m[2])) {
+        const a = el("a");
+        a.setAttribute("href", m[2]);
+        a.setAttribute("rel", "noopener noreferrer");
+        if (/^https?:/i.test(m[2])) a.setAttribute("target", "_blank");
+        inline(a, m[1]);
+        parent.appendChild(a);
+      } else parent.appendChild(document.createTextNode(p));
     }
   }
 

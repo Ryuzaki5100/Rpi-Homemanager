@@ -554,10 +554,9 @@
   // Boot: CRT power-on + POST
   // -----------------------------------------------------------------------
 
-  async function shouldBoot() {
-    if (!cfg.boot.enabled || reducedMotion()) return false;
-    // Firefox preloads about:newtab hidden; a page nobody can see must not
-    // claim the once-per-session boot, so wait until this one is shown.
+  // Resolves once this page is actually on screen: visible, and (with a short
+  // timeout so it can never block) its window focused/painted.
+  async function waitShown() {
     if (document.visibilityState !== "visible") {
       await new Promise((resolve) => {
         const on = () => {
@@ -568,12 +567,28 @@
         document.addEventListener("visibilitychange", on);
       });
     }
+    if (!document.hasFocus()) {
+      await new Promise((resolve) => {
+        const done = () => { window.removeEventListener("focus", done); clearTimeout(t); resolve(); };
+        const t = setTimeout(done, 800);
+        window.addEventListener("focus", done);
+      });
+    }
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }
+
+  // The boot plays on the first visible start page of each browser window (the
+  // background keeps the set of windows that already booted).
+  async function shouldBoot() {
+    if (!cfg.boot.enabled || reducedMotion()) return false;
+    if (window.top !== window) return false;
+    await waitShown();
     try {
       if (browser.storage.session) {
         const res = await browser.storage.session.get("nixfoxBooted");
-        if (res && res.nixfoxBooted) return false;
-        await browser.storage.session.set({ nixfoxBooted: Date.now() });
-        return true;
+        if (res && res.nixfoxBooted) return false; // global "already booted" override
+        const claim = await browser.runtime.sendMessage({ type: "bootClaim" });
+        if (claim && claim.ok) return !!claim.boot;
       }
     } catch (_e) {}
     try {

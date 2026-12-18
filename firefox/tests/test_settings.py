@@ -734,3 +734,31 @@ def test_schema_mirrors_the_host_table():
         if kind in ("int", "float"):
             assert (page[sid]["min"], page[sid]["max"]) == (a, b), sid
     assert {k for k in page if k.startswith("keys.leader.")} == {"keys.leader." + k for k in ctl.LEADER_KEYS}
+
+
+def bg(d, uuid, msg):
+    d.get(f"moz-extension://{uuid}/start/start.html")
+    return ext_async(d, "browser.runtime.sendMessage(arguments[0]).then(done, e => done({ok:false,error:String(e)}))", msg)
+
+
+def test_gui_changes_persist_to_dotfiles(driver, uuid, ext_dotfiles, host_ok):
+    if not host_ok:
+        pytest.skip("native host lacks settingsSet")
+    # a font-size drag (several messages) lands once, debounced
+    for px in (15, 16, 17):
+        assert bg(driver, uuid, {"type": "setUiFontSize", "size": px})["ok"]
+    assert wait(lambda: saved(ext_dotfiles).get("knobs", {}).get("ui_font_size") == 17, 5), saved(ext_dotfiles)
+    # glass toggle + level
+    assert bg(driver, uuid, {"type": "setTransparency", "enabled": False, "level": 40})["ok"]
+    assert wait(lambda: saved(ext_dotfiles).get("knobs", {}).get("transparency") is False, 5), saved(ext_dotfiles)
+    assert saved(ext_dotfiles)["knobs"].get("transparency_level") == 40
+    # previewing a theme does not persist; committing does
+    themes = bg(driver, uuid, {"type": "getThemes"})
+    names = [t["name"] for t in (themes.get("themes") or [])]
+    assert len(names) > 1, themes
+    target = names[1]
+    bg(driver, uuid, {"type": "previewTheme", "theme": target})
+    time.sleep(1.2)
+    assert "theme" not in saved(ext_dotfiles), saved(ext_dotfiles)
+    assert bg(driver, uuid, {"type": "runPaletteAction", "action": {"type": "set-theme", "theme": target}})["ok"]
+    assert wait(lambda: saved(ext_dotfiles).get("theme") == target, 5), saved(ext_dotfiles)

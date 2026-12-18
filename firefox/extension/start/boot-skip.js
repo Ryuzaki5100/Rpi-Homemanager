@@ -5,6 +5,9 @@
   "use strict";
   function onInput(e) {
     if (!document.getElementById("boot")) return;
+    // Input in the first moments is the launch gesture (Dock click, Return from
+    // Spotlight), not the user wanting to skip.
+    if (performance.now() < 250) return;
     window.__nfBootSkipped = true;
     if (e.type === "keydown") {
       e.preventDefault();

@@ -49,6 +49,13 @@ def test_help_tiling_opens_page_with_key_table_and_nav(driver, uuid):
         assert d.execute_script("return document.querySelectorAll('#doc table').length") >= 2
         assert d.execute_script("return document.getElementById('doc').textContent.includes('Alt+Shift+h/j/k/l')")
         assert d.execute_script("return document.querySelectorAll('#doc code').length") > 20
+        assert "**" not in d.execute_script("return document.getElementById('doc').textContent")
+        assert d.execute_script("return [...document.querySelectorAll('#doc strong')].some(e => e.textContent === 'real browser tab')")
+        d.set_window_size(1600, 900)
+        assert d.execute_script("return document.getElementById('doc').getBoundingClientRect().width / window.innerWidth") >= 0.9
+        assert d.execute_script("""const c=document.querySelector('#doc td:first-child code');
+          return c.getBoundingClientRect().height <= parseFloat(getComputedStyle(c).lineHeight) + 2""")
+        assert d.execute_script("return getComputedStyle(document.querySelector('#doc td code')).whiteSpace") == "nowrap"
         assert d.execute_script("return !!document.querySelector('#doc script, #doc img, #doc [onclick]')") is False
         assert d.execute_script("const e=document.getElementById('doc');return e.scrollHeight>e.clientHeight")
         top = lambda: d.execute_script("return document.getElementById('doc').scrollTop")

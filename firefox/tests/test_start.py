@@ -97,7 +97,8 @@ def test_boot_runs_then_skips_on_keypress_and_not_again(driver, uuid):
     d = driver
     d.get(f"moz-extension://{uuid}/start/start.html")
     set_cfg(d, None)
-    ext_async(d, "browser.storage.session.remove('nixfoxBooted').then(() => done(true));")
+    time.sleep(1.3)  # let the page's own boot claim land first
+    ext_async(d, "browser.storage.session.remove(['nixfoxBooted','nixfoxBootWindows']).then(() => done(true));")
     d.get(f"moz-extension://{uuid}/start/start.html")
     assert wait(lambda: d.execute_script("return !!document.getElementById('boot-post') && document.getElementById('boot-post').children.length >= 2"), 4), \
         "POST text never appeared"
@@ -114,7 +115,8 @@ def test_boot_finishes_on_its_own(driver, uuid):
     d = driver
     d.get(f"moz-extension://{uuid}/start/start.html")
     set_cfg(d, {"boot": {"minMs": 1200}})
-    ext_async(d, "browser.storage.session.remove('nixfoxBooted').then(() => done(true));")
+    time.sleep(1.3)  # let the page's own boot claim land first
+    ext_async(d, "browser.storage.session.remove(['nixfoxBooted','nixfoxBootWindows']).then(() => done(true));")
     d.get(f"moz-extension://{uuid}/start/start.html")
     assert wait(lambda: d.execute_script("return !!document.getElementById('boot')"), 2)
     assert wait(lambda: d.execute_script("return !document.getElementById('boot')"), 5), "boot never finished"
@@ -126,10 +128,11 @@ def test_hidden_start_page_does_not_claim_boot(driver, uuid):
     d = driver
     d.get(f"moz-extension://{uuid}/start/start.html")
     set_cfg(d, None)
-    ext_async(d, "browser.storage.session.remove('nixfoxBooted').then(() => done(true));")
+    time.sleep(1.3)  # let the page's own boot claim land first
+    ext_async(d, "browser.storage.session.remove(['nixfoxBooted','nixfoxBootWindows']).then(() => done(true));")
     ext_async(d, f"browser.tabs.create({{url: 'moz-extension://{uuid}/start/start.html', active: false}}).then(t => done(t.id));")
     time.sleep(1.5)
-    claimed = ext_async(d, "browser.storage.session.get('nixfoxBooted').then(r => done(!!r.nixfoxBooted));")
+    claimed = ext_async(d, "browser.storage.session.get('nixfoxBootWindows').then(r => done(!!(r.nixfoxBootWindows || []).length));")
     assert not claimed, "a hidden start page claimed the boot"
     d.get(f"moz-extension://{uuid}/start/start.html")
     assert wait(lambda: d.execute_script("return !!document.getElementById('boot-post') && document.getElementById('boot-post').children.length >= 1"), 4), \
@@ -648,3 +651,44 @@ def test_start_page_renders_nitch_native(start):
       const pre = document.getElementById('fetch-ff');
       return [ok, pre.hidden, pre.textContent.includes('colors'), pre.querySelectorAll('.ansi-1').length];""", html)
     assert r[0] is True and r[1] is False and r[2] is True and r[3] > 0, r
+
+
+START_URL = "moz-extension://{}/start/start.html"
+
+
+def _booted(d):
+    return d.execute_script("return !!document.getElementById('boot-post') && document.getElementById('boot-post').children.length >= 1")
+
+
+def test_boot_per_window(driver, uuid):
+    """New window boots; a second tab in it does not; after closing it another window boots again."""
+    d = driver
+    d.get(START_URL.format(uuid))
+    set_cfg(d, {"boot": {"minMs": 6000}})
+    time.sleep(1.3)  # let the page's own boot claim land first
+    ext_async(d, "browser.storage.session.remove(['nixfoxBooted','nixfoxBootWindows']).then(() => done(true));")
+    home = d.current_window_handle
+    try:
+        def new_window():
+            before = set(d.window_handles)
+            wid = ext_async(d, f"browser.windows.create({{url: '{START_URL.format(uuid)}'}}).then(w => done(w.id));")
+            h = wait(lambda: set(d.window_handles) - before)
+            d.switch_to.window(h.pop())
+            return wid
+        w1 = new_window()
+        assert wait(lambda: _booted(d), 6), "new window did not boot"
+        before = set(d.window_handles)
+        ext_async(d, f"browser.tabs.create({{url: '{START_URL.format(uuid)}', windowId: {w1}}}).then(t => done(t.id));")
+        h = wait(lambda: set(d.window_handles) - before)
+        d.switch_to.window(h.pop())
+        time.sleep(1.5)
+        assert d.execute_script("return document.getElementById('boot-post') === null"), "second tab booted"
+        ext_async(d, f"browser.windows.remove({w1}).then(() => done(true));")
+        d.switch_to.window(home)
+        time.sleep(0.5)
+        w2 = new_window()
+        assert wait(lambda: _booted(d), 6), "window after a closed one did not boot"
+        ext_async(d, f"browser.windows.remove({w2}).then(() => done(true));")
+    finally:
+        d.switch_to.window(home)
+        set_cfg(d, None)

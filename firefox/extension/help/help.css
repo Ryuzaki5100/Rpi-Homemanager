@@ -1,7 +1,7 @@
 /* NIXFOX help page: themed with the active palette, scaled by --nf-ui-font-size. */
 * { box-sizing: border-box; }
 html, body {
-  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  margin: 0; padding: 0; height: 100%; overflow: hidden; width: 100%;
   background: var(--nf-bg, #0a0a08); color: var(--nf-fg, #ffb000);
   font-family: var(--nf-font-family, "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace);
   font-weight: var(--nf-font-weight, 500);
@@ -9,11 +9,11 @@ html, body {
 }
 html.nf-boot body { visibility: hidden; }
 .dim { color: var(--nf-fg-dim, #996600); }
-#app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; padding: 0.6em 0.8em 0.4em; gap: 0.5em; }
-#top { border-bottom: 1px solid var(--nf-border, #805500); padding-bottom: 0.4em; }
+#app { display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); height: 100vh; width: 100%; padding: 0.6em 0 0.4em; gap: 0.5em; }
+#top { border-bottom: 1px solid var(--nf-border, #805500); padding: 0 2.5ch 0.4em; }
 .brand { color: var(--nf-accent, #ffbb00); font-weight: 700; }
-#doc { overflow-y: auto; min-height: 0; outline: 0; padding: 0 0.4em 2em; max-width: 100ch; line-height: 1.5; }
-#status { color: var(--nf-fg-dim, #996600); border-top: 1px solid var(--nf-border, #805500); padding-top: 0.3em; }
+#doc { overflow-y: auto; min-height: 0; outline: 0; padding: 0 2.5ch 2em; width: 100%; line-height: 1.5; }
+#status { color: var(--nf-fg-dim, #996600); border-top: 1px solid var(--nf-border, #805500); padding: 0.3em 2.5ch 0; }
 #doc h1 { font-size: 1.4em; color: var(--nf-accent, #ffbb00); margin: 0.4em 0; }
 #doc h2 { font-size: 1.15em; color: var(--nf-fg-bright, #ffcc00); margin: 1.4em 0 0.4em; border-bottom: 1px dashed var(--nf-fg-muted, #805500); }
 #doc h3 { font-size: 1em; color: var(--nf-accent-alt, #ff8800); margin: 1.1em 0 0.3em; }
@@ -21,9 +21,10 @@ html.nf-boot body { visibility: hidden; }
 #doc ul, #doc ol { margin: 0.4em 0; padding-left: 2.5ch; }
 #doc code {
   background: var(--nf-bg-float, #1a1612); color: var(--nf-fg-bright, #ffcc00);
-  border: 1px solid var(--nf-border, #805500); border-radius: 3px; padding: 0 0.5ch; font: inherit;
+  border: 1px solid var(--nf-border, #805500); border-radius: 3px; padding: 0 0.5ch; font: inherit; white-space: nowrap;
 }
-#doc table { border-collapse: collapse; margin: 0.6em 0; width: 100%; }
+#doc table { border-collapse: collapse; margin: 0.6em 0; width: 100%; table-layout: auto; }
+#doc td:first-child, #doc th:first-child { width: max-content; white-space: nowrap; }
 #doc th, #doc td { text-align: left; vertical-align: top; padding: 0.2em 1.2ch; border-bottom: 1px solid var(--nf-border, #805500); }
 #doc th { color: var(--nf-accent, #ffbb00); }
 #doc a, #doc .topic { color: var(--nf-accent, #ffbb00); cursor: pointer; text-decoration: underline; }

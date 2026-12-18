@@ -123,14 +123,53 @@
     }
   }
 
-  async function mutate(command) {
+  async function mutate(command, opts) {
     const res = await nativeCall(command);
     if (res && res.ok) {
       broadcastState(res);
       pushChromeCss();
+      if (!(opts && opts.noPersist)) persistFromMutation(command, res);
       return res;
     }
     return res || { ok: false, error: "native host failed" };
+  }
+
+  // Committed GUI changes also land in dotfiles (settings.json) through the same
+  // settingsSet path as the settings page. Debounced per id; pinned or failing
+  // saves never break the live change (one toast per session on error).
+  const persistTimers = new Map();
+  let persistToastShown = false;
+
+  function schedulePersist(id, value) {
+    if (!(self.NixfoxSettingsSchema && self.NixfoxSettingsSchema.byId[id])) return;
+    clearTimeout(persistTimers.get(id));
+    persistTimers.set(id, setTimeout(async () => {
+      persistTimers.delete(id);
+      try {
+        if (isPinned(id)) return;
+        const r = await persistSetting(id, value);
+        if (r && r.saveError && !persistToastShown) {
+          persistToastShown = true;
+          const tab = await getActiveTab();
+          if (tab && tab.id != null) {
+            browser.tabs.sendMessage(tab.id, { type: "nfToast", toast: { text: "Could not save to dotfiles: " + r.saveError, error: true } }).catch(() => {});
+          }
+        }
+      } catch (_) {}
+    }, 600));
+  }
+
+  function persistFromMutation(command, res) {
+    const st = res && res.state;
+    if (!st || !command) return;
+    const knobs = st.knobs || {};
+    if (command.cmd === "setKnob" || command.cmd === "toggle") {
+      if (command.knob in knobs) schedulePersist("knobs." + command.knob, knobs[command.knob]);
+    } else if (command.cmd === "preset") {
+      if (knobs.preset !== undefined) schedulePersist("knobs.preset", knobs.preset);
+    } else if (command.cmd === "setTheme") {
+      if (st.theme) schedulePersist("theme", st.theme);
+    }
   }
 
   // -----------------------------------------------------------------------
@@ -1747,15 +1786,15 @@
     const s = SS.byId[id];
     switch (s.apply) {
       case "knob": {
-        const res = await mutate({ cmd: "setKnob", knob: s.knob, value });
+        const res = await mutate({ cmd: "setKnob", knob: s.knob, value }, { noPersist: true });
         return res && res.ok ? { ok: true } : { ok: false, error: (res && res.error) || "native host failed" };
       }
       case "preset": {
-        const res = await mutate({ cmd: "preset", preset: value });
+        const res = await mutate({ cmd: "preset", preset: value }, { noPersist: true });
         return res && res.ok ? { ok: true } : { ok: false, error: (res && res.error) || "native host failed" };
       }
       case "theme": {
-        const res = await mutate({ cmd: "setTheme", theme: value });
+        const res = await mutate({ cmd: "setTheme", theme: value }, { noPersist: true });
         return res && res.ok ? { ok: true } : { ok: false, error: (res && res.error) || "native host failed" };
       }
       case "storage":
@@ -1936,13 +1975,17 @@
         const onRes = await nativeCall({ cmd: "setKnob", knob: "transparency", value: enabled });
         if (!onRes || !onRes.ok) return onRes || { ok: false, error: "native host failed" };
         const res = await nativeCall({ cmd: "setKnob", knob: "transparency_level", value: level });
-        if (res && res.ok) { broadcastState(res); pushChromeCss(); }
+        if (res && res.ok) {
+          broadcastState(res); pushChromeCss();
+          schedulePersist("knobs.transparency", enabled);
+          schedulePersist("knobs.transparency_level", level);
+        }
         return res || { ok: false, error: "native host failed" };
       }
       case "setUiFontSize": {
         const size = Math.max(11, Math.min(20, Math.round(Number(message.size) || 14)));
         const res = await nativeCall({ cmd: "setKnob", knob: "ui_font_size", value: size });
-        if (res && res.ok) { broadcastState(res); pushChromeCss(); }
+        if (res && res.ok) { broadcastState(res); pushChromeCss(); schedulePersist("knobs.ui_font_size", size); }
         return res || { ok: false, error: "native host failed" };
       }
       case "getSysinfo": {
@@ -2130,7 +2173,40 @@
     }
   }
 
-  browser.runtime.onMessage.addListener((message, sender) => handleInternal(message, sender));
+  // Start-page boot bookkeeping: the CRT boot plays on the first visible start page
+  // of each window. Windows that already booted live in storage.session.
+  let bootChain = Promise.resolve();
+  function bootClaim(sender) {
+    const run = async () => {
+      if (!sender || sender.id !== browser.runtime.id || typeof sender.url !== "string" ||
+          !sender.url.startsWith(browser.runtime.getURL("start/")) ||
+          !sender.tab || typeof sender.tab.windowId !== "number" || sender.frameId) {
+        return { ok: false, error: "forbidden" };
+      }
+      const got = await browser.storage.session.get("nixfoxBootWindows");
+      const ids = Array.isArray(got.nixfoxBootWindows) ? got.nixfoxBootWindows : [];
+      if (ids.includes(sender.tab.windowId)) return { ok: true, boot: false };
+      ids.push(sender.tab.windowId);
+      await browser.storage.session.set({ nixfoxBootWindows: ids });
+      return { ok: true, boot: true };
+    };
+    const res = bootChain.then(run, run);
+    bootChain = res.catch(() => {});
+    return res;
+  }
+  browser.windows.onRemoved.addListener((id) => {
+    bootChain = bootChain.then(async () => {
+      const got = await browser.storage.session.get("nixfoxBootWindows");
+      if (Array.isArray(got.nixfoxBootWindows) && got.nixfoxBootWindows.includes(id)) {
+        await browser.storage.session.set({ nixfoxBootWindows: got.nixfoxBootWindows.filter((w) => w !== id) });
+      }
+    }).catch(() => {});
+  });
+
+  browser.runtime.onMessage.addListener((message, sender) => {
+    if (message && message.type === "bootClaim") return bootClaim(sender);
+    return handleInternal(message, sender);
+  });
 
   browser.runtime.onMessageExternal.addListener(async (message, _sender) => {
     if (!message || typeof message !== "object") return { ok: false };
