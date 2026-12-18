@@ -776,7 +776,7 @@ function tileClearPanels(win, st, keepSelected) {
     const p = tilePanel(t);
     if (!p) continue;
     if (t !== gb.selectedTab && t.hasAttribute("nixfox-tiled")) {
-      p.removeAttribute("deck-selected");
+      p.classList.remove("deck-selected"); // Firefox only un-hides panels with the CLASS (xul.css)
       try { t.linkedBrowser.docShellIsActive = false; } catch (_e) {}
     }
   }
@@ -818,7 +818,7 @@ function tileRender(win) {
       for (const k of TILE_PROP) p.style.removeProperty(k);
       p.classList.remove("nf-tile", "nf-tile-active");
       if (l.tab !== sel) {
-        p.removeAttribute("deck-selected");
+        p.classList.remove("deck-selected"); // Firefox only un-hides panels with the CLASS (xul.css)
         try { l.tab.linkedBrowser.docShellIsActive = false; } catch (_e) {}
       }
       continue;
@@ -829,7 +829,7 @@ function tileRender(win) {
     if (!p) continue;
     p.classList.add("nf-tile");
     p.classList.toggle("nf-tile-active", r.tab === sel);
-    p.setAttribute("deck-selected", "");
+    p.classList.add("deck-selected"); // class, not attribute: tabpanels hide every other child
     const vals = { position: "absolute", display: "flex", visibility: "visible",
       left: r.x * 100 + "%", top: r.y * 100 + "%", width: r.w * 100 + "%", height: r.h * 100 + "%" };
     for (const [k, v] of Object.entries(vals)) p.style.setProperty(k, v, "important");
@@ -850,6 +850,9 @@ function tileKeepActive(win) {
     try {
       const b = l.tab.linkedBrowser;
       if (!b.docShellIsActive) { b.docShellIsActive = true; b.renderLayers = true; }
+      // tabbox drops .deck-selected from the old panel on a slow switch; put it back.
+      const p = tilePanel(l.tab);
+      if (p && !p.classList.contains("deck-selected")) p.classList.add("deck-selected");
     } catch (_e) {}
   }
 }

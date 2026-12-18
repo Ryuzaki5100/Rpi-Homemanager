@@ -206,7 +206,7 @@
   display: flex !important;
   flex-direction: column !important;
   pointer-events: auto !important;
-  background: color-mix(in srgb, var(--nf-bg-alt, #12100c) 94%, transparent) !important;
+  background: var(--nf-bg-alt, #12100c) !important; /* opaque: page text must not show through */
   border-top: 1px solid var(--nf-accent, #ffbb00) !important;
   box-shadow:
     0 -1px 0 rgba(0, 0, 0, 0.9),
@@ -231,7 +231,7 @@
 #nf-root .nf-vim-cmdinput {
   flex: 1 1 auto !important;
   min-width: 0 !important;
-  height: 24px !important;
+  height: calc(var(--nf-ui-font-size, 14px) * 1.25 * 1.4) !important;
   background: transparent !important;
   border: 0 !important;
   outline: 0 !important;
@@ -258,8 +258,10 @@
   display: flex !important;
   flex-direction: column !important;
   gap: 1px !important;
-  max-height: 160px !important;
-  overflow: hidden !important;
+  /* ~10 rows at any UI font size; scrolls past that (rows never shrink). */
+  max-height: calc(var(--nf-ui-font-size, 14px) * 1.5 * 10 + 12px) !important;
+  overflow-y: auto !important;
+  scrollbar-width: none !important;
   border-top: 1px solid var(--nf-border, #805500) !important;
   margin-top: 4px !important;
   padding-top: 4px !important;
@@ -268,7 +270,9 @@
   display: flex !important;
   align-items: baseline !important;
   gap: 10px !important;
+  flex: none !important;
   padding: 1px 4px !important;
+  line-height: 1.4 !important;
   color: var(--nf-fg-dim, #996600) !important;
   font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   white-space: nowrap !important;

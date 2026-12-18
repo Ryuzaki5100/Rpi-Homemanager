@@ -762,6 +762,7 @@
     if (compEl) {
       compEl.querySelectorAll(".nf-vim-completion").forEach((row, i) => {
         row.classList.toggle("selected", i === compSelected);
+        if (i === compSelected) row.scrollIntoView({ block: "nearest" });
       });
     }
   }
