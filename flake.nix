@@ -24,6 +24,11 @@
       url = "git+ssh://git@github.com/Ryuzaki5100/job-autopilot";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Project hub (local repo, not pushed): `hub` CLI/TUI + home-manager module.
+    project-hub = {
+      url = "git+file:///Users/ryuzaki/projects/project-hub";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     # First-party declarative OpenClaw (gateway + plugins + systemd unit).
     # Deliberately does NOT follow our nixpkgs: its prebuilt Node fallback only
     # covers x86_64-linux and aarch64-darwin, so on the Pi we borrow its newer
@@ -40,6 +45,7 @@
       learnharness-tui,
       job-autopilot,
       nix-openclaw,
+      project-hub,
       ...
     }:
     let
@@ -207,7 +213,7 @@
             # `imports` evaluation (module args from _module.args would recurse).
             pkgs = pkgs';
             inherit (pkgs') obsitui nixvim-editor;
-            inherit pebble nix-openclaw job-autopilot;
+            inherit pebble nix-openclaw job-autopilot project-hub;
           };
         };
 
