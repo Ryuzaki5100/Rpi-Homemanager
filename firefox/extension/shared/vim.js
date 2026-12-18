@@ -588,7 +588,7 @@
     { name: "tabclose", desc: "Close current tab" },
     { name: "mru", desc: "Open the recent-tab MRU HUD" },
     { name: "reset", desc: "Reset theme + CRT knobs" },
-    { name: "help", desc: "Show available commands" },
+    { name: "help", desc: "Help topics (:help tiling)" },
   ];
   const COMMAND_NAMES = COMMANDS.map((c) => c.name);
   const CRT_KNOBS = [
@@ -2233,6 +2233,7 @@
     { id: "splitRight", key: "v", desc: "split right (pick)", run: () => openPicker("right") },
     { id: "window", key: "w", desc: "window / pane keys", run: () => startCtrlW() },
     { id: "settings", key: ",", desc: "settings", run: () => sendBackground({ type: "settingsOpen" }) },
+    { id: "help", key: "?", desc: "help (tiling, keys)", run: () => sendBackground({ type: "helpOpen", topic: "tiling" }) },
   ];
 
   // Ctrl-w (nvim style) pane keys; trusted normal-mode events only.

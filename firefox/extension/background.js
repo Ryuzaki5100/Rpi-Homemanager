@@ -1299,11 +1299,7 @@
         return vimMutationNotice(res, "Theme + CRT knobs reset — live");
       }
       case "help":
-        return {
-          ok: true,
-          notice:
-            "settings · terminal · terminalapp · ghostty · palette · sidebar · glass · colorscheme (picker) · extensions · split [url|terminal|start] · vsplit [...] · only · layout save|load <name> · unsplit · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · back · forward · tabclose · mru · reset",
-        };
+        return await openHelp(rest || "index");
       default:
         return { ok: false, error: "unknown command: " + cmd + " (try :help)" };
     }
@@ -1638,6 +1634,24 @@
     const baked = bakedSettings();
     const m = stored["settings.openAs"] || baked["settings.openAs"] || "float";
     return ["float", "side", "bottom", "tab"].includes(m) ? m : "float";
+  }
+
+  // Help pages (help/help.html#<topic>): one tab, reused; the topic rides in the hash.
+  const HELP_TOPICS = ["index", "tiling"];
+  async function openHelp(topic) {
+    const t = String(topic || "index").toLowerCase();
+    if (!HELP_TOPICS.includes(t)) return { ok: false, error: "no help for '" + String(topic).slice(0, 40) + "' (topics: " + HELP_TOPICS.join(", ") + ")" };
+    const base = browser.runtime.getURL("help/help.html");
+    const url = base + "#" + t;
+    const tabs = await browser.tabs.query({});
+    const existing = tabs.find((x) => x.url && x.url.startsWith(base));
+    if (existing) {
+      await browser.tabs.update(existing.id, { url, active: true }).catch(() => {});
+      await browser.windows.update(existing.windowId, { focused: true }).catch(() => {});
+      return { ok: true, notice: "Help: " + t, tabId: existing.id };
+    }
+    const tab = await browser.tabs.create({ url, active: true });
+    return { ok: true, notice: "Help: " + t, tabId: tab.id };
   }
 
   async function openSettings(modeOverride) {
@@ -1975,6 +1989,10 @@
       case "settingsOpen": {
         if (!sender || sender.id !== browser.runtime.id) return { ok: false, error: "forbidden" };
         return await openSettings();
+      }
+      case "helpOpen": {
+        if (!sender || sender.id !== browser.runtime.id) return { ok: false, error: "forbidden" };
+        return await openHelp(message.topic);
       }
       case "getKeyOverrides":
         if (!sender || sender.id !== browser.runtime.id) return { ok: false, error: "forbidden" };

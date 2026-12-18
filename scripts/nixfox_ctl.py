@@ -1032,11 +1032,115 @@ def fastfetch_html() -> dict:
     return _fetch_tool_html("fastfetch", "NIXFOX_FASTFETCH_BIN", ["--pipe", "false", "--logo-type", "auto"])
 
 
+_NITCH_LOGOS = {
+    "Darwin": ("2", ["       .:'", "   _ :'_", ".'`_`-'_``.", ":________.-'", ":_______:", " :_______`-;", "  `._.-._.'"]),
+    "Linux": ("3", ["  .--.", " |o_o |", " |:_/ |", "//   \\ \\", "(|     | )"]),
+}
+
+
+def _pkg_count() -> int:
+    n = 0
+    for path in ("/opt/homebrew/Cellar", "/usr/local/Cellar", "/opt/homebrew/Caskroom",
+                 "/var/lib/pacman/local", str(Path.home() / ".nix-profile" / "bin")):
+        n += _count_dir(path) or 0
+    try:
+        n += Path("/var/lib/dpkg/status").read_text(errors="replace").count("\nStatus: install ok installed")
+    except OSError:
+        pass
+    return n
+
+
+def nitch_render(info: dict) -> str:
+    """nitch-style readout as ANSI text: small logo above a box-drawn frame (16-colour palette)."""
+    def esc(code: str, text: str) -> str:
+        sgr = "90" if code == "8" else "3" + code
+        return "\x1b[%sm%s\x1b[0m" % (sgr, text)
+
+    rows = [
+        ("\uf007", "user", "1", info.get("user") or "?"),
+        ("\uf233", "hname", "2", info.get("host") or "?"),
+        ("\U000f0ec0", "distr", "3", info.get("os") or "?"),
+        ("\uf17c", "kernel", "4", info.get("kernel") or "?"),
+        ("\uf017", "uptime", "5", info.get("uptime") or "?"),
+        ("\uf489", "shell", "6", info.get("shell") or "?"),
+        ("\U000f03d6", "pkgs", "1", str(info.get("pkgs", 0))),
+        ("\U000f035b", "memory", "2", info.get("memory") or "?"),
+        ("\U000f03d8", "colors", "3", None),
+    ]
+    values = ["\u25cf " * 7 + "\u25cf" if v is None else v for _i, _l, _c, v in rows]
+    lw = max(len(l) for _i, l, _c, _v in rows)
+    vw = max(len(v) for v in values)
+    inner = 1 + 1 + 2 + lw + 1 + 1 + 1 + vw + 1  # " icon  label │ value "
+    border = "8"
+    lines = []
+    code, logo = _NITCH_LOGOS.get(info.get("system"), _NITCH_LOGOS["Linux"])
+    for ln in logo:
+        lines.append(esc(code, ln))
+    lines.append(esc(border, "\u256d" + "\u2500" * inner + "\u256e"))
+    for (icon, label, col, v), val in zip(rows, values):
+        if v is None:
+            val_s = " ".join(esc(str(i), "\u25cf") for i in range(8)) + " " * (vw - len(val))
+        else:
+            val_s = val + " " * (vw - len(val))
+        lines.append(esc(border, "\u2502") + " " + esc(col, icon) + "  " + esc(col, label.ljust(lw))
+                     + " " + esc(border, "\u2502") + " " + val_s + " " + esc(border, "\u2502"))
+    lines.append(esc(border, "\u2570" + "\u2500" * inner + "\u256f"))
+    return "\n".join(lines) + "\n"
+
+
+def nitch_native_html() -> dict:
+    cache = state_dir() / "nitch-native.json"
+    now = time.time()
+    try:
+        cached = json.loads(cache.read_text(encoding="utf-8"))
+        if cached.get("html") and now - float(cached.get("at", 0)) < 600:
+            return {"ok": True, "html": cached["html"], "cols": cached["cols"], "rows": cached["rows"],
+                    "tool": "nitch-native", "cached": True}
+    except (OSError, ValueError, TypeError):
+        pass
+    system = platform.system()
+    info: dict = {"system": system, "host": socket.gethostname().split(".")[0],
+                  "shell": Path(os.environ.get("SHELL", "")).name or None, "pkgs": _pkg_count()}
+    try:
+        import getpass
+        info["user"] = getpass.getuser()
+    except Exception:
+        info["user"] = os.environ.get("USER", "")
+    if system == "Darwin":
+        name, ver = _run(["sw_vers", "-productName"]), _run(["sw_vers", "-productVersion"])
+        info["os"] = ("macOS %s" % ver) if ver else (name or "macOS")
+        info["kernel"] = "Darwin " + platform.release()
+        mem = _memory_macos()
+    else:
+        info["os"] = platform.system()
+        try:
+            for line in Path("/etc/os-release").read_text().splitlines():
+                if line.startswith("PRETTY_NAME="):
+                    info["os"] = line.split("=", 1)[1].strip().strip('"')
+                    break
+        except OSError:
+            pass
+        info["kernel"] = "Linux " + platform.release()
+        mem = _memory_linux()
+    up = _uptime_seconds()
+    info["uptime"] = _human_uptime(up) if up is not None else None
+    if mem:
+        mib = lambda b: "%dMiB" % round(b / 1048576)
+        info["memory"] = "%s | %s" % (mib(mem[0]), mib(mem[1]))
+    html, cols, nrows = ansi_to_html(nitch_render(info))
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"at": now, "html": html, "cols": cols, "rows": nrows}), encoding="utf-8")
+    except OSError:
+        pass
+    return {"ok": True, "html": html, "cols": cols, "rows": nrows, "tool": "nitch-native"}
+
+
 def nitch_html() -> dict:
     res = _fetch_tool_html("nitch", "NIXFOX_NITCH_BIN", [])
-    # nitch is Linux-only in nixpkgs: on hosts without it, fall back to fastfetch.
+    # nitch is Linux-only in nixpkgs: on hosts without it, render the nitch layout natively.
     if not res.get("ok") and not os.environ.get("NIXFOX_NITCH_BIN") and not _tool_bin("nitch", "NIXFOX_NITCH_BIN"):
-        return fastfetch_html()
+        return nitch_native_html()
     return res
 
 
@@ -1936,7 +2040,7 @@ for _name, _spec in FIREFOX_PREFS.items():
 LEADER_KEYS = {
     "sidebar": "e", "focusSidebar": "h", "paletteSpace": " ", "terminalTab": "T",
     "terminal": "t", "palette": "p", "open": "o", "splitDown": "s",
-    "splitRight": "v", "window": "w", "settings": ",",
+    "splitRight": "v", "window": "w", "settings": ",", "help": "?",
 }
 CTRLW_KEYS = {
     "splitRight": "v", "splitDown": "s", "close": "q", "zoom": "o", "equalize": "=",

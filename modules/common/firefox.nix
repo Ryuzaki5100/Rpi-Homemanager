@@ -627,7 +627,7 @@ in
     };
   };
 
-  config = {
+  config = lib.mkMerge [ {
     nixfox = lib.mapAttrsRecursive (_: lib.mkDefault) (userSettings.nixfox or { })
       // optionalAttrs userThemeOk { defaultTheme = lib.mkDefault userSettings.theme; }
       // optionalAttrs userPresetOk { defaultPreset = lib.mkDefault userSettings.knobs.preset; };
@@ -893,5 +893,35 @@ in
         '';
       };
     };
-  };
+  }
+
+  # Nixfox.app: renamed/re-iconed copy of the wrapped Firefox ESR bundle, installed as a
+  # real directory in ~/Applications (Spotlight does not index symlinks into /nix/store).
+  (lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
+    let
+      nixfoxApp = pkgs.callPackage ../../pkgs/nixfox-app.nix {
+        firefox = config.programs.firefox.finalPackage;
+      };
+    in
+    {
+      home.activation.nixfoxApp = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        src="${nixfoxApp}/Applications/Nixfox.app"
+        dst="$HOME/Applications/Nixfox.app"
+        marker="$HOME/Applications/.Nixfox.app.store-path"
+        if [ ! -d "$dst" ] || [ "$(cat "$marker" 2>/dev/null)" != "$src" ]; then
+          $DRY_RUN_CMD mkdir -p "$HOME/Applications"
+          $DRY_RUN_CMD rm -rf "$dst.new"
+          $DRY_RUN_CMD /bin/cp -R "$src" "$dst.new"
+          $DRY_RUN_CMD /bin/chmod -R u+w "$dst.new"
+          $DRY_RUN_CMD rm -rf "$dst.old"
+          [ ! -e "$dst" ] || $DRY_RUN_CMD /bin/mv "$dst" "$dst.old"
+          $DRY_RUN_CMD /bin/mv "$dst.new" "$dst"
+          $DRY_RUN_CMD rm -rf "$dst.old"
+          if [ -z "''${DRY_RUN:-}" ]; then printf '%s' "$src" > "$marker"; fi
+          $DRY_RUN_CMD /usr/bin/touch "$dst"
+          $DRY_RUN_CMD /usr/bin/mdimport "$dst" || true
+        fi
+      '';
+    }
+  )) ];
 }

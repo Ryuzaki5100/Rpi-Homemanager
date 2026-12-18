@@ -285,7 +285,10 @@
   async function loadFastfetch() {
     const tool = cfg.fetch && cfg.fetch.tool === "fastfetch" ? "fastfetch" : "nitch";
     const res = await native({ cmd: tool });
-    if (res && res.ok) showFastfetch(res.html);
+    if (res && res.ok && showFastfetch(res.html)) {
+      const t = $("#fetch-title");
+      if (t) t.textContent = "SYS://" + (typeof res.tool === "string" && res.tool.startsWith("nitch") ? "NITCH" : tool.toUpperCase());
+    }
   }
 
   async function loadSysinfo() {

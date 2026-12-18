@@ -55,6 +55,7 @@
     ["terminalTab", "T", "terminal tab"], ["terminal", "t", "terminal (default)"], ["palette", "p", "command palette"],
     ["open", "o", "open URL"], ["splitDown", "s", "split below (pick)"], ["splitRight", "v", "split right (pick)"],
     ["window", "w", "window / pane keys"], ["settings", ",", "settings"],
+    ["help", "?", "help (tiling, keys)"],
   ];
   const CTRLW = [
     ["splitRight", "v", "split right (pick)"], ["splitDown", "s", "split below (pick)"], ["close", "q", "close pane"],

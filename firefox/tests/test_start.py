@@ -521,6 +521,8 @@ def test_split_layout_is_default_matrix_over_fetch_github_right(start):
 
 def test_fetch_pane_renders_fastfetch_html_and_rejects_unsafe(start):
     d = start
+    # the native nitch readout may land asynchronously and replace our HTML: let it settle first
+    wait(lambda: d.execute_script("return document.getElementById('fetch-title').textContent") != "SYS://FETCH", 4)
     ok = d.execute_script("""
       return window.__nfStart.showFastfetch('<span class="ansi-1 bold">LOGO</span>  info &lt;x&gt;\\nrow2');""")
     assert ok is True
@@ -592,3 +594,40 @@ def test_nitch_native_command_override_and_fastfetch_fallback(tmp_path, monkeypa
     assert ctl.native_handle({"cmd": "nitch"}).get("cached") is True
     monkeypatch.setenv("NIXFOX_NITCH_BIN", str(tmp_path / "missing"))
     assert ctl.native_handle({"cmd": "nitch"})["ok"] is False
+
+
+def test_nitch_native_renderer_frame_and_rows(tmp_path, monkeypatch):
+    import re as _re
+    import unicodedata
+    ctl = _ctl()
+    info = {"system": "Darwin", "user": "ryu", "host": "mac", "os": "macOS 15.1", "kernel": "Darwin 24.1.0",
+            "uptime": "3h 2m", "shell": "fish", "pkgs": 321, "memory": "8000MiB | 16384MiB"}
+    text = ctl.nitch_render(info)
+    plain = _re.sub(r"\x1b\[[0-9;]*m", "", text)
+    frame = [l for l in plain.splitlines() if l[:1] in "╭│╰"]
+    assert len(frame) == 11 and len({len(l) for l in frame}) == 1, frame
+    for label in ("user", "hname", "distr", "kernel", "uptime", "shell", "pkgs", "memory", "colors"):
+        assert any(l.split("│")[1].strip().endswith(label) for l in frame[1:-1]), label
+    assert "macOS 15.1" in plain and plain.count("●") == 8
+    monkeypatch.setenv("NIXFOX_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.delenv("NIXFOX_NITCH_BIN", raising=False)
+    res = ctl.nitch_native_html()
+    assert res["ok"] and res["tool"] == "nitch-native" and "ansi-" in res["html"]
+    assert not _re.search(r'<(?!/?span)', res["html"]) and _re.findall(r'class="([^"]*)"', res["html"])
+    assert all(_re.fullmatch(r"ansi-(bg-)?\d+( bold)?", c) for c in _re.findall(r'class="([^"]*)"', res["html"]))
+    assert ctl.nitch_native_html().get("cached") is True
+
+
+def test_start_page_renders_nitch_native(start):
+    d = start
+    ctl = _ctl()
+    html = ctl.ansi_to_html(ctl.nitch_render({"system": "Darwin", "user": "u", "host": "h", "os": "macOS 1",
+                                              "kernel": "Darwin 1", "uptime": "1m", "shell": "sh", "pkgs": 1,
+                                              "memory": "1MiB | 2MiB"}))[0]
+    wait(lambda: d.execute_script("return document.getElementById('fetch-title').textContent") != "SYS://FETCH", 4)
+    r = d.execute_script("""
+      const ok = window.__nfStart.showFastfetch(arguments[0]);
+      const pre = document.getElementById('fetch-ff');
+      return [ok, pre.hidden, pre.textContent.includes('colors'), pre.querySelectorAll('.ansi-1').length];""", html)
+    assert r[0] is True and r[1] is False and r[2] is True and r[3] > 0, r

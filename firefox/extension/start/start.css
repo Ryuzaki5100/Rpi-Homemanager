@@ -278,7 +278,8 @@
 .fetch-ff {
   flex: 0 0 auto;
   margin: 0;
-  font-family: var(--nf-mono);
+  /* nitch icons are Nerd Font glyphs: keep the Nerd Font as an explicit fallback for this pane only */
+  font-family: var(--nf-mono), "JetBrainsMono Nerd Font", "JetBrainsMono Nerd Font Mono", "Symbols Nerd Font Mono", monospace;
   line-height: 1.15;
   white-space: pre;
   user-select: none;
