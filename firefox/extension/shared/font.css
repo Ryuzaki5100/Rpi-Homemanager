@@ -4,4 +4,5 @@
 :root {
   --nf-font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace;
   --nf-font-weight: 500;
+  --nf-ui-font-size: 14px;
 }

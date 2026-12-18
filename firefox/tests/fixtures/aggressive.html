@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>aggressive</title>
+<body style="background:#fff"><p>site with greedy single-key shortcuts</p>
+<script>
+  window.__seen = [];
+  for (const t of ["keydown", "keypress", "keyup", "beforeinput", "input"]) {
+    window.addEventListener(t, (e) => {
+      // keys aimed at body (nothing focused) are left to the NIXFOX normal mode; anything
+      // targeting another element (e.g. the retargeted overlay host) is "ours" to eat
+      if (e.target === document.body || e.target === document.documentElement) return;
+      window.__seen.push([t, e.key || e.data || ""]);
+      if (t !== "keyup") e.preventDefault();
+    }, true);
+  }
+</script>

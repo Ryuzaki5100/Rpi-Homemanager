@@ -113,6 +113,7 @@ let
     curvature = false;
     transparency = true;
     transparency_level = 30;
+    ui_font_size = cfg.font.size;
     preset = cfg.defaultPreset;
   };
 
@@ -186,6 +187,7 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
       --nf-page-alpha-strong: ${toString pageAlphaStrong}%;
       --nf-font-family: ${fontStack};
       --nf-font-weight: ${toString cfg.font.weight};
+      --nf-ui-font-size: ${toString cfg.font.size}px;
     }
   '';
 
@@ -350,7 +352,7 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
 
   # Extension pages share this one-rule stylesheet (imported by shared/vim-page.css).
   fontCss = pkgs.writeText "nixfox-font.css" ''
-    :root { --nf-font-family: ${fontStack}; --nf-font-weight: ${toString cfg.font.weight}; }
+    :root { --nf-font-family: ${fontStack}; --nf-font-weight: ${toString cfg.font.weight}; --nf-ui-font-size: ${toString cfg.font.size}px; }
   '';
 
   keymapJs = pkgs.writeText "nixfox-keymap.js" ''
@@ -489,6 +491,11 @@ in
         default = "JetBrains Mono";
         description = "Font family for ALL browser UI (chrome, sidebar, palette, statusbar, start page, terminal chrome). Never applied to web page content.";
       };
+      size = mkOption {
+        type = types.ints.between 11 20;
+        default = 14;
+        description = "Base font size (px) for the browser UI; the ui_font_size knob overrides it live. Never applied to web page content.";
+      };
       weight = mkOption {
         type = types.ints.between 100 900;
         default = 500;
@@ -501,8 +508,8 @@ in
         minMs = mkOption { type = types.ints.positive; default = 3000; description = "Minimum boot sequence duration (ms)."; };
       };
       layout = mkOption {
-        type = types.enum [ "three-columns" "left-stack" "top-wide" ];
-        default = "three-columns";
+        type = types.enum [ "split" "three-columns" "left-stack" "top-wide" ];
+        default = "split";
         description = "Start page pane layout.";
       };
       panes = mkOption {

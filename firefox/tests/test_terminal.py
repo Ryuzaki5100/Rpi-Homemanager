@@ -203,6 +203,23 @@ def test_ghostty_backend_tiles_untiles_and_alt_l_focuses_it(driver, uuid):
     assert run_cmd(d, "terminal-side")["ok"]  # untile again
 
 
+def test_tile_accessibility_error_falls_back_to_xterm_split_with_notice(driver, uuid):
+    d = driver
+    ext_page(d, uuid)
+    set_term_cfg(d, {"backend": "ghostty"})
+    fake_native(d)
+    ext_async(d, "browser.storage.local.set({nixfoxTileFake: 'accessibility'}).then(() => done(1));")
+    turl = f"moz-extension://{uuid}/terminal/terminal.html"
+    nterm = "return gBrowser.tabs.filter(t => t.linkedBrowser.currentURI.spec === arguments[0]).length"
+    res = run_cmd(d, "terminal-side")
+    assert res["ok"], res
+    assert "Accessibility" in res["notice"], res
+    assert res["noticeAction"] == {"id": "openAxSettings", "label": "open settings"}, res
+    assert tiles(d), "tile was never attempted"
+    assert wait(lambda: chrome(d, nterm, turl) == 1), "xterm fallback split missing"
+    assert wait(lambda: chrome(d, "return gBrowser.tabpanels.getAttribute('data-nixfox-split')") == "horizontal")
+
+
 def test_leader_t_uses_the_default_position(driver, page, uuid):
     d = driver
     ext_page(d, uuid)
@@ -258,6 +275,46 @@ def test_terminal_jk_leaves_input_and_other_keys_reach_pty(driver, uuid):
     ActionChains(d).send_keys(Keys.ESCAPE).pause(0.05).send_keys(Keys.ESCAPE).perform()
     assert wait(lambda: badge(d) == "NORMAL"), badge(d)
     assert "\x1b" in pty_text(d)
+
+
+def set_alt_screen(d, on):
+    d.execute_script("[...window.__nfTermPanes.values()][0].term.write(arguments[0]);",
+                     "\x1b[?1049h" if on else "\x1b[?1049l")
+    assert wait(lambda: d.execute_script(
+        "return [...window.__nfTermPanes.values()][0].term.buffer.active.type") == ("alternate" if on else "normal"))
+
+
+def test_terminal_alternate_screen_owns_jk_and_esc(driver, uuid):
+    d = open_terminal(driver, uuid)
+    assert wait(lambda: badge(d) == "TERMINAL")
+    set_alt_screen(d, True)
+    d.execute_script("window.__nfTermLog = [];")
+    ActionChains(d).send_keys("j").pause(0.01).send_keys("k").perform()
+    assert wait(lambda: pty_text(d) == "jk", 2), pty_text(d)
+    assert badge(d) == "TERMINAL"
+    ActionChains(d).send_keys(Keys.ESCAPE).pause(0.05).send_keys(Keys.ESCAPE).perform()
+    time.sleep(0.3)
+    assert badge(d) == "TERMINAL" and pty_text(d).count("\x1b") >= 2
+    # Ctrl-\ Ctrl-n leaves even here
+    ActionChains(d).key_down(Keys.CONTROL).send_keys("\\").key_up(Keys.CONTROL) \
+        .key_down(Keys.CONTROL).send_keys("n").key_up(Keys.CONTROL).perform()
+    assert wait(lambda: badge(d) == "NORMAL"), badge(d)
+    set_alt_screen(d, False)
+
+
+def test_terminal_ctrl_backslash_sequences(driver, uuid):
+    d = open_terminal(driver, uuid)
+    assert wait(lambda: badge(d) == "TERMINAL")
+    set_alt_screen(d, False)
+    ActionChains(d).key_down(Keys.CONTROL).send_keys("\\").key_up(Keys.CONTROL) \
+        .key_down(Keys.CONTROL).send_keys("n").key_up(Keys.CONTROL).perform()
+    assert wait(lambda: badge(d) == "NORMAL"), badge(d)
+    ActionChains(d).send_keys("i").perform()
+    assert wait(lambda: badge(d) == "TERMINAL")
+    d.execute_script("window.__nfTermLog = [];")
+    ActionChains(d).key_down(Keys.CONTROL).send_keys("\\").key_up(Keys.CONTROL).send_keys("x").perform()
+    assert wait(lambda: pty_text(d) == "\x1cx", 2), repr(pty_text(d))
+    assert badge(d) == "TERMINAL"
 
 
 def test_terminal_cmd_keys_go_to_browser(driver, uuid):
@@ -401,3 +458,92 @@ def test_nixfox_tile_status_and_untile_are_safe(tmp_path):
         assert r.returncode == 0 and out == {"ok": True, "tiled": False}
     else:
         assert r.returncode != 0 and out["error"] == "accessibility" and "Accessibility" in out["hint"]
+
+
+def osc_write(d, body, token=True):
+    """Write OSC 5150 into the first pane; token=True uses the pane's own token."""
+    d.execute_script("""const p = [...window.__nfTermPanes.values()][0];
+      if (!p.token) p.token = '0123456789abcdef0123456789abcdef';
+      p.term.write('\\x1b]5150;' + (arguments[1] ? 't=' + p.token + ';' : '') + arguments[0] + '\\x07');""", body, token)
+    time.sleep(0.1)
+
+
+def osc_mode(d, mode):
+    osc_write(d, "nixfox-mode=%s" % mode)
+
+
+def test_terminal_osc_5150_needs_token_and_alt_screen(driver, uuid):
+    d = open_terminal(driver, uuid)
+    assert wait(lambda: badge(d) == "TERMINAL")
+    d.execute_script(
+        "window.__nfNav=[];browser.runtime.sendMessage=(m)=>{if(m&&m.type==='focusDirection')window.__nfNav.push(m.dir);"
+        "return Promise.resolve({ok:true});};")
+    app = "return [...window.__nfTermPanes.values()][0].appMode"
+    # normal buffer, right token: ignored
+    osc_write(d, "nixfox-nav=l")
+    osc_mode(d, "n")
+    assert d.execute_script(app) is None and d.execute_script("return window.__nfNav") == []
+    # alt screen but no / wrong token: ignored
+    set_alt_screen(d, True)
+    osc_write(d, "nixfox-mode=n", token=False)
+    osc_write(d, "nixfox-nav=l", token=False)
+    d.execute_script("""const p = [...window.__nfTermPanes.values()][0];
+      p.term.write('\\x1b]5150;t=ffffffffffffffffffffffffffffffff;nixfox-mode=n\\x07');""")
+    time.sleep(0.2)
+    assert d.execute_script(app) is None and d.execute_script("return window.__nfNav") == []
+    # alt screen + right token: honoured
+    osc_mode(d, "n")
+    assert wait(lambda: d.execute_script(app) == "n")
+    set_alt_screen(d, False)
+
+
+def test_terminal_nvim_mode_osc_gates_second_jk(driver, uuid):
+    d = open_terminal(driver, uuid)
+    assert wait(lambda: badge(d) == "TERMINAL")
+    set_alt_screen(d, True)
+    # OSC is swallowed: nothing visible
+    osc_mode(d, "i")
+    assert d.execute_script(
+        "const b=[...window.__nfTermPanes.values()][0].term.buffer.active;"
+        "return b.getLine(0).translateToString(true)") == ""
+    d.execute_script("window.__nfTermLog = [];")
+    ActionChains(d).send_keys("j").pause(0.01).send_keys("k").perform()
+    assert wait(lambda: pty_text(d) == "jk", 2), pty_text(d)
+    assert badge(d) == "TERMINAL"
+    # nvim normal mode: jk leaves, nothing reaches the PTY
+    osc_mode(d, "n")
+    d.execute_script("window.__nfTermLog = [];")
+    ActionChains(d).send_keys("j").pause(0.03).send_keys("k").perform()
+    assert wait(lambda: badge(d) == "NORMAL"), badge(d)
+    time.sleep(0.3)
+    assert pty_text(d) == ""
+    ActionChains(d).send_keys("i").perform()
+    assert wait(lambda: badge(d) == "TERMINAL")
+    # j then another key after the chord window: j still reaches the PTY
+    d.execute_script("window.__nfTermLog = [];")
+    ActionChains(d).send_keys("j").pause(0.5).send_keys("x").perform()
+    assert wait(lambda: pty_text(d) == "jx", 2), pty_text(d)
+    # auto-repeat j is not delayed
+    d.execute_script("window.__nfTermLog = [];")
+    d.execute_script(
+        "const t=document.querySelector('.xterm-helper-textarea');"
+        "t.dispatchEvent(new KeyboardEvent('keydown',{key:'j',code:'KeyJ',keyCode:74,repeat:true,bubbles:true,cancelable:true}));")
+    time.sleep(0.1)
+    assert pty_text(d) == "j", pty_text(d)
+    # leaving the alt screen resets the mode: jk is held again, then leaves via the normal path
+    set_alt_screen(d, False)
+    assert wait(lambda: d.execute_script("return [...window.__nfTermPanes.values()][0].appMode") is None)
+
+
+def test_terminal_nvim_nav_osc_requests_focus_and_is_silent(driver, uuid):
+    d = open_terminal(driver, uuid)
+    set_alt_screen(d, True)
+    d.execute_script(
+        "window.__nfNav=[];const o=browser.runtime.sendMessage.bind(browser.runtime);"
+        "browser.runtime.sendMessage=(m)=>{if(m&&m.type==='focusDirection')window.__nfNav.push(m.dir);"
+        "return Promise.resolve({ok:true});};")
+    osc_write(d, "nixfox-nav=l")
+    assert wait(lambda: d.execute_script("return window.__nfNav") == ["l"], 2)
+    assert d.execute_script(
+        "return [...window.__nfTermPanes.values()][0].term.buffer.active.getLine(0).translateToString(true)") == ""
+    set_alt_screen(d, False)

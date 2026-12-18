@@ -196,6 +196,14 @@ function currentRegion(win, regs) {
 }
 
 function moveFocus(win, dir) {
+  // Tiling first: a tiled pane in that direction wins; otherwise fall through.
+  try {
+    const ts = tileState.get(win);
+    if (ts && ts.root && !ts.suspended) {
+      const r = tileFocus(win, dir);
+      if (r && r.moved) return { ok: true, target: "tile" };
+    }
+  } catch (_e) {}
   const regs = regions(win);
   const cur = currentRegion(win, regs);
   if (!cur) return { ok: false, target: null };
@@ -414,6 +422,7 @@ function renderBufferline(win) {
     if (tab.pinned) b.classList.add("pinned");
     if (tab.hasAttribute("busy")) b.classList.add("busy");
     if (tab.hasAttribute("pending")) b.classList.add("discarded");
+    if (tab.hasAttribute("nixfox-tiled")) b.classList.add("tiled");
     b._nfTab = tab;
     mk("nf-buf-num", String(i + 1), b);
     mk("nf-buf-title", bufferTitle(tab), b);
@@ -571,17 +580,37 @@ function teardownIde(win) {
 }
 
 // --- chrome keys -----------------------------------------------------------
+function altPassthrough(win) {
+  try {
+    const t = win.gBrowser.selectedTab;
+    const u = t.linkedBrowser.currentURI;
+    return t.hasAttribute("nixfox-alt-pass") && u.scheme === "moz-extension" && !!extRef && u.host === extRef.uuid;
+  } catch (_e) { return false; }
+}
+
 function makeKeyHandler(win) {
   return ev => {
     try {
       if (ev.metaKey || !ev.altKey) return;
       let target = null;
+      if (!ev.shiftKey && !ev.ctrlKey && DIRS[ev.code] && altPassthrough(win)) {
+        return; // nvim in the NIXFOX terminal owns plain Alt+hjkl (it hands focus back at its edge)
+      }
       if (!ev.shiftKey && !ev.ctrlKey && DIRS[ev.code]) {
         ev.preventDefault();
         try {
           const res = moveFocus(win, DIRS[ev.code]);
           target = res.target;
         } catch (_e) {}
+      }
+      if (ev.shiftKey && !ev.ctrlKey && (ev.isTrusted || testMode()) && DIRS[ev.code]) {
+        const ts = tileState.get(win);
+        if (ts && ts.root && !ts.suspended) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          try { tileResize(win, DIRS[ev.code], 0.05); } catch (_e) {}
+          return;
+        }
       }
       let command = null;
       if (!ev.shiftKey && !ev.ctrlKey && TERM_KEYS[ev.code]) {
@@ -618,8 +647,11 @@ function attachWindow(win) {
       windowHandlers.delete(win);
       windowCss.delete(win);
       teardownIde(win);
+      tileTeardown(win);
+      try { delete win.__nixfoxTile; } catch (_e) {}
     }, { once: true });
     syncWindowCss(win);
+    if (testMode()) win.__nixfoxTile = (name, ...a) => tileApi[name](win, ...a);
     whenBrowserReady(win, () => {
       try { setupIde(win); } catch (e) {
         try { Services.prefs.setStringPref("nixfox.ide.error", String(e)); } catch (_e) {}
@@ -632,10 +664,510 @@ function attachWindow(win) {
 function detachAll() {
   for (const [win, h] of windowHandlers) {
     try { win.removeEventListener("keydown", h, true); } catch (_e) {}
+    try { delete win.__nixfoxTile; } catch (_e) {}
   }
   windowHandlers.clear();
+  for (const win of Array.from(tileState.keys())) tileTeardown(win);
   for (const win of new Set([...ideState.keys(), ...pendingReady.keys()])) teardownIde(win);
 }
+
+// --- tmux-style tiling engine ------------------------------------------------
+// Every pane is a real tab. A per-window binary tree {dir, ratio, a, b} (leaves
+// {tab}) is rendered by pinning the panes' panels (.browserSidebarContainer in
+// #tabbrowser-tabpanels) to absolute percentage rects, all visible at once.
+// Percent rects follow window resizes by themselves. Focus == the tab is
+// gBrowser.selectedTab (input goes to the selected browser, as in stock Firefox);
+// the other panes stay painted by keeping their docShell active. Firefox's own
+// 2-tab split view is never used here: a tab in one is unsplit first.
+// Selecting a tab outside the tree suspends tiling; selecting a tiled tab
+// resumes it. DOM fullscreen suspends it until it exits.
+const tileState = new Map(); // win -> state
+const TILE_PROP = ["position", "display", "visibility", "left", "top", "width", "height"];
+const TILE_CSS = `
+  #tabbrowser-tabpanels[data-nixfox-tile] { position: relative !important; }
+  #tabbrowser-tabpanels[data-nixfox-tile] .browserSidebarContainer.nf-tile {
+    box-sizing: border-box !important; border: 1px solid var(--nf-border, #3a3a3a) !important;
+    margin: 0 !important; min-width: 0 !important; min-height: 0 !important; overflow: hidden !important;
+  }
+  #tabbrowser-tabpanels[data-nixfox-tile] .browserSidebarContainer.nf-tile.nf-tile-active {
+    border-color: var(--nf-accent, #ffb000) !important;
+  }
+  .nf-buf.tiled .nf-buf-title::before { content: "\\25A6 "; }
+`;
+
+function tilePanel(tab) {
+  try { return tab.linkedBrowser.closest(".browserSidebarContainer"); } catch (_e) { return null; }
+}
+
+function treeLeaves(n, out = []) {
+  if (!n) return out;
+  if (n.tab) out.push(n); else { treeLeaves(n.a, out); treeLeaves(n.b, out); }
+  return out;
+}
+
+function treeRects(n, x, y, w, h, out = []) {
+  if (n.tab) { out.push({ leaf: n, tab: n.tab, x, y, w, h }); return out; }
+  if (n.dir === "row") {
+    treeRects(n.a, x, y, w * n.ratio, h, out);
+    treeRects(n.b, x + w * n.ratio, y, w * (1 - n.ratio), h, out);
+  } else {
+    treeRects(n.a, x, y, w, h * n.ratio, out);
+    treeRects(n.b, x, y + h * n.ratio, w, h * (1 - n.ratio), out);
+  }
+  return out;
+}
+
+function treeParent(n, leaf, parent = null) {
+  if (n === leaf) return parent;
+  if (n.tab) return undefined;
+  const r = treeParent(n.a, leaf, n);
+  if (r !== undefined) return r;
+  return treeParent(n.b, leaf, n);
+}
+
+function tileGet(win, create) {
+  let st = tileState.get(win);
+  if (!st && create) {
+    st = { root: null, zoom: null, suspended: false, fs: false, hidden: false, timers: new Set(), sheet: null, listeners: [], mo: null };
+    tileState.set(win, st);
+    const gb = win.gBrowser, tc = gb.tabContainer;
+    const on = (target, type, fn) => { target.addEventListener(type, fn); st.listeners.push([target, type, fn]); };
+    on(tc, "TabSelect", () => tileOnSelect(win));
+    on(tc, "TabClose", e => tileOnClose(win, e.target));
+    on(win, "resize", () => tileRender(win));
+    // Minimized / fully occluded window: let background panes go inactive (battery, video).
+    const vis = () => {
+      const hidden = win.windowState === win.STATE_MINIMIZED || !!win.isFullyOccluded;
+      if (hidden !== st.hidden) { st.hidden = hidden; tileRender(win); }
+    };
+    on(win, "sizemodechange", vis);
+    on(win, "occlusionstatechange", vis);
+    // Firefox re-deactivates background docShells on remoteness swaps / load state changes.
+    const keep = () => tileKeepActive(win);
+    on(tc, "TabRemotenessChange", () => { tileRender(win); keep(); });
+    on(tc, "TabAttrModified", keep);
+    st.mo = new win.MutationObserver(() => {
+      const fs = win.document.documentElement.hasAttribute("inDOMFullscreen");
+      if (fs !== st.fs) { st.fs = fs; tileRender(win); }
+    });
+    st.mo.observe(win.document.documentElement, { attributes: true, attributeFilter: ["inDOMFullscreen"] });
+    try {
+      st.sheet = dataUri(TILE_CSS);
+      win.windowUtils.loadSheetUsingURIString(st.sheet, win.windowUtils.AUTHOR_SHEET);
+    } catch (_e) {}
+  }
+  return st || null;
+}
+
+function tileLater(win, st, fn, ms) {
+  const id = win.setTimeout(() => { st.timers.delete(id); try { fn(); } catch (_e) {} }, ms);
+  st.timers.add(id);
+}
+
+function tileClearPanels(win, st, keepSelected) {
+  const gb = win.gBrowser;
+  for (const p of win.document.querySelectorAll("#tabbrowser-tabpanels .nf-tile")) {
+    for (const k of TILE_PROP) p.style.removeProperty(k);
+    p.classList.remove("nf-tile", "nf-tile-active");
+  }
+  const tp = gb.tabpanels;
+  if (tp) tp.removeAttribute("data-nixfox-tile");
+  for (const t of gb.tabs) {
+    const p = tilePanel(t);
+    if (!p) continue;
+    if (t !== gb.selectedTab && t.hasAttribute("nixfox-tiled")) {
+      p.removeAttribute("deck-selected");
+      try { t.linkedBrowser.docShellIsActive = false; } catch (_e) {}
+    }
+  }
+}
+
+function tileMarkTabs(win, st) {
+  const leaves = new Set(treeLeaves(st.root).map(l => l.tab));
+  for (const t of win.gBrowser.tabs) {
+    if (leaves.has(t)) t.setAttribute("nixfox-tiled", "");
+    else t.removeAttribute("nixfox-tiled");
+  }
+  scheduleBufferline(win);
+}
+
+function tileRender(win) {
+  const st = tileState.get(win);
+  if (!st || win.closed) return;
+  const gb = win.gBrowser;
+  tileMarkTabs(win, st);
+  const sel = gb.selectedTab;
+  const leaves = treeLeaves(st.root);
+  const inTree = !!st.root && leaves.some(l => l.tab === sel);
+  if (!st.root || !inTree || st.fs) {
+    st.suspended = !!st.root;
+    tileClearPanels(win, st);
+    return;
+  }
+  st.suspended = false;
+  const tp = gb.tabpanels;
+  tp.setAttribute("data-nixfox-tile", "");
+  const rects = st.zoom && leaves.some(l => l.tab === st.zoom)
+    ? [{ tab: st.zoom, x: 0, y: 0, w: 1, h: 1 }]
+    : treeRects(st.root, 0, 0, 1, 1);
+  const shown = new Set(rects.map(r => r.tab));
+  for (const l of leaves) {
+    const p = tilePanel(l.tab);
+    if (!p) continue;
+    if (!shown.has(l.tab)) { // zoomed away: hidden AND inactive
+      for (const k of TILE_PROP) p.style.removeProperty(k);
+      p.classList.remove("nf-tile", "nf-tile-active");
+      if (l.tab !== sel) {
+        p.removeAttribute("deck-selected");
+        try { l.tab.linkedBrowser.docShellIsActive = false; } catch (_e) {}
+      }
+      continue;
+    }
+  }
+  for (const r of rects) {
+    const p = tilePanel(r.tab);
+    if (!p) continue;
+    p.classList.add("nf-tile");
+    p.classList.toggle("nf-tile-active", r.tab === sel);
+    p.setAttribute("deck-selected", "");
+    const vals = { position: "absolute", display: "flex", visibility: "visible",
+      left: r.x * 100 + "%", top: r.y * 100 + "%", width: r.w * 100 + "%", height: r.h * 100 + "%" };
+    for (const [k, v] of Object.entries(vals)) p.style.setProperty(k, v, "important");
+    try {
+      const on = !st.hidden || r.tab === sel;
+      r.tab.linkedBrowser.docShellIsActive = on;
+      if (on) r.tab.linkedBrowser.renderLayers = true;
+    } catch (_e) {}
+  }
+}
+
+function tileKeepActive(win) {
+  const st = tileState.get(win);
+  if (!st || !st.root || st.suspended || st.fs || st.hidden) return;
+  const shown = st.zoom && treeLeaves(st.root).some(l => l.tab === st.zoom) ? new Set([st.zoom]) : null;
+  for (const l of treeLeaves(st.root)) {
+    if (shown && !shown.has(l.tab)) continue;
+    try {
+      const b = l.tab.linkedBrowser;
+      if (!b.docShellIsActive) { b.docShellIsActive = true; b.renderLayers = true; }
+    } catch (_e) {}
+  }
+}
+
+function tileOnSelect(win) {
+  const st = tileState.get(win);
+  if (!st) return;
+  if (st.zoom && st.root) {
+    const sel = win.gBrowser.selectedTab;
+    if (treeLeaves(st.root).some(l => l.tab === sel)) st.zoom = sel;
+  }
+  tileRender(win);
+  // Firefox deactivates the old tab's docShell just after a switch: re-assert.
+  tileLater(win, st, () => tileRender(win), 0);
+  tileLater(win, st, () => tileRender(win), 300);
+  tileLater(win, st, () => tileKeepActive(win), 1000);
+}
+
+function tileOnClose(win, tab) {
+  const st = tileState.get(win);
+  if (!st || !st.root) return;
+  const leaf = treeLeaves(st.root).find(l => l.tab === tab);
+  if (!leaf) return;
+  const wasActive = tab === win.gBrowser.selectedTab;
+  const parent = treeParent(st.root, leaf);
+  tab.removeAttribute("nixfox-tiled");
+  let heir = null;
+  if (!parent) {
+    st.root = null;
+  } else {
+    const sib = parent.a === leaf ? parent.b : parent.a;
+    heir = treeLeaves(sib)[0].tab;
+    const gp = treeParent(st.root, parent);
+    if (!gp) st.root = sib;
+    else if (gp.a === parent) gp.a = sib; else gp.b = sib;
+  }
+  if (st.zoom === tab) st.zoom = null;
+  if (st.root && st.root.tab) { // one pane left: tiling over
+    st.root = null; st.zoom = null;
+  }
+  tileClearPanels(win, st);
+  if (wasActive && heir) {
+    // untracked one-shot: the state (and its timers) may be torn down just below
+    win.setTimeout(() => { if (heir.parentNode) win.gBrowser.selectedTab = heir; }, 0);
+  }
+  if (!st.root) { tileTeardown(win); return; } // tiling ended: drop every listener
+  tileLater(win, st, () => tileRender(win), 0);
+}
+
+function tileEnsure(win) {
+  const st = tileGet(win, true);
+  const gb = win.gBrowser;
+  if (!st.root) st.root = { tab: gb.selectedTab };
+  return st;
+}
+
+function tileUnsplitFx(tab) {
+  try { if (tab.splitview) tab.splitview.unsplitTabs("menu_separate"); } catch (_e) {}
+}
+
+// Allowlist (parsed, so tab/newline tricks cannot sneak a scheme past it): http(s),
+// about:blank and THIS extension's own pages. Never file:, chrome:, resource:,
+// javascript:, data:, other about: pages or other extensions.
+function tileSafeUri(url) {
+  let uri;
+  try { uri = Services.io.newURI(String(url == null || url === "" ? "about:blank" : url)); }
+  catch (_e) { throw new Error("blocked url"); }
+  const ok = uri.scheme === "http" || uri.scheme === "https" ||
+    (uri.scheme === "about" && uri.spec === "about:blank") ||
+    (uri.scheme === "moz-extension" && extRef && uri.host === extRef.uuid);
+  if (!ok) throw new Error("blocked url scheme");
+  return uri;
+}
+
+function tileSafeUrl(url) { return tileSafeUri(url).spec; }
+
+function tileNewTab(win, url) {
+  const uri = tileSafeUri(url);
+  // Content principal of the target (or a null principal): never the system principal.
+  const sm = Services.scriptSecurityManager;
+  const principal = uri.scheme === "about" ? sm.createNullPrincipal({}) : sm.createContentPrincipal(uri, {});
+  return win.gBrowser.addTab(uri.spec, { triggeringPrincipal: principal });
+}
+
+const TILE_DIRS = new Set(["left", "right", "up", "down"]);
+function tileDir(dir) {
+  if (!TILE_DIRS.has(dir)) throw new Error("bad direction");
+  return dir;
+}
+
+function tileSplit(win, dir, url) {
+  const gb = win.gBrowser;
+  const d = tileDir(String(dir || "right").toLowerCase());
+  const before = d === "left" || d === "up";
+  const axis = d === "left" || d === "right" ? "row" : "col";
+  tileSafeUri(url); // refuse before any state changes
+  if (gb.selectedTab.pinned) throw new Error("pinned tabs cannot be tiled");
+  tileUnsplitFx(gb.selectedTab);
+  const st = tileEnsure(win);
+  let leaf = treeLeaves(st.root).find(l => l.tab === gb.selectedTab);
+  if (!leaf) { // selected tab is outside the layout: start over from it
+    st.root = { tab: gb.selectedTab }; st.zoom = null;
+    leaf = st.root;
+  }
+  const tab = tileNewTab(win, url);
+  const fresh = { tab };
+  const node = { dir: axis, ratio: 0.5, a: before ? fresh : { tab: leaf.tab }, b: before ? { tab: leaf.tab } : fresh };
+  // Replace the leaf in place (keep object identity of the parent link).
+  delete leaf.tab;
+  Object.assign(leaf, node);
+  st.zoom = null;
+  gb.selectedTab = tab;
+  tileRender(win);
+  return { ok: true, panes: treeLeaves(st.root).length };
+}
+
+function tileActiveLeaf(win) {
+  const st = tileState.get(win);
+  if (!st || !st.root) throw new Error("not tiled");
+  const leaf = treeLeaves(st.root).find(l => l.tab === win.gBrowser.selectedTab);
+  if (!leaf) throw new Error("selected tab is not in the layout");
+  return { st, leaf };
+}
+
+function tileNeighbour(st, leaf, dir) {
+  const rects = treeRects(st.root, 0, 0, 1, 1);
+  const me = rects.find(r => r.leaf === leaf);
+  const cx = me.x + me.w / 2, cy = me.y + me.h / 2;
+  let best = null, bestScore = Infinity;
+  for (const r of rects) {
+    if (r === me) continue;
+    const rx = r.x + r.w / 2, ry = r.y + r.h / 2;
+    let prim, cross;
+    if (dir === "left") { prim = cx - rx; cross = Math.abs(cy - ry); }
+    else if (dir === "right") { prim = rx - cx; cross = Math.abs(cy - ry); }
+    else if (dir === "up") { prim = cy - ry; cross = Math.abs(cx - rx); }
+    else { prim = ry - cy; cross = Math.abs(cx - rx); }
+    if (prim <= 1e-6) continue;
+    const score = prim + 2 * cross;
+    if (score < bestScore) { bestScore = score; best = r; }
+  }
+  return best;
+}
+
+function tileFocus(win, dir) {
+  tileDir(dir);
+  const { st, leaf } = tileActiveLeaf(win);
+  const n = tileNeighbour(st, leaf, dir);
+  if (!n) return { ok: true, moved: false };
+  st.zoom = null;
+  win.gBrowser.selectedTab = n.tab;
+  return { ok: true, moved: true };
+}
+
+function tileCycle(win, step) {
+  const { st, leaf } = tileActiveLeaf(win);
+  const leaves = treeLeaves(st.root);
+  const i = leaves.indexOf(leaf);
+  const n = leaves[(i + (Number(step) < 0 ? -1 : 1) + leaves.length) % leaves.length];
+  st.zoom = null;
+  win.gBrowser.selectedTab = n.tab;
+  return { ok: true };
+}
+
+function tileMove(win, dir) {
+  tileDir(dir);
+  const { st, leaf } = tileActiveLeaf(win);
+  const n = tileNeighbour(st, leaf, dir);
+  if (!n) return { ok: true, moved: false };
+  const t = leaf.tab; leaf.tab = n.leaf.tab; n.leaf.tab = t;
+  tileRender(win);
+  return { ok: true, moved: true };
+}
+
+function tileResize(win, dir, step) {
+  tileDir(dir);
+  const { st, leaf } = tileActiveLeaf(win);
+  let s = Number(step); if (!(s > 0)) s = 0.05; if (s >= 1) s /= 100;
+  const axis = dir === "left" || dir === "right" ? "row" : "col";
+  let n = leaf, p = treeParent(st.root, n);
+  while (p && p.dir !== axis) { n = p; p = treeParent(st.root, n); }
+  if (!p) return { ok: true, resized: false };
+  p.ratio = Math.min(0.9, Math.max(0.1, p.ratio + (dir === "right" || dir === "down" ? s : -s)));
+  tileRender(win);
+  return { ok: true, resized: true, ratio: p.ratio };
+}
+
+function tileEqualize(win) {
+  const st = tileState.get(win);
+  if (!st || !st.root) throw new Error("not tiled");
+  const walk = n => {
+    if (n.tab) return 1;
+    const a = walk(n.a), b = walk(n.b);
+    n.ratio = a / (a + b);
+    return a + b;
+  };
+  walk(st.root);
+  tileRender(win);
+  return { ok: true };
+}
+
+function tileZoom(win) {
+  const { st, leaf } = tileActiveLeaf(win);
+  st.zoom = st.zoom ? null : leaf.tab;
+  tileRender(win);
+  return { ok: true, zoomed: !!st.zoom };
+}
+
+function tileClose(win) {
+  const { leaf } = tileActiveLeaf(win);
+  win.gBrowser.removeTab(leaf.tab);
+  return { ok: true };
+}
+
+function tileSerialize(win, n) {
+  if (n.tab) {
+    let url = "about:blank";
+    try { url = n.tab.linkedBrowser.currentURI.spec; } catch (_e) {}
+    return { url, tabId: tabIdOf(n.tab), active: n.tab === win.gBrowser.selectedTab };
+  }
+  return { dir: n.dir, ratio: n.ratio, a: tileSerialize(win, n.a), b: tileSerialize(win, n.b) };
+}
+
+function tileGetLayout(win) {
+  const st = tileState.get(win);
+  if (!st || !st.root) return { ok: true, tiled: false, tree: null };
+  const rects = treeRects(st.root, 0, 0, 1, 1).map(r => ({
+    url: r.tab.linkedBrowser.currentURI.spec, x: r.x, y: r.y, w: r.w, h: r.h, active: r.tab === win.gBrowser.selectedTab,
+  }));
+  return { ok: true, tiled: true, suspended: st.suspended, zoomed: !!st.zoom, tree: tileSerialize(win, st.root), rects };
+}
+
+function tileSaveLayout(win, name) {
+  const l = tileGetLayout(win);
+  if (!l.tree) throw new Error("not tiled");
+  const key = "nixfox.tile.layout." + String(name || "default").replace(/[^\w.-]/g, "_");
+  Services.prefs.setStringPref(key, JSON.stringify(l.tree));
+  return { ok: true, name: key };
+}
+
+function tileBuild(win, spec, reuse, depth) {
+  if (depth > 8 || !spec || typeof spec !== "object") throw new Error("bad layout");
+  if (typeof spec.url === "string") {
+    const url = tileSafeUrl(spec.url);
+    let tab = reuse.find(t => { try { return t.linkedBrowser.currentURI.spec === url; } catch (_e) { return false; } });
+    if (tab) reuse.splice(reuse.indexOf(tab), 1); else tab = tileNewTab(win, url);
+    return { tab, wantActive: !!spec.active };
+  }
+  const ratio = Math.min(0.9, Math.max(0.1, Number(spec.ratio) || 0.5));
+  return { dir: spec.dir === "col" ? "col" : "row", ratio,
+    a: tileBuild(win, spec.a, reuse, depth + 1), b: tileBuild(win, spec.b, reuse, depth + 1) };
+}
+
+function tileValidate(spec, depth, cnt) {
+  if (depth > 8 || !spec || typeof spec !== "object") throw new Error("bad layout");
+  if (typeof spec.url === "string") {
+    if (++cnt.n > 16) throw new Error("layout too large");
+    tileSafeUri(spec.url);
+    return;
+  }
+  tileValidate(spec.a, depth + 1, cnt);
+  tileValidate(spec.b, depth + 1, cnt);
+}
+
+function tileLoadLayout(win, treeOrName) {
+  let spec = treeOrName;
+  if (typeof spec === "string") {
+    const key = "nixfox.tile.layout." + spec.replace(/[^\w.-]/g, "_");
+    spec = JSON.parse(Services.prefs.getStringPref(key, "null"));
+    if (!spec) throw new Error("no such saved layout");
+  }
+  const gb = win.gBrowser;
+  tileValidate(spec, 0, { n: 0 }); // refuse a bad tree before any tab is created
+  const st = tileGet(win, true);
+  const reuse = Array.from(gb.tabs).filter(t => !t.pinned);
+  const root = tileBuild(win, spec, reuse, 0);
+  const leaves = treeLeaves(root);
+  if (leaves.length < 2) throw new Error("layout needs at least 2 panes");
+  for (const l of leaves) tileUnsplitFx(l.tab);
+  st.root = root; st.zoom = null;
+  const act = leaves.find(l => l.wantActive) || leaves[0];
+  for (const l of leaves) delete l.wantActive;
+  gb.selectedTab = act.tab;
+  tileRender(win);
+  return { ok: true, panes: leaves.length };
+}
+
+function tileOnly(win) {
+  // Leave tiling, keeping only the current pane (its tab stays selected; the
+  // other tabs stay open, just no longer tiled).
+  const st = tileState.get(win);
+  if (!st || !st.root) return { ok: true, tiled: false };
+  st.root = null; st.zoom = null;
+  tileTeardown(win); // clears panels (deactivating every non-selected pane) + listeners
+  scheduleBufferline(win);
+  return { ok: true, tiled: false };
+}
+
+function tileTeardown(win) {
+  const st = tileState.get(win);
+  tileState.delete(win);
+  if (!st) return;
+  for (const id of st.timers) { try { win.clearTimeout(id); } catch (_e) {} }
+  for (const [t, type, fn] of st.listeners) { try { t.removeEventListener(type, fn); } catch (_e) {} }
+  try { st.mo.disconnect(); } catch (_e) {}
+  try {
+    st.root = null;
+    tileClearPanels(win, st);
+    for (const t of win.gBrowser.tabs) t.removeAttribute("nixfox-tiled");
+    if (st.sheet) win.windowUtils.removeSheetUsingURIString(st.sheet, win.windowUtils.AUTHOR_SHEET);
+  } catch (_e) {}
+}
+
+const tileApi = {
+  split: tileSplit, close: tileClose, focus: tileFocus, resize: tileResize, move: tileMove,
+  only: tileOnly, cycle: tileCycle, zoom: tileZoom, equalize: tileEqualize, getLayout: tileGetLayout, saveLayout: tileSaveLayout,
+  loadLayout: tileLoadLayout,
+};
 
 // --- chrome hints (browser UI) ---------------------------------------------
 const HINT_ALPHA = "asdfghjklqwertyuiopzxcvbnm";
@@ -946,6 +1478,30 @@ this.nixfox = class extends ExtensionAPI {
           return { ok: true };
         }),
         getLayout: withWin(async win => getLayout(win)),
+        setAltPassthrough: withWin(async (win, tabId, on) => {
+          for (const t of win.gBrowser.tabs) {
+            if (tabIdOf(t) !== tabId) continue;
+            if (on) t.setAttribute("nixfox-alt-pass", ""); else t.removeAttribute("nixfox-alt-pass");
+            return { ok: true };
+          }
+          return { ok: false, error: "no such tab" };
+        }),
+        tileSplit: withWin(async (win, ...a) => tileApi.split(win, ...a)),
+        tileClose: withWin(async (win, ...a) => tileApi.close(win, ...a)),
+        tileFocus: withWin(async (win, ...a) => tileApi.focus(win, ...a)),
+        tileResize: withWin(async (win, ...a) => tileApi.resize(win, ...a)),
+        tileMove: withWin(async (win, ...a) => tileApi.move(win, ...a)),
+        tileCycle: withWin(async (win, ...a) => tileApi.cycle(win, ...a)),
+        tileOnly: withWin(async (win, ...a) => tileApi.only(win, ...a)),
+        tileZoom: withWin(async (win, ...a) => tileApi.zoom(win, ...a)),
+        tileEqualize: withWin(async (win, ...a) => tileApi.equalize(win, ...a)),
+        tileGetLayout: withWin(async (win, ...a) => tileApi.getLayout(win, ...a)),
+        tileSaveLayout: withWin(async (win, ...a) => tileApi.saveLayout(win, ...a)),
+        tileLoadLayout: withWin(async (win, name) => {
+          // Through the API only a saved layout NAME is accepted, never a tree.
+          if (typeof name !== "string") return { ok: false, error: "layout name required" };
+          return tileApi.loadLayout(win, name);
+        }),
         setChromeCss: guard(async (slot, css) => {
           if (slot !== "theme" && slot !== "preview") return { ok: false, error: "bad slot" };
           const next = css || null;

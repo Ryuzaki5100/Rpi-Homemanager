@@ -629,7 +629,43 @@
     return "https://duckduckgo.com/?q=" + encodeURIComponent(text);
   }
 
+  // -----------------------------------------------------------------------
+  // Tiling (tmux-style panes; engine lives in the browser.nixfox experiment)
+  // -----------------------------------------------------------------------
+  function tilePaneUrl(raw) {
+    const text = String(raw || "").trim();
+    const low = text.toLowerCase();
+    if (!text || low === "start" || low === "newtab" || low === "new-tab" || low === "home") {
+      return browser.runtime.getURL("start/start.html");
+    }
+    if (low === "terminal" || low === "term" || low === "terminal-tab") {
+      return browser.runtime.getURL("terminal/terminal.html");
+    }
+    return normaliseUrl(text);
+  }
+
+  const TILE_ACTIONS = {
+    split: "tileSplit", close: "tileClose", focus: "tileFocus", resize: "tileResize",
+    move: "tileMove", cycle: "tileCycle", zoom: "tileZoom", equalize: "tileEqualize", only: "tileOnly",
+    getLayout: "tileGetLayout", saveLayout: "tileSaveLayout", loadLayout: "tileLoadLayout",
+  };
+
+  async function runTile(action, args) {
+    const fn = TILE_ACTIONS[action];
+    if (!fn) return { ok: false, error: "unknown tile action" };
+    const res = await chromeCall(fn, ...(args || []));
+    if (res && res.ok === false) return { ok: false, error: res.error || "tiling failed" };
+    return res || { ok: false, error: "tiling unavailable" };
+  }
+
   async function runSplitCommand(orientation, arg) {
+    // vim semantics: :vsplit = side by side, :split = stacked
+    const res = await runTile("split", [orientation === "vertical" ? "right" : "down", tilePaneUrl(arg)]);
+    return res.ok ? { ok: true, notice: "Pane added (" + res.panes + ")" } : res;
+  }
+
+  // Firefox's own 2-tab split view (used by the xterm terminal toggles).
+  async function runFxSplitCommand(orientation, arg) {
     const active = await getActiveTab();
     if (!active) return { ok: false, error: "no active tab" };
     if (active.pinned) return { ok: false, error: "unpin the tab before splitting" };
@@ -725,6 +761,10 @@
   async function tileNative(command, timeoutMs) {
     try {
       const got = (await isTestMode()) ? await browser.storage.local.get("nixfoxTileFake") : null;
+      if (got && got.nixfoxTileFake === "accessibility" && command.cmd === "tile") {
+        (self.__nfTileLog = self.__nfTileLog || []).push(command);
+        return { ok: false, error: "accessibility", hint: "grant Accessibility" };
+      }
       if (got && got.nixfoxTileFake === true) {
         const log = (self.__nfTileLog = self.__nfTileLog || []);
         log.push(command);
@@ -755,7 +795,7 @@
       { cmd: "tile", side, ratio: cfg.ratio, command: cfg.command, app: "Ghostty" },
       15000
     );
-    if (!res || !res.ok) return tileFailure(res, "tile");
+    if (!res || !res.ok) return Object.assign(tileFailure(res, "tile"), { tileFailed: true });
     termState.tileSide = side;
     return { ok: true, notice: "Ghostty tiled " + side };
   }
@@ -772,7 +812,7 @@
         if (same) return { ok: true, notice: "Terminal split closed" };
       }
     }
-    const res = await runSplitCommand(orientation, "terminal");
+    const res = await runFxSplitCommand(orientation, "terminal");
     if (res && res.ok) {
       termState.splitTabId = res.tabId;
       termState.splitOrientation = orientation;
@@ -820,7 +860,26 @@
     let res;
     if (kind === "float") res = await toggleTermFloat();
     else if (cfg.backend === "xterm") res = await toggleTermSplit(kind === "side" ? "horizontal" : "vertical");
-    else res = await toggleGhostty(kind === "side" ? "right" : "bottom", cfg);
+    else {
+      const origin = await getActiveTab().catch(() => null);
+      res = await toggleGhostty(kind === "side" ? "right" : "bottom", cfg);
+      if (res && !res.ok && res.tileFailed) {
+        // Ghostty tiling unavailable (no Accessibility / helper missing or failed):
+        // open the in-browser xterm split in the same position instead.
+        const needsAx = /accessib/i.test(String(res.error || ""));
+        const why = needsAx ? "Ghostty tiling needs Accessibility" : "Ghostty tiling unavailable (" + (res.error || "error") + ")";
+        res = await toggleTermSplit(kind === "side" ? "horizontal" : "vertical");
+        if (res && res.ok) {
+          const toast = { text: why + " — opened in-browser terminal", error: false };
+          if (needsAx) toast.action = { id: "openAxSettings", label: "open settings" };
+          res.notice = toast.text;
+          if (toast.action) res.noticeAction = toast.action;
+          if (origin && origin.id != null) {
+            browser.tabs.sendMessage(origin.id, { type: "nfToast", toast }).catch(() => {});
+          }
+        }
+      }
+    }
     termState.last = { kind, backend: cfg.backend, ok: !!(res && res.ok) };
     return res;
   }
@@ -1145,8 +1204,17 @@
       case "split-vertical":
         return await runSplitCommand("vertical", rest);
       case "unsplit":
-      case "only":
         return await runUnsplitCommand();
+      case "only": {
+        const res = await runTile("only", []);
+        return res.ok ? { ok: true, notice: "Tiling off" } : res;
+      }
+      case "layout": {
+        const m = /^(save|load)\s+(\S+)$/i.exec(rest);
+        if (!m) return { ok: false, error: "usage: layout save|load <name>" };
+        const res = await runTile(m[1].toLowerCase() === "save" ? "saveLayout" : "loadLayout", [m[2]]);
+        return res.ok ? { ok: true, notice: "Layout " + m[1].toLowerCase() + "d: " + m[2] } : res;
+      }
       case "open": {
         if (!rest) return { ok: false, error: "usage: open <url>" };
         if (!active) return { ok: false, error: "no active tab" };
@@ -1214,7 +1282,7 @@
         return {
           ok: true,
           notice:
-            "terminal · terminalapp · ghostty · palette · sidebar · glass · colorscheme (picker) · extensions · split [url|terminal|start] · vsplit [...] · unsplit · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · back · forward · tabclose · mru · reset",
+            "terminal · terminalapp · ghostty · palette · sidebar · glass · colorscheme (picker) · extensions · split [url|terminal|start] · vsplit [...] · only · layout save|load <name> · unsplit · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · back · forward · tabclose · mru · reset",
         };
       default:
         return { ok: false, error: "unknown command: " + cmd + " (try :help)" };
@@ -1521,6 +1589,12 @@
         if (res && res.ok) { broadcastState(res); pushChromeCss(); }
         return res || { ok: false, error: "native host failed" };
       }
+      case "setUiFontSize": {
+        const size = Math.max(11, Math.min(20, Math.round(Number(message.size) || 14)));
+        const res = await nativeCall({ cmd: "setKnob", knob: "ui_font_size", value: size });
+        if (res && res.ok) { broadcastState(res); pushChromeCss(); }
+        return res || { ok: false, error: "native host failed" };
+      }
       case "getSysinfo": {
         const res = await nativeCall({ cmd: "sysinfo" });
         return res && res.ok ? res : { ok: false, error: (res && res.error) || "sysinfo failed" };
@@ -1618,8 +1692,71 @@
         const delivered = await deliverOverlay(active.id, { type: "overlay", action: "glass" });
         return delivered ? { ok: true } : { ok: false, error: "no NIXFOX surface on this tab" };
       }
+      case "openAxSettings":
+        return (await nativeCall({ cmd: "openAxSettings" })) || { ok: false, error: "native host unavailable" };
       case "vimCommand":
         return await runVimCommand(message);
+      case "focusDirection":
+      case "termAppMode": {
+        const termUrl = browser.runtime.getURL("terminal/terminal.html");
+        if (!sender || sender.id !== browser.runtime.id || !sender.url || !sender.url.startsWith(termUrl)) {
+          return { ok: false, error: "not allowed" };
+        }
+        if (message.type === "termAppMode") {
+          if (!sender.tab) return { ok: false };
+          return await chromeCall("setAltPassthrough", sender.tab.id, !!message.active);
+        }
+        const dir = { h: "left", j: "down", k: "up", l: "right", left: "left", down: "down", up: "up", right: "right" }[message.dir];
+        if (!dir) return { ok: false, error: "bad direction" };
+        // chrome focusDirection tries a tiled pane first, then the sidebar/regions
+        const res = await chromeCall("focusDirection", dir);
+        if (!res || !res.target) await focusGhosttyAtEdge(dir).catch(() => {});
+        return { ok: true, target: res && res.target };
+      }
+      case "tile": {
+        // Only NIXFOX itself may drive tiling, with a strict action/argument allowlist
+        // (layouts are loaded by NAME from the stored pref; a tree is never accepted).
+        if (!sender || sender.id !== browser.runtime.id) return { ok: false, error: "not allowed" };
+        const DIRS = { h: "left", j: "down", k: "up", l: "right", left: "left", down: "down", up: "up", right: "right", v: "right", s: "down" };
+        const act = String(message.action || "");
+        const arg0 = Array.isArray(message.args) ? message.args[0] : undefined;
+        switch (act) {
+          case "split": {
+            const dir = DIRS[message.dir];
+            if (!dir) return { ok: false, error: "bad direction" };
+            if (message.url != null && (typeof message.url !== "string" || message.url.length > 2048)) {
+              return { ok: false, error: "bad url" };
+            }
+            return await runTile("split", [dir, tilePaneUrl(message.url)]);
+          }
+          case "focus":
+          case "move": {
+            const dir = DIRS[arg0];
+            if (!dir) return { ok: false, error: "bad direction" };
+            return await runTile(act, [dir]);
+          }
+          case "resize": {
+            const dir = DIRS[arg0];
+            const step = message.args && message.args[1] == null ? 0.05 : Number(message.args && message.args[1]);
+            if (!dir || !(step > 0 && step <= 0.5)) return { ok: false, error: "bad resize" };
+            return await runTile("resize", [dir, step]);
+          }
+          case "cycle":
+            return await runTile("cycle", [Number(arg0) < 0 ? -1 : 1]);
+          case "close":
+          case "zoom":
+          case "equalize":
+          case "only":
+          case "getLayout":
+            return await runTile(act, []);
+          case "saveLayout":
+          case "loadLayout":
+            if (typeof arg0 !== "string" || !/^[\w.-]{1,40}$/.test(arg0)) return { ok: false, error: "bad layout name" };
+            return await runTile(act, [arg0]);
+          default:
+            return { ok: false, error: "unknown tile action" };
+        }
+      }
       case "getMRU": {
         const active = await getActiveTab();
         if (!active) return { ok: false, error: "no active tab" };

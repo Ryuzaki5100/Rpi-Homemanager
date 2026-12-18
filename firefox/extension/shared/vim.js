@@ -157,6 +157,8 @@
   let statePayload = null;
   let contextOverride = null;
   let compItems = [];
+  let pickDir = null; // non-null: the ':' bar is the new-pane picker for this direction
+  let pickTabs = [];
   let compSelected = 0;
 
   const HOST_CSS =
@@ -240,7 +242,7 @@
       ".nf-vim-hint{position:fixed;display:inline-flex;align-items:center;justify-content:center;" +
       "padding:1px 4px;background:var(--nf-fg-bright,#ffcc00);color:var(--nf-bg,#0a0a08);" +
       "border:1px solid var(--nf-bg,#0a0a08);box-shadow:0 0 8px var(--nf-glow,rgba(255,176,0,.55));" +
-      "font:700 11px/1.2 monospace;letter-spacing:.03em;transform:translate(-50%,-50%);white-space:nowrap}" +
+      "font:700 calc(var(--nf-ui-font-size,14px) * .917)/1.2 monospace;letter-spacing:.03em;transform:translate(-50%,-50%);white-space:nowrap}" +
       ".nf-vim-hint.matched{background:var(--nf-accent,#ffbb00)}" +
       '</style><div id="layer"></div>';
     hintsEl = hintShadow.getElementById("layer");
@@ -456,6 +458,9 @@
           if (msg && msg.type === "stateChanged" && msg.payload && msg.payload.ok) {
             applyStatePayload(msg.payload);
           }
+          if (msg && msg.type === "nfToast" && msg.toast && typeof msg.toast.text === "string") {
+            showToast(msg.toast.text, !!msg.toast.error, 0, msg.toast.action);
+          }
         });
       }
     } catch (_e) {}
@@ -519,11 +524,30 @@
     renderStatusContext();
   }
 
-  function showToast(text, isError, ms) {
+  // Toast actions are a fixed allow-list; the label is data, the message is not.
+  const TOAST_ACTIONS = { openAxSettings: { type: "openAxSettings" } };
+
+  function showToast(text, isError, ms, action) {
     if (!text) return;
     ensureUi();
     if (!toastEl) return;
     toastEl.textContent = String(text);
+    toastEl.classList.toggle("has-action", false);
+    if (action && TOAST_ACTIONS[action.id]) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "nf-vim-toast-btn";
+      btn.textContent = "[" + String(action.label || "open").slice(0, 40) + "]";
+      btn.addEventListener("click", (e) => {
+        if (!e.isTrusted) return;
+        sendBackground(TOAST_ACTIONS[action.id]);
+        toastEl.classList.add("nf-vim-hidden");
+      });
+      toastEl.appendChild(document.createTextNode(" "));
+      toastEl.appendChild(btn);
+      toastEl.classList.add("has-action");
+      ms = Math.max(ms || 0, 9000);
+    }
     toastEl.classList.toggle("error", !!isError);
     toastEl.classList.remove("nf-vim-hidden");
     clearTimeout(toastTimer);
@@ -578,7 +602,55 @@
     return Object.keys(window.NIXFOX_THEMES || {});
   }
 
+  function buildPick(text) {
+    const q = String(text || "").trim();
+    const ql = q.toLowerCase();
+    const dir = pickDir;
+    const out = [];
+    const add = (label, desc, run) => out.push({ label, desc, run, value: "" });
+    const hit = (...xs) => !ql || xs.some((x) => String(x || "").toLowerCase().includes(ql));
+    if (q) add("open: " + q, "URL or search", () => tileSplit(dir, q));
+    if (hit("start page", "new tab")) add("start page", "NIXFOX start page", () => tileSplit(dir, "start"));
+    for (const t of pickTabs) {
+      if (hit(t.title, t.url)) add(String(t.title || t.url || "tab").slice(0, 60), "recent: " + String(t.url || "").slice(0, 60), () => tileSplit(dir, t.url));
+    }
+    if (hit("terminal", "xterm")) add("terminal (xterm)", "in-browser terminal", () => tileSplit(dir, "terminal"));
+    if (hit("ghostty")) {
+      add("Ghostty", "tile with Ghostty", () =>
+        sendBackground({ type: "runCommand", id: dir === "down" ? "terminal-bottom" : "terminal-side" }));
+    }
+    return out.slice(0, 10);
+  }
+
+  function tileSplit(dir, url) {
+    sendBackground({ type: "tile", action: "split", dir, url }).then((r) => {
+      if (r && r.ok === false) showToast(r.error || "split failed", true);
+    });
+  }
+
+  function tileDo(action, args) {
+    sendBackground({ type: "tile", action, args: args || [] }).then((r) => {
+      if (r && r.ok === false) showToast(r.error || "tiling failed", true);
+    });
+  }
+
+  function openPicker(dir) {
+    pickDir = dir;
+    pickTabs = [];
+    openCommandBar("");
+    const prompt = rootEl && rootEl.querySelector(".nf-vim-prompt");
+    if (prompt) prompt.textContent = (dir === "down" ? "split↓" : "split→") + " ";
+    renderCompletions();
+    sendBackground({ type: "getMRU" }).then((r) => {
+      if (pickDir && r && r.ok && Array.isArray(r.tabs)) {
+        pickTabs = r.tabs.slice(0, 8);
+        renderCompletions();
+      }
+    });
+  }
+
   function buildCompletions(text) {
+    if (pickDir) return buildPick(text);
     const raw = String(text || "");
     const trimmed = raw.trim();
     const parts = trimmed.split(/\s+/).filter(Boolean);
@@ -720,6 +792,12 @@
     }
     if (e.key === "Enter") {
       consume(e);
+      if (pickDir) {
+        const item = compItems[compSelected] || compItems[0];
+        closeCommandBar();
+        if (item && item.run) item.run();
+        return;
+      }
       const line = cmdInputEl.value.trim();
       if (!line) {
         closeCommandBar();
@@ -763,6 +841,11 @@
   function closeCommandBar() {
     if (!commandOpen) return;
     commandOpen = false;
+    if (pickDir) {
+      pickDir = null;
+      const prompt = rootEl && rootEl.querySelector(".nf-vim-prompt");
+      if (prompt) prompt.textContent = ":";
+    }
     if (cmdWrapEl) cmdWrapEl.classList.add("nf-vim-hidden");
     if (cmdInputEl) {
       const val = cmdInputEl.value;
@@ -788,7 +871,7 @@
     const res = await sendBackground({ type: "vimCommand", line });
     if (res && res.ok) {
       closeCommandBar();
-      if (res.notice) showToast(res.notice, false);
+      if (res.notice) showToast(res.notice, false, 0, res.noticeAction);
       return;
     }
     const err = (res && res.error) || "command failed";
@@ -852,7 +935,7 @@
     if (/^\s*open\s*$/.test(String(line || ""))) return addressPrompt();
     const res = sendBackground({ type: "vimCommand", line });
     res.then((r) => {
-      if (r && r.ok && r.notice) showToast(r.notice, false);
+      if (r && r.ok && r.notice) showToast(r.notice, false, 0, r.noticeAction);
       else if (r && !r.ok) showToast((r && r.error) || "command failed", true);
     });
     return res;
@@ -2133,28 +2216,62 @@
   const WHICH_KEY_MS = 400;
 
   const LEADER = [
-    { key: "e", desc: "toggle sidebar (keep focus)", run: () => toggleSidebar() },
-    { key: "h", desc: "focus sidebar (open + focus)", run: () => focusSidebar() },
+    { key: "e", desc: "toggle sidebar", run: () => toggleSidebar() },
+    { key: "h", desc: "focus sidebar", run: () => focusSidebar() },
     { key: " ", desc: "command palette", run: () => openPalette() },
-    { key: "T", desc: "embedded terminal tab", run: () => openTerminalTab() },
-    { key: "t", desc: "terminal (default: Ghostty nvim / in-browser, toggles)", run: () => sendBackground({ type: "runCommand", id: "terminal-default" }) },
+    { key: "T", desc: "terminal tab", run: () => openTerminalTab() },
+    { key: "t", desc: "terminal (default)", run: () => sendBackground({ type: "runCommand", id: "terminal-default" }) },
     { key: "p", desc: "command palette", run: () => openPalette() },
-    { key: "o", desc: "open URL (address prompt); O edits current URL", run: () => addressPrompt() },
-    { key: "s", desc: "split (side by side)", run: () => runCommandLine("split") },
-    { key: "v", desc: "vsplit (top/bottom)", run: () => runCommandLine("vsplit") },
+    { key: "o", desc: "open URL · O edits URL", run: () => addressPrompt() },
+    { key: "s", desc: "split below (pick)", run: () => openPicker("down") },
+    { key: "v", desc: "split right (pick)", run: () => openPicker("right") },
+    { key: "w", desc: "window / pane keys", run: () => startCtrlW() },
   ];
 
-  function showWhichKey() {
-    if (!leaderPending) return;
+  // Ctrl-w (nvim style) pane keys; trusted normal-mode events only.
+  const CTRLW = [
+    { key: "v", desc: "split right (pick)", run: () => openPicker("right") },
+    { key: "s", desc: "split below (pick)", run: () => openPicker("down") },
+    { key: "q", desc: "close pane", run: () => tileDo("close") },
+    { key: "o", desc: "zoom pane toggle", run: () => tileDo("zoom") },
+    { key: "=", desc: "equalize panes", run: () => tileDo("equalize") },
+    { key: "H", desc: "move pane left", run: () => tileDo("move", ["left"]) },
+    { key: "J", desc: "move pane down", run: () => tileDo("move", ["down"]) },
+    { key: "K", desc: "move pane up", run: () => tileDo("move", ["up"]) },
+    { key: "L", desc: "move pane right", run: () => tileDo("move", ["right"]) },
+    { key: "h", desc: "focus left", run: () => tileDo("focus", ["left"]) },
+    { key: "j", desc: "focus down", run: () => tileDo("focus", ["down"]) },
+    { key: "k", desc: "focus up", run: () => tileDo("focus", ["up"]) },
+    { key: "l", desc: "focus right", run: () => tileDo("focus", ["right"]) },
+    { key: "w", desc: "next pane", run: () => cyclePane(1) },
+    { key: "W", desc: "previous pane", run: () => cyclePane(-1) },
+  ];
+  let ctrlWPending = false;
+
+  function cyclePane(step) {
+    tileDo("cycle", [step]);
+  }
+
+  function startCtrlW() {
+    clearPrefixes();
+    ctrlWPending = true;
+    clearTimeout(whichKeyTimer);
+    whichKeyTimer = setTimeout(() => showWhichKey(CTRLW, "<C-w>"), WHICH_KEY_MS);
+  }
+
+  function showWhichKey(list, title) {
+    if (!leaderPending && !ctrlWPending) return;
     ensureUi();
     if (!whichKeyEl) return;
+    list = list || LEADER;
+    title = title || "<leader>";
     whichKeyEl.innerHTML =
-      '<div class="nf-vim-wk-title">&lt;leader&gt;</div>' +
-      LEADER.map(
+      '<div class="nf-vim-wk-title">' + title.replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</div>" +
+      list.map(
         (l) =>
           '<div class="nf-vim-wk-row"><b>' +
           (l.key === " " ? "SPC" : l.key) +
-          "</b><span>" +
+          '</b><span title="' + l.desc + '">' +
           l.desc +
           "</span></div>"
       ).join("");
@@ -2170,6 +2287,7 @@
     pendingGAt = 0;
     pendingPrefix = "";
     leaderPending = false;
+    ctrlWPending = false;
     clearTimeout(leaderTimer);
     hideWhichKey();
   }
@@ -2203,7 +2321,30 @@
       return;
     }
 
+    if (ctrlWPending) {
+      if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") return;
+      let k = key;
+      if (e.ctrlKey && key.toLowerCase() === "w") k = e.shiftKey ? "W" : "w"; // C-w C-w cycles
+      clearPrefixes();
+      if (key === "Escape") {
+        consume(e);
+        return;
+      }
+      const hit = CTRLW.find((l) => l.key === k);
+      if (hit) {
+        consume(e);
+        hit.run();
+        return;
+      }
+      if (e.ctrlKey) return;
+    }
+
     if (e.ctrlKey) {
+      if (!e.shiftKey && key && key.toLowerCase() === "w") {
+        consume(e);
+        startCtrlW();
+        return;
+      }
       if (!e.shiftKey && key && key.toLowerCase() === "p") {
         consume(e);
         clearPrefixes();
@@ -2317,8 +2458,8 @@
       leaderPending = true;
       clearTimeout(leaderTimer);
       clearTimeout(whichKeyTimer);
-      whichKeyTimer = setTimeout(showWhichKey, WHICH_KEY_MS);
-      leaderTimer = setTimeout(clearPrefixes, 3000);
+      whichKeyTimer = setTimeout(() => showWhichKey(LEADER, "<leader>"), WHICH_KEY_MS);
+      // no auto-hide: like nvim which-key, the state ends only on a key or a click
       return;
     }
 
@@ -2576,6 +2717,7 @@
       "mousedown",
       (e) => {
         if (!e.isTrusted) return;
+        if (leaderPending || ctrlWPending) clearPrefixes();
         if (visualState) exitVisual(false);
         if (inputNormalEl) {
           const t = e.target;

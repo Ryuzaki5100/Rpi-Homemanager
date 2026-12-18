@@ -76,7 +76,7 @@ def test_three_panes_render(start):
     ) == ["fetch", "github", "matrix"]
     cols = d.execute_script(
         "return getComputedStyle(document.getElementById('panes')).gridTemplateColumns.split(' ').length")
-    assert cols == 3
+    assert cols == 2  # default layout is `split`
     assert not errs(d), errs(d)
 
 
@@ -497,3 +497,76 @@ def test_github_cli_rejects_bad_login_and_uses_state_dir(tmp_path):
     assert data["ok"] is False and "invalid" in data["error"]
     # the failure is cached under the isolated state dir, nowhere else
     assert (tmp_path / "github-fail.json").exists()
+
+
+def test_split_layout_is_default_fetch_right_matrix_over_github(start):
+    d = start
+    assert d.execute_script("return document.getElementById('panes').dataset.layout") == "split"
+    r = d.execute_script("""
+      const b = (n) => document.querySelector('[data-pane=' + n + ']').getBoundingClientRect();
+      const f = b('fetch'), m = b('matrix'), g = b('github');
+      return {
+        fetchRight: f.left >= m.right - 1 && f.left >= g.right - 1,
+        fetchFull: Math.abs(f.height - (g.bottom - m.top)) < 3,
+        matrixOverGithub: m.bottom <= g.top + 1 && Math.abs(m.left - g.left) < 2,
+        equalCols: Math.abs(f.width - m.width) < 3,
+      };""")
+    assert all(r.values()), r
+    # matrix canvas sized to its new box
+    cw = d.execute_script("""
+      const c = document.getElementById('matrix'); const p = c.getBoundingClientRect();
+      return [c.width > 0, Math.abs(c.clientWidth - p.width) < 2];""")
+    assert cw == [True, True]
+
+
+def test_fetch_pane_renders_fastfetch_html_and_rejects_unsafe(start):
+    d = start
+    ok = d.execute_script("""
+      return window.__nfStart.showFastfetch('<span style="color:#ff0000;font-weight:bold">LOGO</span>  info &lt;x&gt;\\nrow2');""")
+    assert ok is True
+    r = d.execute_script("""
+      const pre = document.getElementById('fetch-ff');
+      return [pre.hidden, pre.querySelector('span').style.color, pre.textContent.includes('info <x>'),
+              getComputedStyle(document.querySelector('.fetch')).display];""")
+    assert r == [False, "rgb(255, 0, 0)", True, "none"], r
+    assert d.execute_script("return window.__nfStart.showFastfetch('<img src=x onerror=1>')") is False
+    d.save_screenshot("/private/tmp/claude-501/s/316825941831/scratchpad/start2.png")
+
+
+def _ctl():
+    import importlib.util
+    import pathlib
+    spec = importlib.util.spec_from_file_location(
+        "nixfox_ctl_ff", pathlib.Path(__file__).resolve().parents[2] / "scripts" / "nixfox_ctl.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_ansi_to_html_colours_escape_and_cursor_emulation():
+    ctl = _ctl()
+    html, cols, rows = ctl.ansi_to_html(
+        "\x1b[1m\x1b[32mLOGO\x1b[m\n\x1b[38;5;196mR\x1b[38;2;1;2;3mT\x1b[0m <b>&\x1b[?25l")
+    assert '<span style="color:#4e9a06;font-weight:bold">LOGO</span>' in html
+    assert 'color:#ff0000' in html and 'color:#010203' in html
+    assert "&lt;b&gt;&amp;" in html and "\x1b" not in html
+    assert rows == 2
+    # logo drawn first, then cursor up + forward places info beside it
+    html, cols, rows = ctl.ansi_to_html("AAAA\nBBBB\x1b[1A\x1b[2Cinfo")
+    assert html.split("\n") == ["AAAA  info", "BBBB"], html
+    assert (cols, rows) == (10, 2)
+
+
+def test_fastfetch_native_command_uses_override_and_caches(tmp_path, monkeypatch):
+    ctl = _ctl()
+    fake = tmp_path / "fastfetch"
+    fake.write_text("#!/bin/sh\nprintf '\\033[31m@@\\033[m  host\\n'\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("NIXFOX_FASTFETCH_BIN", str(fake))
+    monkeypatch.setenv("NIXFOX_STATE_DIR", str(tmp_path / "state"))
+    res = ctl.native_handle({"cmd": "fastfetch"})
+    assert res["ok"] and "@@" in res["html"] and "color:#cc0000" in res["html"], res
+    fake.write_text("#!/bin/sh\nexit 1\n")
+    assert ctl.native_handle({"cmd": "fastfetch"}).get("cached") is True
+    monkeypatch.setenv("NIXFOX_FASTFETCH_BIN", str(tmp_path / "missing"))
+    assert ctl.native_handle({"cmd": "fastfetch"})["ok"] is False

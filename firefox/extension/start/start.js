@@ -7,7 +7,7 @@
  * by browser.storage.local key `nixfoxStart`. Expected shape (all optional):
  *   {
  *     boot:   { enabled: true, minMs: 3000 },
- *     layout: "three-columns" | "left-stack" | "top-wide",
+ *     layout: "split" | "three-columns" | "left-stack" | "top-wide",
  *     panes:  ["fetch", "github", "matrix"],   // order = slot order; omit to hide
  *     github: { user: "", enabled: true },     // user "" = whoever `gh` is logged in as
  *     matrix: { speed: 1, density: 1, charset: "katakana" | "binary" | "ascii" },
@@ -22,13 +22,13 @@
 
   const DEFAULTS = {
     boot: { enabled: true, minMs: 3000 },
-    layout: "three-columns",
+    layout: "split",
     panes: ["fetch", "github", "matrix"],
     github: { user: "", enabled: true },
     matrix: { speed: 1, density: 1, charset: "katakana" },
     saver: { enabled: true, idleMinutes: 5, scene: "random" },
   };
-  const LAYOUTS = ["three-columns", "left-stack", "top-wide"];
+  const LAYOUTS = ["split", "three-columns", "left-stack", "top-wide"];
   const reducedMotion = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   let cfg = DEFAULTS;
@@ -244,6 +244,46 @@
       rows.dataset.sig = html;
       rows.innerHTML = html;
     }
+  }
+
+  // Real fastfetch output (HTML built by the native host). Only escaped text and
+  // colour/bold spans are accepted; anything else falls back to the ASCII view.
+  const FF_SAFE = /^(?:[^<>]|<span style="(?:color:#[0-9a-f]{6};?|background:#[0-9a-f]{6};?|font-weight:bold;?)+">|<\/span>)*$/;
+  let ffHtml = "";
+
+  function fitFastfetch() {
+    const pre = $("#fetch-ff");
+    const body = pre && pre.parentElement;
+    if (!pre || pre.hidden || !body) return;
+    pre.style.fontSize = "10px";
+    const w = pre.scrollWidth || 1;
+    const h = pre.scrollHeight || 1;
+    const cs = getComputedStyle(body);
+    const aw = body.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const ah = body.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const scale = Math.min(aw / w, ah / h);
+    if (scale > 0 && isFinite(scale)) pre.style.fontSize = Math.max(5, Math.min(20, 10 * scale * 0.98)).toFixed(2) + "px";
+  }
+
+  function showFastfetch(html) {
+    const pre = $("#fetch-ff");
+    const body = pre && pre.parentElement;
+    if (!pre || typeof html !== "string" || !html || !FF_SAFE.test(html)) return false;
+    ffHtml = html;
+    pre.innerHTML = html;
+    pre.hidden = false;
+    if (body) body.classList.add("has-ff");
+    fitFastfetch();
+    if (window.ResizeObserver && !pre.dataset.ro) {
+      pre.dataset.ro = "1";
+      new ResizeObserver(fitFastfetch).observe(body);
+    }
+    return true;
+  }
+
+  async function loadFastfetch() {
+    const res = await native({ cmd: "fastfetch" });
+    if (res && res.ok) showFastfetch(res.html);
   }
 
   async function loadSysinfo() {
@@ -618,11 +658,12 @@
     const n = Math.max(1, cfg.panes.length);
     // Fewer than three panes always fall back to equal columns.
     panes.dataset.layout = cfg.panes.length === 3 ? cfg.layout : "three-columns";
+    const named = panes.dataset.layout === "split"; // split places panes by name, not slot
     panes.style.setProperty("--nf-panes", String(n));
     document.querySelectorAll(".pane").forEach((p) => {
       const idx = cfg.panes.indexOf(p.dataset.pane);
       p.hidden = idx < 0;
-      if (idx >= 0) p.style.gridArea = "s" + (idx + 1);
+      p.style.gridArea = idx >= 0 && !named ? "s" + (idx + 1) : "";
     });
   }
 
@@ -664,6 +705,7 @@
       browserInfo = i;
     });
     const sysP = loadSysinfo();
+    loadFastfetch();
     loadGithub();
 
     if (await bootDecision) {
@@ -691,6 +733,6 @@
     }
   }
 
-  window.__nfStart = { renderGithub, renderFetch }; // test hooks
+  window.__nfStart = { renderGithub, renderFetch, showFastfetch }; // test hooks
   boot();
 })();

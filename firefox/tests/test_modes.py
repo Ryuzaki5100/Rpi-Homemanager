@@ -267,6 +267,91 @@ def test_which_key_popup(inputs):
         "return arguments[0].getElementById('nf-vim-whichkey').classList.contains('nf-vim-hidden')")
 
 
+def _wait(pred, timeout=6):
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            if pred():
+                return True
+        except Exception:
+            pass
+        time.sleep(0.1)
+    return False
+
+
+def test_which_key_cells_never_overlap(inputs):
+    d = inputs
+    focus_page(d)
+    for width in (1000, 520):
+        d.set_window_size(width, 700)
+        keys(d, " ")
+        time.sleep(0.7)
+        res = vim_js(d, """
+          const rows = [...arguments[0].querySelectorAll('#nf-vim-whichkey .nf-vim-wk-row')];
+          const rects = rows.map(r => r.getBoundingClientRect());
+          let overlap = 0, escaped = 0;
+          for (let i = 0; i < rows.length; i++) {
+            for (let j = i + 1; j < rows.length; j++) {
+              const a = rects[i], b = rects[j];
+              if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) overlap++;
+            }
+            const sp = rows[i].querySelector('span').getBoundingClientRect();
+            if (sp.right > rects[i].right + 0.5 || sp.left < rects[i].left - 0.5) escaped++;
+          }
+          const w = arguments[0].getElementById('nf-vim-whichkey').getBoundingClientRect();
+          return {n: rows.length, overlap, escaped, inView: w.left >= 0 && w.right <= window.innerWidth};""")
+        assert res["n"] >= 8 and res["overlap"] == 0 and res["escaped"] == 0 and res["inView"], (width, res)
+        if width == 1000:
+            d.save_screenshot("/private/tmp/claude-501/s/316825941831/scratchpad/whichkey2.png")
+        keys(d, Keys.ESCAPE)
+        time.sleep(0.2)
+    d.set_window_size(1000, 700)
+
+
+def test_ui_font_size_var_scales_ui_not_page(inputs):
+    d = inputs
+    sizes = lambda: vim_js(d, """
+      return [parseFloat(getComputedStyle(arguments[0].getElementById('nf-vim-statusbar')).fontSize),
+              parseFloat(getComputedStyle(document.body).fontSize)];""")
+    base_ui, base_page = sizes()
+    d.execute_script("document.documentElement.style.setProperty('--nf-ui-font-size', '20px')")
+    big_ui, big_page = sizes()
+    d.execute_script("document.documentElement.style.removeProperty('--nf-ui-font-size')")
+    assert big_ui > base_ui * 1.3, (base_ui, big_ui)
+    assert big_page == base_page
+
+
+def test_ui_font_size_slider_live_update(inputs):
+    d = inputs
+    focus_page(d)
+    cur = lambda: d.execute_script("return getComputedStyle(document.documentElement).getPropertyValue('--nf-ui-font-size').trim()")
+    before = int(float((cur() or "14px")[:-2]))
+    keys(d, "g", "C")
+    assert _wait(lambda: ov_js(d, "return !arguments[0].querySelector('.nf-glass-panel').classList.contains('nf-hidden')")), "glass panel closed"
+    rng = ov_find(d, "[data-nf-font-range]")
+    rng.send_keys(Keys.ARROW_RIGHT if before < 20 else Keys.ARROW_LEFT)
+    want = before + (1 if before < 20 else -1)
+    assert _wait(lambda: cur() == f"{want}px"), (before, cur())
+    assert ov_js(d, "return arguments[0].querySelector('[data-nf-font-value]').textContent") == f"{want}px"
+    # restore
+    rng.send_keys(Keys.ARROW_LEFT if before < 20 else Keys.ARROW_RIGHT)
+    _wait(lambda: cur() == f"{before}px")
+    keys(d, Keys.ESCAPE)
+
+
+def test_ui_font_size_knob_clamps():
+    import importlib.util, pathlib
+    spec = importlib.util.spec_from_file_location(
+        "nixfox_ctl_fs", pathlib.Path(__file__).resolve().parents[2] / "scripts" / "nixfox_ctl.py")
+    ctl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ctl)
+    st = ctl.builtin_defaults()
+    assert st["knobs"]["ui_font_size"] == 14
+    assert ctl.coerce_knob(st, "ui_font_size", 99)["knobs"]["ui_font_size"] == 20
+    assert ctl.coerce_knob(st, "ui-font-size", 3)["knobs"]["ui_font_size"] == 11
+    assert "--nf-ui-font-size: 18px;" in ctl.knobs_css(ctl.coerce_knob(st, "ui_font_size", 18)["knobs"])
+
+
 # ---- passthrough -----------------------------------------------------------
 
 def test_passthrough_toggle(inputs):
@@ -398,3 +483,21 @@ def test_j_then_click_elsewhere_keeps_j(inputs):
     time.sleep(0.4)
     assert el.get_attribute("value") == "j"
     assert ta.get_attribute("value") == ""
+
+
+def test_which_key_never_times_out_then_runs_key(inputs):
+    d = inputs
+    focus_page(d)
+    was = chrome_js(d, "return SidebarController.isOpen")
+    keys(d, " ")
+    time.sleep(3.3)
+    assert vim_js(d, "var w=arguments[0].getElementById('nf-vim-whichkey');return !w.classList.contains('nf-vim-hidden')")
+    keys(d, "e")
+    assert _wait(lambda: chrome_js(d, "return SidebarController.isOpen") != was)
+    assert vim_js(d, "return arguments[0].getElementById('nf-vim-whichkey').classList.contains('nf-vim-hidden')")
+    chrome_js(d, "SidebarController.toggle && SidebarController.isOpen !== arguments[0] && SidebarController.toggle()", was)
+
+
+def chrome_js(d, script, *args):
+    with d.context(d.CONTEXT_CHROME):
+        return d.execute_script(script, *args)

@@ -22,7 +22,7 @@
   font-weight: var(--nf-font-weight, 500) !important;
   color: var(--nf-fg, #ffb000) !important;
   line-height: 1.35 !important;
-  font-size: 14px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.167) !important;
   text-align: left !important;
   -webkit-font-smoothing: antialiased !important;
 }
@@ -54,7 +54,7 @@
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-top: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-dim, #996600) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   line-height: 1 !important;
   letter-spacing: 0.06em !important;
   text-transform: none !important;
@@ -72,7 +72,7 @@
   padding: 0 14px !important;
   background: var(--nf-accent, #ffbb00) !important;
   color: var(--nf-bg, #0a0a08) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   font-weight: 700 !important;
   letter-spacing: 0.14em !important;
   text-transform: uppercase !important;
@@ -113,7 +113,7 @@
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
   color: var(--nf-fg, #ffb000) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   letter-spacing: 0.02em !important;
   text-transform: none !important;
 }
@@ -125,7 +125,7 @@
   padding: 0 12px !important;
   white-space: nowrap !important;
   color: var(--nf-fg-dim, #996600) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   letter-spacing: 0.03em !important;
 }
 #nf-root .nf-vim-st-right b {
@@ -163,17 +163,17 @@
 #nf-root[data-nixfox-surface="sidebar"] .nf-vim-mode {
   min-width: 68px !important;
   padding: 0 9px !important;
-  font-size: 10px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important;
   letter-spacing: 0.1em !important;
 }
 #nf-root[data-nixfox-surface="sidebar"] .nf-vim-st-context {
   padding: 0 6px !important;
-  font-size: 10px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important;
 }
 #nf-root[data-nixfox-surface="sidebar"] .nf-vim-st-right {
   padding: 0 8px !important;
   gap: 6px !important;
-  font-size: 10px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important;
 }
 #nf-root[data-nixfox-surface="sidebar"] .nf-vim-st-theme::before {
   content: "" !important;
@@ -225,7 +225,7 @@
 #nf-root .nf-vim-prompt {
   color: var(--nf-accent, #ffbb00) !important;
   font-weight: 700 !important;
-  font-size: 16px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.333) !important;
   text-shadow: 0 0 calc(var(--nf-bloom, 0.45) * 6px) var(--nf-glow, rgba(255, 176, 0, 0.55)) !important;
 }
 #nf-root .nf-vim-cmdinput {
@@ -240,12 +240,12 @@
   color: var(--nf-fg-bright, #ffcc00) !important;
   caret-color: var(--nf-fg-bright, #ffcc00) !important;
   font: inherit !important;
-  font-size: 15px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.25) !important;
   box-shadow: none !important;
 }
 #nf-root .nf-vim-cmdstatus {
   color: var(--nf-fg-dim, #996600) !important;
-  font-size: 10px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important;
   white-space: nowrap !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
@@ -270,7 +270,7 @@
   gap: 10px !important;
   padding: 1px 4px !important;
   color: var(--nf-fg-dim, #996600) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   white-space: nowrap !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
@@ -307,7 +307,7 @@
   color: var(--nf-bg, #0a0a08) !important;
   border: 1px solid var(--nf-bg, #0a0a08) !important;
   box-shadow: 0 0 8px var(--nf-glow, rgba(255, 176, 0, 0.55)) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   font-weight: 700 !important;
   letter-spacing: 0.03em !important;
   line-height: 1.2 !important;
@@ -330,10 +330,17 @@
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) 94%, transparent) !important;
   border: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-bright, #ffcc00) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   box-shadow: 0 0 14px var(--nf-glow, rgba(255, 176, 0, 0.55)) !important;
   white-space: pre-wrap !important;
   pointer-events: none !important;
+}
+#nf-root .nf-vim-toast.has-action { pointer-events: auto !important; }
+#nf-root .nf-vim-toast-btn {
+  all: unset !important;
+  cursor: pointer !important;
+  color: var(--nf-accent, #ffbb00) !important;
+  text-decoration: underline !important;
 }
 #nf-root .nf-vim-toast.error {
   color: var(--nf-error, #ff8a8a) !important;
@@ -351,7 +358,7 @@
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) 94%, transparent) !important;
   border: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-bright, #ffcc00) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   box-shadow: 0 0 14px var(--nf-glow, rgba(255, 176, 0, 0.55)) !important;
   pointer-events: none !important;
 }
@@ -463,8 +470,12 @@
 #nf-root .nf-vim-whichkey {
   right: 50% !important;
   transform: translateX(50%) !important;
-  min-width: 300px !important;
-  max-width: min(640px, 90vw) !important;
+  width: min(90vw, 760px) !important;
+  min-width: 0 !important;
+  max-width: min(90vw, 900px) !important;
+  max-height: 60vh !important;
+  overflow-y: auto !important;
+  box-sizing: border-box !important;
   padding: 0 !important;
   border-radius: 10px !important;
   border: 1px solid var(--nf-accent, #ffbb00) !important;
@@ -473,10 +484,9 @@
     0 6px 24px rgba(0, 0, 0, 0.7),
     0 0 calc(var(--nf-bloom, 0.45) * 14px) var(--nf-glow, rgba(255, 176, 0, 0.55)) !important;
   display: grid !important;
-  grid-template-columns: repeat(2, minmax(150px, 1fr)) !important;
-  column-gap: 18px !important;
+  grid-template-columns: repeat(auto-fill, minmax(34ch, 1fr)) !important;
+  column-gap: 14px !important;
   row-gap: 1px !important;
-  overflow: hidden !important;
 }
 #nf-root .nf-vim-whichkey.nf-vim-hidden {
   display: none !important;
@@ -498,13 +508,22 @@
   gap: 6px !important;
   padding: 1px 12px !important;
   white-space: nowrap !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
   color: var(--nf-fg, #ffb000) !important;
+}
+#nf-root .nf-vim-wk-row > span {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
 }
 #nf-root .nf-vim-wk-row:last-child {
   margin-bottom: 6px !important;
 }
 #nf-root .nf-vim-wk-row b {
-  min-width: 36px !important;
+  flex: 0 0 auto !important;
+  width: 5.5ch !important;
   text-align: right !important;
   color: var(--nf-accent, #ffbb00) !important;
   font-weight: 700 !important;

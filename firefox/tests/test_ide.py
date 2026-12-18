@@ -353,3 +353,11 @@ def test_insert_shot(idepage):
     d.execute_script("document.getElementById('in').focus()")
     assert wait(lambda: vim_js(d, "return arguments[0].getElementById('nf-vim-mode').textContent") == "INSERT")
     shot(d, "ide2-insert")
+
+
+def test_traffic_light_strip_geometry():
+    """Headless draws no native buttons: assert the CSS geometry instead."""
+    import pathlib
+    css = (pathlib.Path(__file__).resolve().parents[1] / "chrome.css").read_text()
+    assert "translateY(24px)" not in css and "translateY(1px)" not in css
+    assert "margin-inline: 12px 0" in css and "padding-inline-start: 84px" in css

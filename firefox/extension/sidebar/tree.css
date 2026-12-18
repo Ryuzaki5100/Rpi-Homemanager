@@ -22,7 +22,7 @@ body {
   color: var(--nf-fg, #ffb000);
   font-family: var(--nf-mono);
   font-weight: var(--nf-weight);
-  font-size: 12.5px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.042);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -79,7 +79,7 @@ body::after {
   letter-spacing: 0.14em;
   color: var(--nf-accent, #ffbb00);
   text-shadow: 0 0 calc(var(--nf-bloom, 0.45) * 8px) var(--nf-glow, rgba(255, 176, 0, 0.55));
-  font-size: 13px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.083);
 }
 
 .brand-glyph {
@@ -87,7 +87,7 @@ body::after {
 }
 
 .brand-cursor {
-  font-size: 11px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917);
   color: var(--nf-accent, #ffbb00);
   animation: sb-blink 1.15s steps(1) infinite;
 }
@@ -101,14 +101,14 @@ body::after {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833);
   color: var(--nf-fg-muted, #805500);
   letter-spacing: 0.08em;
 }
 
 .sb-throbber {
   color: var(--nf-fg-bright, #ffcc00);
-  font-size: 13px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.083);
   text-shadow: 0 0 calc(var(--nf-bloom, 0.45) * 8px) var(--nf-glow, rgba(255, 176, 0, 0.55));
 }
 
@@ -136,7 +136,7 @@ body::after {
   border: 1px solid var(--nf-border, #805500);
   color: var(--nf-fg, #ffb000);
   font-family: var(--nf-mono);
-  font-size: 11px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917);
   padding: 2px 8px;
   cursor: pointer;
   letter-spacing: 0.06em;
@@ -153,7 +153,7 @@ body::after {
 
 .sb-count {
   color: var(--nf-fg-muted, #805500);
-  font-size: 10.5px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.875);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -180,7 +180,7 @@ body::after {
   outline: 0;
   color: var(--nf-fg-bright, #ffcc00);
   font-family: var(--nf-mono);
-  font-size: 12.5px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.042);
   caret-color: var(--nf-fg-bright, #ffcc00);
   padding: 1px 0;
 }
@@ -196,7 +196,7 @@ body::after {
   color: var(--nf-fg-muted, #805500);
   cursor: pointer;
   font-family: var(--nf-mono);
-  font-size: 14px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.167);
   padding: 0 3px;
   line-height: 1;
   visibility: hidden;
@@ -237,7 +237,7 @@ body::after {
   gap: 6px;
   padding: 9px 9px 3px 9px;
   color: var(--nf-fg-muted, #805500);
-  font-size: 10px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   user-select: none;
@@ -323,7 +323,7 @@ body::after {
   width: 1.1em;
   text-align: center;
   color: var(--nf-accent-alt, #ff8800);
-  font-size: 11px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917);
   cursor: pointer;
 }
 
@@ -335,7 +335,7 @@ body::after {
   flex: 0 0 auto;
   color: var(--nf-fg-muted, #805500);
   white-space: pre;
-  font-size: 11px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917);
   pointer-events: none;
 }
 
@@ -352,7 +352,7 @@ body::after {
   align-items: center;
   justify-content: center;
   color: var(--nf-fg-dim, #996600);
-  font-size: 11px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917);
   font-weight: bold;
   overflow: hidden;
 }
@@ -387,7 +387,7 @@ body::after {
 .row-audio {
   flex: 0 0 auto;
   color: var(--nf-accent-alt, #ff8800);
-  font-size: 10px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833);
 }
 
 .sb-row.active .row-audio {
@@ -406,7 +406,7 @@ body::after {
   border: 0;
   color: var(--nf-fg-muted, #805500);
   font-family: var(--nf-mono);
-  font-size: 13px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.083);
   line-height: 1;
   padding: 0 3px;
   cursor: pointer;
@@ -425,12 +425,12 @@ body::after {
 .sb-empty {
   padding: 14px 12px;
   color: var(--nf-fg-muted, #805500);
-  font-size: 11.5px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.958);
 }
 
 .other-window-row {
   color: var(--nf-fg-dim, #996600);
-  font-size: 12px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1);
   padding-left: 14px;
 }
 
@@ -457,7 +457,7 @@ body::after {
 
 .sb-mru-hud .mru-title {
   padding: 0 10px 4px 10px;
-  font-size: 10px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833);
   letter-spacing: 0.12em;
   color: var(--nf-accent, #ffbb00);
   text-transform: uppercase;
@@ -468,7 +468,7 @@ body::after {
   gap: 6px;
   padding: 3px 10px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1);
   white-space: nowrap;
 }
 
@@ -497,7 +497,7 @@ body::after {
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent);
   border-top: 1px solid var(--nf-border, #805500);
   color: var(--nf-fg-muted, #805500);
-  font-size: 10px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833);
   letter-spacing: 0.02em;
   user-select: none;
 }
@@ -528,7 +528,7 @@ body::after {
   display: none;
 }
 .sb-marks .mk {
-  font-size: 11px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917);
   line-height: 1;
 }
 .mk-load {

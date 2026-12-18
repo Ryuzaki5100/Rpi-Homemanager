@@ -3,7 +3,7 @@
 @import url("font.css");
 
 :root {
-  --nf-vim-statusbar-h: 24px;
+  --nf-vim-statusbar-h: calc(var(--nf-ui-font-size, 14px) * 1.75);
 }
 
 /* Extension pages hide their content until boot.js/page scripts hydrate the

@@ -31,6 +31,7 @@ import select
 import shutil
 import signal
 import socket
+import secrets
 import struct
 import subprocess
 import sys
@@ -80,6 +81,7 @@ KNOBS = {
     "transparency": ("bool", 0, 1),
     "transparency_level": ("int", 0, 100),
     "text_tint": ("float", 0.0, 1.0),
+    "ui_font_size": ("int", 11, 20),
 }
 
 TRUE = {"1", "true", "on", "yes", "enable", "enabled"}
@@ -147,6 +149,7 @@ def builtin_defaults() -> dict:
             "transparency": True,
             "transparency_level": 30,
             "text_tint": 0.6,
+            "ui_font_size": 14,
             "preset": "standard",
         },
     }
@@ -380,8 +383,13 @@ def knobs_css(knobs: dict) -> str:
         text_tint = min(max(float(knobs.get("text_tint", 0.6)), 0.0), 1.0)
     except (TypeError, ValueError):
         text_tint = 0.6
+    try:
+        ui_font = min(max(int(float(knobs.get("ui_font_size", 14))), 11), 20)
+    except (TypeError, ValueError):
+        ui_font = 14
     return "\n".join(
         [
+            f"  --nf-ui-font-size: {ui_font}px;",
             f"  --nf-scanlines: {scan:.2f};",
             f"  --nf-bloom: {bloom:.2f};",
             f"  --nf-vignette: {vig:.2f};",
@@ -784,6 +792,244 @@ def _sysinfo_static(system: str) -> dict:
     return _SYSINFO_STATIC
 
 
+# ---------------------------------------------------------------------------
+# fastfetch: real output rendered to HTML for the start page
+# ---------------------------------------------------------------------------
+
+_ANSI16 = [
+    "#000000", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf",
+    "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
+]
+_ANSI_RE = re.compile(r"\x1b\[([0-9;:?<=>]*)([ -/]*)([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[78=>]|\x1b[()][A-Za-z0-9]")
+
+
+def _xterm256(n: int) -> str:
+    if n < 16:
+        return _ANSI16[n]
+    if n >= 232:
+        v = 8 + (n - 232) * 10
+        return "#%02x%02x%02x" % (v, v, v)
+    n -= 16
+    lv = [0, 95, 135, 175, 215, 255]
+    return "#%02x%02x%02x" % (lv[n // 36], lv[(n // 6) % 6], lv[n % 6])
+
+
+def _sgr_apply(style: dict, params: str) -> None:
+    nums = [int(p) if p.isdigit() else 0 for p in re.split(r"[;:]", params)] if params else [0]
+    i = 0
+    while i < len(nums):
+        n = nums[i]
+        if n == 0:
+            style.clear()
+        elif n == 1:
+            style["bold"] = True
+        elif n == 22:
+            style.pop("bold", None)
+        elif n == 7:
+            style["inv"] = True
+        elif n == 27:
+            style.pop("inv", None)
+        elif 30 <= n <= 37:
+            style["fg"] = _ANSI16[n - 30]
+        elif 90 <= n <= 97:
+            style["fg"] = _ANSI16[n - 90 + 8]
+        elif 40 <= n <= 47:
+            style["bg"] = _ANSI16[n - 40]
+        elif 100 <= n <= 107:
+            style["bg"] = _ANSI16[n - 100 + 8]
+        elif n == 39:
+            style.pop("fg", None)
+        elif n == 49:
+            style.pop("bg", None)
+        elif n in (38, 48):
+            key = "fg" if n == 38 else "bg"
+            if i + 2 < len(nums) and nums[i + 1] == 5:
+                style[key] = _xterm256(max(0, min(255, nums[i + 2])))
+                i += 2
+            elif i + 4 < len(nums) and nums[i + 1] == 2:
+                r, g, b = (max(0, min(255, v)) for v in nums[i + 2:i + 5])
+                style[key] = "#%02x%02x%02x" % (r, g, b)
+                i += 4
+        i += 1
+
+
+def ansi_to_html(text: str, max_cols: int = 300, max_rows: int = 200) -> tuple[str, int, int]:
+    """Emulate cursor movement into a char grid, then emit coloured spans."""
+    grid: dict[int, dict[int, tuple[str, tuple]]] = {}
+    style: dict = {}
+    row = col = 0
+    saved = (0, 0)
+    pos = 0
+    width = height = 0
+
+    def put(ch: str) -> None:
+        nonlocal col, width, height
+        if row < max_rows and col < max_cols:
+            grid.setdefault(row, {})[col] = (ch, tuple(sorted(style.items())))
+            width = max(width, col + 1)
+            height = max(height, row + 1)
+        col += 1
+
+    while pos < len(text):
+        m = _ANSI_RE.match(text, pos)
+        if m:
+            pos = m.end()
+            final = m.group(3)
+            if final is None:
+                s = m.group(0)
+                if s == "\x1b7":
+                    saved = (row, col)
+                elif s == "\x1b8":
+                    row, col = saved
+                continue
+            params = m.group(1)
+            if params.startswith(("?", "<", "=", ">")):
+                continue
+            first = params.split(";")[0] if params else ""
+            n = int(first) if first.isdigit() else 0
+            if final == "m":
+                _sgr_apply(style, params)
+            elif final == "C":
+                col += n or 1
+            elif final == "D":
+                col = max(0, col - (n or 1))
+            elif final == "A":
+                row = max(0, row - (n or 1))
+            elif final == "B":
+                row += n or 1
+            elif final == "E":
+                row += n or 1
+                col = 0
+            elif final == "F":
+                row = max(0, row - (n or 1))
+                col = 0
+            elif final == "G":
+                col = max(0, (n or 1) - 1)
+            elif final in "Hf":
+                parts = params.split(";")
+                r = int(parts[0]) if parts and parts[0].isdigit() else 1
+                c = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 1
+                row, col = max(0, r - 1), max(0, c - 1)
+            elif final == "s":
+                saved = (row, col)
+            elif final == "u":
+                row, col = saved
+            elif final == "K" and n in (0, 2):
+                for c in [c for c in grid.get(row, {}) if n == 2 or c >= col]:
+                    del grid[row][c]
+            continue
+        ch = text[pos]
+        pos += 1
+        if ch == "\n":
+            row += 1
+            col = 0
+        elif ch == "\r":
+            col = 0
+        elif ch == "\x1b" or (ord(ch) < 32 and ch != "\t"):
+            continue
+        elif ch == "\t":
+            col = (col // 8 + 1) * 8
+        else:
+            put(ch)
+    out: list[str] = []
+    for r in range(height):
+        cells = grid.get(r, {})
+        last = max(cells) if cells else -1
+        cur: tuple | None = None
+        buf = ""
+        line = ""
+
+        def flush() -> str:
+            if not buf:
+                return ""
+            esc = buf.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            if not cur:
+                return esc
+            d = dict(cur)
+            fg, bg = d.get("fg"), d.get("bg")
+            if d.get("inv"):
+                fg, bg = bg or "#000000", fg or "#d3d7cf"
+            css = []
+            if fg:
+                css.append("color:" + fg)
+            if bg:
+                css.append("background:" + bg)
+            if d.get("bold"):
+                css.append("font-weight:bold")
+            return '<span style="%s">%s</span>' % (";".join(css), esc) if css else esc
+
+        for c in range(last + 1):
+            ch, st = cells.get(c, (" ", ()))
+            if st != cur:
+                line += flush()
+                buf = ""
+                cur = st
+            buf += ch
+        line += flush()
+        out.append(line)
+    return "\n".join(out), width, height
+
+
+def _fastfetch_bin() -> str | None:
+    override = os.environ.get("NIXFOX_FASTFETCH_BIN")
+    if override:
+        return override if os.access(override, os.X_OK) else None
+    home = str(_home())
+    user = os.environ.get("USER") or Path(home).name
+    path = os.pathsep.join([
+        os.environ.get("PATH", ""),
+        home + "/.nix-profile/bin",
+        "/etc/profiles/per-user/" + user + "/bin",
+        "/run/current-system/sw/bin",
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+    ])
+    return shutil.which("fastfetch", path=path)
+
+
+def fastfetch_html() -> dict:
+    cache = state_dir() / "fastfetch.json"
+    now = time.time()
+    try:
+        cached = json.loads(cache.read_text(encoding="utf-8"))
+        if cached.get("html") and now - float(cached.get("at", 0)) < 600 and cached.get("bin") == os.environ.get("NIXFOX_FASTFETCH_BIN", ""):
+            return {"ok": True, "html": cached["html"], "cols": cached["cols"], "rows": cached["rows"], "cached": True}
+    except (OSError, ValueError, TypeError):
+        pass
+    exe = _fastfetch_bin()
+    if not exe:
+        return {"ok": False, "error": "fastfetch not found"}
+    try:
+        res = subprocess.run(
+            [exe, "--pipe", "false", "--logo-type", "auto"],
+            capture_output=True, timeout=5, check=False, stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"ok": False, "error": "fastfetch failed: %s" % exc}
+    text = res.stdout.decode("utf-8", "replace")
+    if res.returncode != 0 or not text.strip():
+        return {"ok": False, "error": "fastfetch produced no output"}
+    html, cols, rows = ansi_to_html(text)
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"at": now, "html": html, "cols": cols, "rows": rows,
+                                     "bin": os.environ.get("NIXFOX_FASTFETCH_BIN", "")}), encoding="utf-8")
+    except OSError:
+        pass
+    return {"ok": True, "html": html, "cols": cols, "rows": rows}
+
+
+def open_ax_settings() -> dict:
+    if platform.system() != "Darwin":
+        return {"ok": False, "error": "macOS only"}
+    try:
+        subprocess.run(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"],
+                       timeout=5, check=False, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True}
+
+
 def sysinfo() -> dict:
     system = platform.system()
     user = ""
@@ -1097,6 +1343,7 @@ def term_open(message: dict) -> dict:
     cwd = str(message.get("cwd") or os.path.expanduser("~"))
     if not os.path.isdir(cwd):
         cwd = os.path.expanduser("~")
+    term_token = secrets.token_hex(16)  # per-PTY secret: nvim echoes it in its OSC 5150 reports
     try:
         pid, fd = pty.fork()
     except Exception as exc:
@@ -1112,6 +1359,7 @@ def term_open(message: dict) -> dict:
             env["COLORTERM"] = "truecolor"
             env["TERM_PROGRAM"] = "nixfox"
             env["TERM_PROGRAM_VERSION"] = "0.1.0"
+            env["NIXFOX_TERM"] = term_token
             name = os.path.basename(shell)
             os.execve(shell, ["-" + name], env)
         except Exception:
@@ -1132,6 +1380,7 @@ def term_open(message: dict) -> dict:
         "cwd": cwd,
         "cols": cols,
         "rows": rows,
+        "token": term_token,
     }
 
 
@@ -1628,6 +1877,10 @@ def native_handle(message: dict) -> dict:
             return chrome_css_payload()
         if cmd == "sysinfo":
             return {"ok": True, "sysinfo": sysinfo()}
+        if cmd == "fastfetch":
+            return fastfetch_html()
+        if cmd == "openAxSettings":
+            return open_ax_settings()
         if cmd == "github":
             return github_info(message)
         if cmd == "termOpen":
@@ -1813,6 +2066,7 @@ USAGE = """nixfox-ctl — NIXFOX runtime control
 
 Knobs: scanlines bloom vignette transparency_level (0-100)
        text_tint (0.0-1.0, amber tint of page text)
+       ui_font_size (11-20 px, browser UI text only)
        bezel power_on curvature transparency (on/off)
 """
 

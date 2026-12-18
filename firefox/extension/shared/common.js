@@ -38,6 +38,7 @@
       return Number.isFinite(n) ? n : fallback;
     };
     vars["--nf-scanlines"] = (num(k.scanlines, 45) / 100).toFixed(2);
+    vars["--nf-ui-font-size"] = Math.max(11, Math.min(20, Math.round(num(k.ui_font_size, 14)))) + "px";
     vars["--nf-text-tint"] = String(num(k.text_tint, 0.6));
     vars["--nf-bloom"] = (num(k.bloom, 45) / 100).toFixed(2);
     vars["--nf-vignette"] = (num(k.vignette, 58) / 100).toFixed(2);
@@ -86,6 +87,7 @@
       knobs: {
         scanlines: 45,
         text_tint: 0.6,
+        ui_font_size: 14,
         bloom: 45,
         vignette: 58,
         bezel: true,

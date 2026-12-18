@@ -8,8 +8,10 @@
  *
  * Speed: WebGL renderer when it initialises, PTY output written once per
  * animation frame, keystrokes batched per 8 ms, resize throttled to 100 ms.
- * `jk` / Esc Esc leave terminal input for NIXFOX normal mode; Cmd keys always
- * go to the browser.
+ * On the shell prompt (normal buffer) `jk` / Esc Esc leave terminal input for
+ * NIXFOX normal mode; on the alternate screen (nvim, less, htop) the app owns
+ * jk and Esc (nvim reports its mode via OSC 5150: in nvim normal mode a
+ * second jk leaves). Ctrl-\ Ctrl-n always leaves. Cmd keys always go to the browser.
  */
 (function () {
   "use strict";
@@ -245,12 +247,28 @@
     };
   }
 
+  // xterm text follows the UI font size knob (one px smaller, as before: 13 at 14).
+  function termFontSize() {
+    const k = currentPayload && currentPayload.state && currentPayload.state.knobs;
+    const n = Math.round(Number(k && k.ui_font_size));
+    return (Number.isFinite(n) ? Math.max(11, Math.min(20, n)) : 14) - 1;
+  }
+
   function applyPayload(payload) {
     if (!payload || !payload.ok) return;
     currentPayload = payload;
     const theme = payload.theme || {};
     const knobs = (payload.state && payload.state.knobs) || {};
     Nixfox.applyTheme(document.documentElement, theme, knobs);
+    const fs = termFontSize();
+    let refit = false;
+    for (const pane of panes.values()) {
+      if (pane.term && pane.term.options.fontSize !== fs) {
+        pane.term.options.fontSize = fs;
+        refit = true;
+      }
+    }
+    if (refit && typeof fitAll === "function") setTimeout(fitAll, 0);
     if (window.NixfoxBoot && window.NixfoxBoot.reveal) window.NixfoxBoot.reveal(payload);
     if (themeLabelEl) {
       themeLabelEl.textContent =
@@ -367,7 +385,7 @@
         cursorStyle: "block",
         fontFamily:
           '"JetBrainsMono Nerd Font", "JetBrains Mono", "JetBrainsMono Nerd Font Mono", monospace',
-        fontSize: 13,
+        fontSize: termFontSize(),
         lineHeight: 1.15,
         letterSpacing: 0,
         scrollback: 10000,
@@ -395,6 +413,35 @@
         }
       }
       // Cmd combos belong to the browser: xterm must neither act on nor swallow them.
+      // nvim reports its mode as OSC 5150;nixfox-mode=n|i|exit (see nixvim nixfox-term.nix).
+      // Honoured only on the alternate screen AND with this PTY's random token
+      // (`t=<hex>;`): plain program output (cat, curl, ssh) cannot steer focus.
+      term.parser.registerOscHandler(5150, (raw) => {
+        const tm = /^t=([0-9a-f]{32});(.*)$/.exec(raw);
+        if (!tm || !pane.token || tm[1] !== pane.token) return true;
+        if (term.buffer.active.type !== "alternate") return true;
+        const data = tm[2];
+        const nav = /^nixfox-nav=([hjkl])$/.exec(data);
+        if (nav) {
+          // nvim hit its own edge: move to the next pane, else past the browser edge
+          if (!moveFocus(nav[1])) {
+            try {
+              browser.runtime.sendMessage({ type: "focusDirection", dir: nav[1] }).catch(() => {});
+            } catch (_e) {}
+          }
+          return true;
+        }
+        const m = /^nixfox-mode=(n|i|exit)$/.exec(data);
+        if (m) {
+          pane.appMode = m[1] === "n" ? "n" : m[1] === "i" ? "i" : null;
+          reportAppMode(pane.appMode !== null);
+          if (pane.appMode !== "n") flushHeldJ();
+        }
+        return true;
+      });
+      term.buffer.onBufferChange((b) => {
+        if (b.type !== "alternate") { pane.appMode = null; reportAppMode(false); }
+      });
       term.attachCustomKeyEventHandler((ev) => !ev.metaKey);
       term.onData((data) => sendInput(pane, data));
       term.onResize(({ cols, rows }) => {
@@ -435,6 +482,7 @@
       return;
     }
     pane.sessionId = res.id;
+    pane.token = typeof res.token === "string" ? res.token : "";
     sessionToPane.set(res.id, pane);
     const shellName = String(res.shell || "shell").split("/").pop();
     pane.titleEl.textContent = shellName;
@@ -582,22 +630,49 @@
   const CHORD_MS = (window.NixfoxModes && window.NixfoxModes.CHORD_MS) || 200;
   const ESC_ESC_MS = 350;
   let heldJ = null; // { pane, timer }
+  let heldBs = null; // pane that got Ctrl-\ (held until the next key)
   let lastEscAt = 0;
 
   function leaveTerminalInput() {
     heldJ = null;
+    heldBs = null;
     lastEscAt = 0;
     const ae = document.activeElement;
     if (ae && ae.blur) ae.blur();
     if (window.NixfoxVim && window.NixfoxVim.setTerminalNormal) window.NixfoxVim.setTerminalNormal(true);
   }
 
-  function flushHeldJ() {
+  // Tell the background whether a full-screen app (nvim) owns the keyboard, so the
+// chrome-level plain Alt+hjkl is left to the app (it hands focus back at its edge).
+let appModeReported = false;
+function reportAppMode(_ignored) {
+  // per pane: only the focused pane's app state counts
+  const ap = panes.get(activePaneId);
+  const active = !!(ap && ap.appMode) && !document.hidden;
+  if (active === appModeReported) return;
+  appModeReported = active;
+  try { browser.runtime.sendMessage({ type: "termAppMode", active }).catch(() => {}); } catch (_e) {}
+}
+window.addEventListener("pagehide", () => {
+  appModeReported = true;
+  try { browser.runtime.sendMessage({ type: "termAppMode", active: false }).catch(() => {}); } catch (_e) {}
+});
+document.addEventListener("visibilitychange", () => reportAppMode());
+
+function flushHeldJ() {
     if (!heldJ) return;
     const h = heldJ;
     heldJ = null;
     clearTimeout(h.timer);
     sendInput(h.pane, "j");
+  }
+
+  function onAlternateScreen(pane) {
+    try {
+      return !!(pane && pane.term && pane.term.buffer.active.type === "alternate");
+    } catch (_e) {
+      return false;
+    }
   }
 
   function isXtermTarget(e) {
@@ -619,6 +694,54 @@
       flushHeldJ();
       return;
     }
+    // Ctrl-\ is held until the next key: Ctrl-n leaves (nvim's own terminal
+    // escape), anything else sends both bytes to the PTY.
+    if (heldBs) {
+      if (e.key === "Control" || e.key === "Shift" || e.key === "Alt") return;
+      const hp = heldBs;
+      heldBs = null;
+      if (e.ctrlKey && !e.altKey && (e.key === "n" || e.code === "KeyN")) {
+        e.preventDefault();
+        e.stopPropagation();
+        leaveTerminalInput();
+        return;
+      }
+      sendInput(hp, "\x1c");
+    }
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === "\\" || e.code === "Backslash") && pane && !pane.dead) {
+      e.preventDefault();
+      e.stopPropagation();
+      flushHeldJ();
+      heldBs = pane;
+      return;
+    }
+    if (onAlternateScreen(pane)) {
+      lastEscAt = 0;
+      if (pane.appMode !== "n") {
+        flushHeldJ();
+        return; // the app (nvim, less, htop) owns jk and Esc
+      }
+      // nvim is in normal mode: a second jk leaves to NIXFOX normal mode.
+      if (heldJ) {
+        if (e.key === "k" && plainKey(e) && !e.repeat) {
+          clearTimeout(heldJ.timer);
+          heldJ = null;
+          e.preventDefault();
+          e.stopPropagation();
+          leaveTerminalInput();
+          return;
+        }
+        flushHeldJ();
+      }
+      if (e.key === "j" && plainKey(e) && !e.repeat && !pane.dead) {
+        e.preventDefault();
+        e.stopPropagation();
+        heldJ = { pane, timer: setTimeout(flushHeldJ, CHORD_MS) };
+      }
+      return;
+    }
+    pane.appMode = null;
+    reportAppMode(false);
     if (heldJ) {
       const h = heldJ;
       if (e.key === "k" && plainKey(e) && !e.repeat) {
@@ -681,6 +804,7 @@
     for (const [pid, pane] of panes) {
       pane.el.classList.toggle("active", pid === id);
     }
+    reportAppMode();
     updateChrome();
     if (doFocus !== false) {
       const pane = panes.get(id);
@@ -756,7 +880,7 @@
   }
 
   function moveFocus(key) {
-    if (!activePaneId || !panes.has(activePaneId)) return;
+    if (!activePaneId || !panes.has(activePaneId)) return false;
     if (zoomPaneId) {
       zoomPaneId = null;
       renderLayout();
@@ -787,6 +911,7 @@
       }
     }
     if (best) focusPane(best, true);
+    return !!best;
   }
 
   function toggleZoom() {
@@ -816,6 +941,9 @@
               ? "l"
               : "";
     if (dir) {
+      // nvim (alt screen, mode reported) owns Alt+hjkl and hands back at its edge
+      const ap = panes.get(activePaneId);
+      if (ap && ap.appMode && onAlternateScreen(ap)) return;
       e.preventDefault();
       e.stopPropagation();
       moveFocus(dir);

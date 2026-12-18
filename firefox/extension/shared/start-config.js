@@ -2,7 +2,7 @@
  * (like shared/themes.js) with the values from the Nix options. Shape:
  *   window.NIXFOX_START = {
  *     boot:   { enabled, minMs },
- *     layout: "three-columns" | "left-stack" | "top-wide",
+ *     layout: "split" | "three-columns" | "left-stack" | "top-wide",
  *     panes:  ["fetch", "github", "matrix"],     // order = slot order
  *     github: { user, enabled },
  *     matrix: { speed, density, charset },       // charset: katakana | binary | ascii

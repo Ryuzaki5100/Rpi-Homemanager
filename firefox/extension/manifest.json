@@ -94,6 +94,7 @@
         "file:///*"
       ],
       "js": [
+        "shared/overlay-gate.js",
         "shared/themes.js",
         "shared/common.js",
         "shared/page-effects.js",

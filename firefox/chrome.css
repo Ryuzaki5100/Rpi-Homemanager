@@ -122,7 +122,7 @@ body {
   color: var(--nf-fg-dim) !important;
   border-top: 1px solid var(--nf-border) !important;
   font-family: var(--nf-mono) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
 }
 
 toolbarseparator {
@@ -182,7 +182,8 @@ toolbarbutton[id$="-browser-action"] {
 
 /* Window buttons (macOS traffic lights): align them with the URL bar row. */
 .titlebar-buttonbox-container {
-  margin-inline: 8px !important;
+  align-items: center !important;
+  align-self: center !important;
 }
 
 .titlebar-buttonbox {
@@ -221,13 +222,6 @@ toolbarbutton[id$="-browser-action"] {
     height: auto !important;
   }
 
-  /* Center the native traffic lights against the single-row URL bar without
-   * changing the toolbar height. */
-  .titlebar-buttonbox-container {
-    margin-inline: 8px !important;
-    transform: translateY(24px) !important;
-  }
-
   #nav-bar {
     padding-top: 1px !important;
     padding-left: 86px !important;
@@ -246,7 +240,7 @@ toolbarbutton[id$="-browser-action"] {
 #urlbar,
 #searchbar {
   font-family: var(--nf-mono) !important;
-  font-size: 14px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.167) !important;
 }
 
 #urlbar-background {
@@ -277,7 +271,7 @@ toolbarbutton[id$="-browser-action"] {
   color: var(--nf-accent) !important;
   font-family: var(--nf-mono) !important;
   font-weight: bold !important;
-  font-size: 14px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.167) !important;
   margin-inline-end: 6px !important;
   opacity: 0.95 !important;
   text-shadow: 0 0 calc(var(--nf-bloom) * 6px) var(--nf-glow) !important;
@@ -344,7 +338,7 @@ panel {
   border: 1px solid var(--nf-border) !important;
   border-radius: 0 !important;
   font-family: var(--nf-mono) !important;
-  font-size: 12.5px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.042) !important;
   --panel-background: var(--nf-bg-float) !important;
   --panel-color: var(--nf-fg) !important;
   --panel-border-color: var(--nf-border) !important;
@@ -421,7 +415,7 @@ tooltip {
   border: 1px solid var(--nf-border) !important;
   border-radius: 0 !important;
   font-family: var(--nf-mono) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   box-shadow: 0 0 12px rgba(0, 0, 0, 0.8) !important;
 }
 
@@ -457,7 +451,7 @@ findbar {
   border: 1px solid var(--nf-border) !important;
   border-radius: 0 !important;
   font-family: var(--nf-mono) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   padding: 2px 8px !important;
   margin: 0 6px 6px 6px !important;
   box-shadow: 0 0 calc(var(--nf-bloom) * 8px) var(--nf-glow) !important;
@@ -646,7 +640,7 @@ menu {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  font-size: 12px;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1);
   line-height: 26px;
   color: var(--nf-fg-dim);
   /* Opaque on purpose: a glass-translucent strip turns pale grey over a light
@@ -669,8 +663,28 @@ menu {
     padding-inline-start: 84px;
   }
 
+  /* Traffic lights: the floating titlebar is exactly the bufferline strip
+   * (26px + 1px border) tall; the lights are centred in it and sit 12px from
+   * the window edge. The bufferline's first entry starts after an 84px gutter
+   * that clears them. */
+  #titlebar,
+  #TabsToolbar {
+    height: 27px !important;
+    min-height: 27px !important;
+    max-height: 27px !important;
+  }
+
+  #TabsToolbar {
+    display: flex !important;
+    align-items: center !important;
+  }
+
   .titlebar-buttonbox-container {
-    transform: translateY(1px) !important;
+    height: 27px !important;
+    margin-block: 0 !important;
+    margin-inline: 12px 0 !important;
+    align-items: center !important;
+    transform: none !important;
   }
 }
 
@@ -709,7 +723,7 @@ menu {
 #nixfox-bufferline .nf-buf-num { color: var(--nf-fg-muted); }
 #nixfox-bufferline .nf-buf.active .nf-buf-num { color: var(--nf-accent); }
 #nixfox-bufferline .nf-buf.active .nf-buf-title { color: var(--nf-fg-bright); }
-#nixfox-bufferline .nf-buf-mk { font-size: 11px; }
+#nixfox-bufferline .nf-buf-mk { font-size: calc(var(--nf-ui-font-size, 14px) * 0.917); }
 #nixfox-bufferline .nf-buf-busy { color: var(--nf-warn); }
 #nixfox-bufferline .nf-buf-audio { color: var(--nf-accent-alt); }
 #nixfox-bufferline .nf-buf-pin { color: var(--nf-accent); }

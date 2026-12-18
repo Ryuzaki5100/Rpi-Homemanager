@@ -21,6 +21,9 @@
   let glassPanelEl = null;
   let glassToggleEl = null;
   let glassRangeEl = null;
+  let fontRangeEl = null;
+  let fontValueEl = null;
+  let fontSaveTimer = 0;
   let glassValueEl = null;
   let glassHintEl = null;
   let glassCurrentEl = null;
@@ -100,7 +103,7 @@
   font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, monospace !important;
   color: var(--nf-fg, #ffb000) !important;
   line-height: 1.35 !important;
-  font-size: 14px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.167) !important;
   text-align: left !important;
   -webkit-font-smoothing: antialiased !important;
 }
@@ -156,7 +159,7 @@
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-bottom: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-dim, #996600) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   letter-spacing: 0.08em !important;
   text-transform: uppercase !important;
 }
@@ -172,18 +175,18 @@
   background: color-mix(in srgb, var(--nf-bg, #0a0a08) var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-bottom: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-bright, #ffcc00) !important;
-  font-size: 16px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.333) !important;
 }
 #nixfox-overlay-root .nf-prompt {
   color: var(--nf-accent, #ffbb00) !important;
   font-weight: bold !important;
-  font-size: 17px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.417) !important;
 }
 #nixfox-overlay-root .nf-mode-tag {
   flex: 0 0 auto !important;
   margin-left: 8px !important;
   padding: 0 6px !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   letter-spacing: 0.12em !important;
   color: var(--nf-bg, #0a0a08) !important;
   background: var(--nf-fg-bright, #ffcc00) !important;
@@ -200,7 +203,7 @@
   padding: 0 !important;
   margin: 0 !important;
   color: var(--nf-fg-bright, #ffcc00) !important;
-  font-size: 16px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.333) !important;
   font-family: inherit !important;
   caret-color: var(--nf-fg-bright, #ffcc00) !important;
   box-shadow: none !important;
@@ -224,7 +227,7 @@
   gap: 8px !important;
   padding: 8px 14px 3px 14px !important;
   color: var(--nf-fg-muted, #805500) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   letter-spacing: 0.14em !important;
   text-transform: uppercase !important;
   user-select: none !important;
@@ -256,7 +259,7 @@
 #nixfox-overlay-root .nf-row.nf-selected .nf-mark { color: var(--nf-selection-fg, #ffdd00) !important; }
 #nixfox-overlay-root .nf-badge {
   flex: 0 0 auto !important;
-  font-size: 10px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important;
   letter-spacing: 0.08em !important;
   padding: 1px 5px !important;
   border: 1px solid var(--nf-border, #805500) !important;
@@ -275,7 +278,7 @@
   overflow: hidden !important;
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
-  font-size: 14px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.167) !important;
 }
 #nixfox-overlay-root .nf-sub {
   flex: 0 1 38% !important;
@@ -284,21 +287,21 @@
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
   color: var(--nf-fg-dim, #996600) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   text-align: right !important;
 }
 #nixfox-overlay-root .nf-row.nf-selected .nf-sub { color: var(--nf-selection-fg, #ffdd00) !important; opacity: .8 !important; }
 #nixfox-overlay-root .nf-keyhint {
   flex: 0 0 auto !important;
   color: var(--nf-fg-muted, #805500) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   margin-left: 4px !important;
 }
 #nixfox-overlay-root .nf-row.nf-selected .nf-keyhint { color: var(--nf-selection-fg, #ffdd00) !important; opacity: .75 !important; }
 #nixfox-overlay-root .nf-empty {
   padding: 18px 14px !important;
   color: var(--nf-fg-muted, #805500) !important;
-  font-size: 13px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.083) !important;
 }
 #nixfox-overlay-root .nf-notice {
   min-height: 0 !important;
@@ -306,7 +309,7 @@
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
   color: var(--nf-accent, #ffbb00) !important;
   border-top: 1px solid var(--nf-border, #805500) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
 }
 #nixfox-overlay-root .nf-notice:not(:empty) { padding: 6px 14px !important; }
 #nixfox-overlay-root .nf-footer {
@@ -317,7 +320,7 @@
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-top: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-muted, #805500) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   letter-spacing: 0.03em !important;
 }
 #nixfox-overlay-root .nf-footer b { color: var(--nf-fg-dim, #996600) !important; font-weight: bold !important; }
@@ -357,7 +360,7 @@
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-bottom: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-accent, #ffbb00) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   letter-spacing: .12em !important;
   text-transform: uppercase !important;
 }
@@ -384,7 +387,7 @@
 }
 #nixfox-overlay-root .nf-mru-rank {
   color: var(--nf-fg-muted, #805500) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   width: 2.2em !important;
   flex: 0 0 2.2em !important;
 }
@@ -403,7 +406,7 @@
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
   color: var(--nf-fg-dim, #996600) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   text-align: right !important;
 }
 #nixfox-overlay-root .nf-mru-row.nf-selected .nf-mru-host { color: var(--nf-selection-fg, #ffdd00) !important; opacity: .8 !important; }
@@ -412,7 +415,7 @@
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-top: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-muted, #805500) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   display: flex !important;
   gap: 14px !important;
   flex-wrap: wrap !important;
@@ -452,7 +455,7 @@
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-bottom: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-accent, #ffbb00) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   letter-spacing: 0.1em !important;
   text-transform: uppercase !important;
 }
@@ -471,7 +474,7 @@
   width: 9.5em !important;
   flex: 0 0 9.5em !important;
   color: var(--nf-accent-alt, #ff8800) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   letter-spacing: 0.08em !important;
   text-transform: uppercase !important;
 }
@@ -481,7 +484,7 @@
   border: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-dim, #996600) !important;
   font-family: inherit !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   letter-spacing: 0.08em !important;
   padding: 3px 12px !important;
   cursor: pointer !important;
@@ -500,7 +503,7 @@
 }
 #nixfox-overlay-root .nf-glass-hint {
   color: var(--nf-fg-muted, #805500) !important;
-  font-size: 10px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important;
   letter-spacing: 0.04em !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
@@ -519,7 +522,7 @@
   flex: 0 0 3.5em !important;
   text-align: right !important;
   color: var(--nf-fg-bright, #ffcc00) !important;
-  font-size: 14px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.167) !important;
   font-weight: bold !important;
 }
 #nixfox-overlay-root .nf-glass-presets {
@@ -534,7 +537,7 @@
   border: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-dim, #996600) !important;
   font-family: inherit !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   padding: 2px 8px !important;
   cursor: pointer !important;
 }
@@ -542,7 +545,7 @@
   border-top: 1px solid var(--nf-border, #805500) !important;
   padding-top: 8px !important;
   color: var(--nf-fg-muted, #805500) !important;
-  font-size: 10.5px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.875) !important;
   line-height: 1.5 !important;
 }
 #nixfox-overlay-root .nf-glass-foot {
@@ -553,7 +556,7 @@
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-top: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-muted, #805500) !important;
-  font-size: 10.5px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.875) !important;
 }
 #nixfox-overlay-root .nf-glass-foot b { color: var(--nf-fg-dim, #996600) !important; }
 #nixfox-overlay-root .nf-glass-current { margin-left: auto !important; color: var(--nf-fg-dim, #996600) !important; }
@@ -599,12 +602,12 @@
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-bottom: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-accent, #ffbb00) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   letter-spacing: 0.1em !important;
   text-transform: uppercase !important;
 }
 #nixfox-overlay-root .nf-cs-title { color: var(--nf-accent, #ffbb00) !important; font-weight: bold !important; }
-#nixfox-overlay-root .nf-cs-count { color: var(--nf-fg-dim, #996600) !important; font-size: 10.5px !important; letter-spacing: 0.04em !important; }
+#nixfox-overlay-root .nf-cs-count { color: var(--nf-fg-dim, #996600) !important; font-size: calc(var(--nf-ui-font-size, 14px) * 0.875) !important; letter-spacing: 0.04em !important; }
 #nixfox-overlay-root .nf-cs-filterbar {
   flex: 0 0 auto !important;
   display: flex !important;
@@ -614,7 +617,7 @@
   background: color-mix(in srgb, var(--nf-bg, #0a0a08) var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-bottom: 1px solid var(--nf-border, #805500) !important;
 }
-#nixfox-overlay-root .nf-cs-filterprompt { color: var(--nf-accent, #ffbb00) !important; font-weight: bold !important; font-size: 16px !important; }
+#nixfox-overlay-root .nf-cs-filterprompt { color: var(--nf-accent, #ffbb00) !important; font-weight: bold !important; font-size: calc(var(--nf-ui-font-size, 14px) * 1.333) !important; }
 #nixfox-overlay-root .nf-cs-filter {
   flex: 1 1 auto !important;
   min-width: 0 !important;
@@ -626,7 +629,7 @@
   margin: 0 !important;
   color: var(--nf-fg-bright, #ffcc00) !important;
   font-family: inherit !important;
-  font-size: 14px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.167) !important;
   caret-color: var(--nf-fg-bright, #ffcc00) !important;
 }
 #nixfox-overlay-root .nf-cs-filter::placeholder { color: var(--nf-fg-muted, #805500) !important; }
@@ -638,7 +641,7 @@
   white-space: nowrap !important;
   text-align: right !important;
   color: var(--nf-accent, #ffbb00) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
 }
 #nixfox-overlay-root .nf-cs-body {
   flex: 1 1 auto !important;
@@ -660,18 +663,18 @@
 }
 #nixfox-overlay-root .nf-cs-preview-kicker {
   color: var(--nf-fg-muted, #805500) !important;
-  font-size: 10px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important;
   letter-spacing: 0.14em !important;
 }
 #nixfox-overlay-root .nf-cs-preview-name {
   color: var(--nf-accent, #ffbb00) !important;
-  font-size: 18px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.5) !important;
   font-weight: bold !important;
   line-height: 1.2 !important;
   overflow-wrap: anywhere !important;
 }
-#nixfox-overlay-root .nf-cs-preview-id { color: var(--nf-fg-dim, #996600) !important; font-size: 11px !important; overflow-wrap: anywhere !important; }
-#nixfox-overlay-root .nf-cs-preview-kind { color: var(--nf-fg-muted, #805500) !important; font-size: 10px !important; letter-spacing: 0.06em !important; }
+#nixfox-overlay-root .nf-cs-preview-id { color: var(--nf-fg-dim, #996600) !important; font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important; overflow-wrap: anywhere !important; }
+#nixfox-overlay-root .nf-cs-preview-kind { color: var(--nf-fg-muted, #805500) !important; font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important; letter-spacing: 0.06em !important; }
 #nixfox-overlay-root .nf-cs-preview-swatches {
   display: grid !important;
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
@@ -687,17 +690,17 @@
   box-shadow: inset 0 0 0 1px rgba(0,0,0,0.35) !important;
 }
 #nixfox-overlay-root .nf-cs-swatch-text { display: flex !important; flex-direction: column !important; min-width: 0 !important; }
-#nixfox-overlay-root .nf-cs-swatch-key { color: var(--nf-fg-dim, #996600) !important; font-size: 9px !important; text-transform: uppercase !important; letter-spacing: 0.06em !important; }
-#nixfox-overlay-root .nf-cs-swatch-val { color: var(--nf-fg, #ffb000) !important; font-size: 10px !important; }
+#nixfox-overlay-root .nf-cs-swatch-key { color: var(--nf-fg-dim, #996600) !important; font-size: calc(var(--nf-ui-font-size, 14px) * 0.75) !important; text-transform: uppercase !important; letter-spacing: 0.06em !important; }
+#nixfox-overlay-root .nf-cs-swatch-val { color: var(--nf-fg, #ffb000) !important; font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important; }
 #nixfox-overlay-root .nf-cs-mock {
   border: 1px solid !important;
   border-radius: 3px !important;
   overflow: hidden !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   line-height: 1.45 !important;
   text-shadow: none !important;
 }
-#nixfox-overlay-root .nf-cs-mock-bar { padding: 3px 7px !important; font-weight: bold !important; font-size: 10px !important; letter-spacing: 0.08em !important; }
+#nixfox-overlay-root .nf-cs-mock-bar { padding: 3px 7px !important; font-weight: bold !important; font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important; letter-spacing: 0.08em !important; }
 #nixfox-overlay-root .nf-cs-mock-body { padding: 8px !important; white-space: normal !important; }
 #nixfox-overlay-root .nf-cs-list {
   flex: 1 1 auto !important;
@@ -734,10 +737,10 @@
 #nixfox-overlay-root .nf-cs-card-top { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 4px !important; }
 #nixfox-overlay-root .nf-cs-swatches { display: flex !important; gap: 2px !important; }
 #nixfox-overlay-root .nf-cs-swatches i { display: block !important; width: 10px !important; height: 10px !important; border-radius: 1px !important; border: 1px solid rgba(0,0,0,0.35) !important; }
-#nixfox-overlay-root .nf-cs-card-label { font-size: 12px !important; font-weight: bold !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
-#nixfox-overlay-root .nf-cs-card-name { font-size: 10px !important; opacity: 0.72 !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
-#nixfox-overlay-root .nf-cs-card-badge { flex: 0 0 auto !important; font-size: 8.5px !important; line-height: 1.5 !important; padding: 0 3px !important; border: 1px solid currentColor !important; border-radius: 2px !important; opacity: 0.85 !important; }
-#nixfox-overlay-root .nf-cs-empty { grid-column: 1 / -1 !important; padding: 24px !important; text-align: center !important; color: var(--nf-fg-muted, #805500) !important; font-size: 12px !important; }
+#nixfox-overlay-root .nf-cs-card-label { font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important; font-weight: bold !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+#nixfox-overlay-root .nf-cs-card-name { font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important; opacity: 0.72 !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+#nixfox-overlay-root .nf-cs-card-badge { flex: 0 0 auto !important; font-size: calc(var(--nf-ui-font-size, 14px) * 0.708) !important; line-height: 1.5 !important; padding: 0 3px !important; border: 1px solid currentColor !important; border-radius: 2px !important; opacity: 0.85 !important; }
+#nixfox-overlay-root .nf-cs-empty { grid-column: 1 / -1 !important; padding: 24px !important; text-align: center !important; color: var(--nf-fg-muted, #805500) !important; font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important; }
 #nixfox-overlay-root .nf-cs-foot {
   flex: 0 0 auto !important;
   display: flex !important;
@@ -748,7 +751,7 @@
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-top: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-muted, #805500) !important;
-  font-size: 10.5px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.875) !important;
 }
 #nixfox-overlay-root .nf-cs-foot b { color: var(--nf-fg-dim, #996600) !important; }
 #nixfox-overlay-root .nf-cs-source { margin-left: auto !important; color: var(--nf-accent-alt, #ff8800) !important; }
@@ -760,7 +763,7 @@
   gap: 14px !important;
   padding: 5px 12px 0 !important;
   border-bottom: 1px solid var(--nf-border, #805500) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
 }
 #nixfox-overlay-root .nf-ext-tab {
   padding: 2px 4px 4px !important;
@@ -793,24 +796,24 @@
   border-left-color: var(--nf-accent, #ffbb00) !important;
   background: color-mix(in srgb, var(--nf-accent, #ffbb00) 14%, transparent) !important;
 }
-#nixfox-overlay-root .nf-ext-row-top { display: flex !important; justify-content: space-between !important; gap: 8px !important; font-size: 12.5px !important; }
+#nixfox-overlay-root .nf-ext-row-top { display: flex !important; justify-content: space-between !important; gap: 8px !important; font-size: calc(var(--nf-ui-font-size, 14px) * 1.042) !important; }
 #nixfox-overlay-root .nf-ext-row-top b { overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; color: var(--nf-fg-bright, #ffcc00) !important; }
-#nixfox-overlay-root .nf-ext-row-top span { flex: 0 0 auto !important; color: var(--nf-fg-dim, #996600) !important; font-size: 10.5px !important; }
-#nixfox-overlay-root .nf-ext-row-sub { font-size: 10.5px !important; color: var(--nf-fg-muted, #805500) !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+#nixfox-overlay-root .nf-ext-row-top span { flex: 0 0 auto !important; color: var(--nf-fg-dim, #996600) !important; font-size: calc(var(--nf-ui-font-size, 14px) * 0.875) !important; }
+#nixfox-overlay-root .nf-ext-row-sub { font-size: calc(var(--nf-ui-font-size, 14px) * 0.875) !important; color: var(--nf-fg-muted, #805500) !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
 #nixfox-overlay-root .nf-ext-off b { opacity: 0.5 !important; text-decoration: line-through !important; }
 #nixfox-overlay-root .nf-ext-detail {
   flex: 1 1 auto !important;
   min-width: 0 !important;
   overflow-y: auto !important;
   padding: 12px 14px !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   line-height: 1.5 !important;
   scrollbar-width: thin !important;
   scrollbar-color: var(--nf-fg-muted, #805500) var(--nf-bg, #0a0a08) !important;
 }
-#nixfox-overlay-root .nf-ext-name { color: var(--nf-accent, #ffbb00) !important; font-size: 18px !important; font-weight: bold !important; overflow-wrap: anywhere !important; }
+#nixfox-overlay-root .nf-ext-name { color: var(--nf-accent, #ffbb00) !important; font-size: calc(var(--nf-ui-font-size, 14px) * 1.5) !important; font-weight: bold !important; overflow-wrap: anywhere !important; }
 #nixfox-overlay-root .nf-ext-dim { color: var(--nf-fg-dim, #996600) !important; }
-#nixfox-overlay-root .nf-ext-kick { margin-top: 10px !important; color: var(--nf-fg-muted, #805500) !important; font-size: 10px !important; letter-spacing: 0.14em !important; text-transform: uppercase !important; }
+#nixfox-overlay-root .nf-ext-kick { margin-top: 10px !important; color: var(--nf-fg-muted, #805500) !important; font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important; letter-spacing: 0.14em !important; text-transform: uppercase !important; }
 #nixfox-overlay-root .nf-ext-stars { color: var(--nf-accent, #ffbb00) !important; letter-spacing: 1px !important; }
 #nixfox-overlay-root .nf-ext-bar { color: var(--nf-fg, #ffb000) !important; }
 #nixfox-overlay-root .nf-ext-review { margin: 4px 0 !important; overflow-wrap: anywhere !important; }
@@ -820,7 +823,7 @@
   padding: 3px 12px !important;
   border-top: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-accent-alt, #ff8800) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
 }
 #nixfox-overlay-root .nf-ext-msg.nf-ext-confirm { color: var(--nf-fg-bright, #ffcc00) !important; font-weight: bold !important; }
 
@@ -878,6 +881,11 @@
       <span class="nf-glass-label">TRANSPARENCY</span>
       <input type="range" class="nf-glass-range" data-nf-glass-range min="0" max="100" step="1" value="30" />
       <span class="nf-glass-value" data-nf-glass-value>30%</span>
+    </div>
+    <div class="nf-glass-row">
+      <span class="nf-glass-label">UI FONT SIZE</span>
+      <input type="range" class="nf-glass-range" data-nf-font-range min="11" max="20" step="1" value="14" aria-label="UI font size" />
+      <span class="nf-glass-value" data-nf-font-value>14px</span>
     </div>
     <div class="nf-glass-presets">
       <button type="button" data-nf-glass-preset="0">opaque</button>
@@ -960,6 +968,8 @@
   // page-level code that skips NIXFOX UI by id keeps working.
   let hostEl = null;
   let shadowRoot = null;
+  // document_start gate (overlay-gate.js) keeps page scripts from seeing/eating overlay keys.
+  const G = window.NixfoxGate || { on: (t, type, fn, c) => t.addEventListener(type, fn, c), setHost() {} };
 
   function evTarget(e) {
     // Window/document-level listeners see the host for events from inside.
@@ -994,6 +1004,7 @@
     shadowRoot.appendChild(styleEl);
     shadowRoot.appendChild(rootEl);
     document.documentElement.appendChild(hostEl);
+    G.setHost(hostEl, shadowRoot);
     backdropEl = rootEl.querySelector("[data-nf-backdrop]");
     paletteEl = rootEl.querySelector(".nf-palette");
     mruEl = rootEl.querySelector(".nf-mru");
@@ -1001,6 +1012,8 @@
     glassToggleEl = rootEl.querySelector("[data-nf-glass-toggle]");
     glassRangeEl = rootEl.querySelector("[data-nf-glass-range]");
     glassValueEl = rootEl.querySelector("[data-nf-glass-value]");
+    fontRangeEl = rootEl.querySelector("[data-nf-font-range]");
+    fontValueEl = rootEl.querySelector("[data-nf-font-value]");
     glassHintEl = rootEl.querySelector("[data-nf-glass-hint]");
     glassCurrentEl = rootEl.querySelector("[data-nf-glass-current]");
     pickerEl = rootEl.querySelector("[data-nf-cs-picker]");
@@ -1041,7 +1054,7 @@
       const knobs = (current && current.state && current.state.knobs) || {};
       commitTransparency(!knobs.transparency, Number(knobs.transparency_level) || 30);
     });
-    glassRangeEl.addEventListener("input", (e) => {
+    G.on(glassRangeEl, "input", (e) => {
       if (!e.isTrusted) return;
       const level = Math.max(0, Math.min(100, Number(glassRangeEl.value) || 0));
       commitTransparency(true, level, 90);
@@ -1051,6 +1064,16 @@
       const level = Math.max(0, Math.min(100, Number(glassRangeEl.value) || 0));
       commitTransparency(true, level, 0);
     });
+    if (fontRangeEl) {
+      G.on(fontRangeEl, "input", (e) => {
+        if (!e.isTrusted) return;
+        commitUiFont(Number(fontRangeEl.value), 90);
+      });
+      fontRangeEl.addEventListener("change", (e) => {
+        if (!e.isTrusted) return;
+        commitUiFont(Number(fontRangeEl.value), 0);
+      });
+    }
     glassPanelEl.querySelectorAll("[data-nf-glass-preset]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         if (!e.isTrusted) return;
@@ -1058,17 +1081,28 @@
         commitTransparency(true, level, 0);
       });
     });
-    window.addEventListener("keydown", (e) => {
+    G.on(window, "keydown", (e) => {
       if (!e.isTrusted || !glassOpen) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
         closeGlass();
+        return;
+      }
+      // Normal-mode style adjust: h/l (or arrows when no slider has focus) step the UI font size.
+      const onRange = innerActive() && innerActive().type === "range";
+      const step = e.key === "h" || (!onRange && e.key === "ArrowLeft") ? -1
+        : e.key === "l" || (!onRange && e.key === "ArrowRight") ? 1 : 0;
+      if (step && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        const cur = Number(fontRangeEl && fontRangeEl.value) || 14;
+        commitUiFont(cur + step, 60);
       }
     }, true);
 
     if (pickerFilterEl) {
-      pickerFilterEl.addEventListener("input", () => {
+      G.on(pickerFilterEl, "input", () => {
         if (!pickerOpen) return;
         pickerFilter = pickerFilterEl.value;
         refreshPickerForFilter();
@@ -1082,7 +1116,7 @@
       pickerListEl.addEventListener("dblclick", onPickerListDblClick);
     }
     if (extInputEl) {
-      extInputEl.addEventListener("input", onExtInput);
+      G.on(extInputEl, "input", onExtInput);
       extInputEl.addEventListener("focus", () => notifyPaletteMode());
       extInputEl.addEventListener("blur", () => setTimeout(notifyPaletteMode, 0));
     }
@@ -1101,7 +1135,7 @@
     if (pickerEl) {
       pickerEl.addEventListener("mousedown", (e) => e.stopPropagation(), true);
     }
-    paletteInput.addEventListener("keydown", onInputKeydown, true);
+    G.on(paletteInput, "keydown", onInputKeydown, true);
     paletteInput.addEventListener("focus", () => {
       if (!paletteOpen) return;
       if (paletteNormal) {
@@ -1109,7 +1143,7 @@
       }
       notifyPaletteMode();
     });
-    paletteInput.addEventListener("input", () => {
+    G.on(paletteInput, "input", () => {
       paletteQuery = paletteInput.value;
       paletteSelected = 0;
       if (paletteRenderRaf) return;
@@ -1336,6 +1370,7 @@
       ["reload", "Reload current tab", "r"],
       ["toggle-sidebar", "Toggle NIXFOX tab tree sidebar", "gB / Space e"],
       ["glass-panel", "Open GLASS transparency panel (slider)", "gC"],
+      ["ui-font-size", "UI font size… (" + (Number(knobs.ui_font_size) || 14) + "px slider)", "h / l"],
       [
         "toggle-transparency",
         "Window transparency: " +
@@ -1359,7 +1394,7 @@
       subtitle: "command",
       badge: "CMD",
       keyhint,
-      action: id === "glass-panel" ? { type: "glass-panel" } : { type: "command", id },
+      action: id === "glass-panel" || id === "ui-font-size" ? { type: "glass-panel", focus: id === "ui-font-size" ? "font" : "" } : { type: "command", id },
     }));
     items.push(...commandItems);
 
@@ -1665,6 +1700,9 @@
     glassToggleEl.classList.toggle("nf-on", on);
     glassRangeEl.value = String(level);
     glassRangeEl.disabled = false;
+    const fs = Math.max(11, Math.min(20, Math.round(Number(knobs.ui_font_size) || 14)));
+    if (fontRangeEl) fontRangeEl.value = String(fs);
+    if (fontValueEl) fontValueEl.textContent = fs + "px";
     if (glassValueEl) glassValueEl.textContent = level + "%";
     if (glassHintEl) {
       glassHintEl.textContent = on
@@ -1706,6 +1744,22 @@
   function toggleGlass() {
     if (glassOpen) closeGlass();
     else openGlass();
+  }
+
+  function commitUiFont(size, delayMs) {
+    const p = current;
+    if (!p || !p.state) return;
+    const px = Math.max(11, Math.min(20, Math.round(Number(size) || 14)));
+    current = Object.assign({}, p, {
+      state: Object.assign({}, p.state, { knobs: Object.assign({}, p.state.knobs, { ui_font_size: px }) }),
+    });
+    applyTheme();
+    renderGlass();
+    clearTimeout(fontSaveTimer);
+    fontSaveTimer = setTimeout(async () => {
+      // Live preview already applied; a missing/old native host keeps the local value.
+      await sendBackground({ type: "setUiFontSize", size: px });
+    }, delayMs != null ? delayMs : 50);
   }
 
   function commitTransparency(enabled, level, delayMs) {
@@ -2124,6 +2178,7 @@
     if (action.type === "glass-panel") {
       closePalette();
       openGlass();
+      if (action.focus === "font" && fontRangeEl) fontRangeEl.focus({ preventScroll: true });
       return;
     }
     if (action.type === "passthrough-toggle") {
@@ -3441,7 +3496,7 @@
   };
 
   if (typeof window !== "undefined" && typeof document !== "undefined") {
-    window.addEventListener("keydown", onPaletteWindowKeydown, true);
+    G.on(window, "keydown", onPaletteWindowKeydown, true);
     document.addEventListener("focusin", onPaletteFocusIn, true);
     document.addEventListener("focusin", onPickerFocusIn, true);
     document.addEventListener("focusin", onExtFocusIn, true);
