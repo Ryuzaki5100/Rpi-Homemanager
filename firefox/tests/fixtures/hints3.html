@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>hints3</title>
+<body style="margin:0;height:600px;background:#fff;font:14px sans-serif">
+<script>
+  window.__ctor = 0;
+  customElements.define("x-card", class extends HTMLElement {
+    constructor() {
+      super();
+      this.addEventListener("click", () => { window.__clicked = (window.__clicked || 0) + 1; });
+      window.__ctor++;
+    }
+    connectedCallback() { this.innerHTML = "<span class='kid'>card body</span>"; }
+  });
+</script>
+<x-card id="card" style="position:absolute;left:20px;top:20px;width:160px;height:40px;background:#cde;display:block"></x-card>

@@ -106,8 +106,13 @@
     return false;
   }
 
+  // Codes of keys whose keydown we took: their keypress/keyup must not reach the
+  // page either (YouTube toggles play/pause on keyup of Space/k on BODY).
+  const consumedUp = new Set();
+
   function consume(e) {
     try {
+      if (e.type === "keydown" && e.isTrusted && e.code && surface === "page") consumedUp.add(e.code);
       e.preventDefault();
       e.stopPropagation();
       if (e.stopImmediatePropagation) e.stopImmediatePropagation();
@@ -2767,6 +2772,15 @@
   // -----------------------------------------------------------------------
 
   installUiGate();
+  if (surface === "page") {
+    window.addEventListener("keyup", (e) => {
+      if (e.isTrusted && consumedUp.delete(e.code)) consume(e);
+    }, true);
+    window.addEventListener("keypress", (e) => {
+      if (e.isTrusted && consumedUp.has(e.code)) consume(e);
+    }, true);
+    window.addEventListener("blur", () => consumedUp.clear());
+  }
   if (surface === "page" || surface === "start" || surface === "extension") {
     window.addEventListener("keydown", onKeydown, true);
   } else if (surface === "terminal") {

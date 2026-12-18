@@ -499,17 +499,17 @@ def test_github_cli_rejects_bad_login_and_uses_state_dir(tmp_path):
     assert (tmp_path / "github-fail.json").exists()
 
 
-def test_split_layout_is_default_fetch_right_matrix_over_github(start):
+def test_split_layout_is_default_matrix_over_fetch_github_right(start):
     d = start
     assert d.execute_script("return document.getElementById('panes').dataset.layout") == "split"
     r = d.execute_script("""
       const b = (n) => document.querySelector('[data-pane=' + n + ']').getBoundingClientRect();
       const f = b('fetch'), m = b('matrix'), g = b('github');
       return {
-        fetchRight: f.left >= m.right - 1 && f.left >= g.right - 1,
-        fetchFull: Math.abs(f.height - (g.bottom - m.top)) < 3,
-        matrixOverGithub: m.bottom <= g.top + 1 && Math.abs(m.left - g.left) < 2,
-        equalCols: Math.abs(f.width - m.width) < 3,
+        githubRight: g.left >= m.right - 1 && g.left >= f.right - 1,
+        githubFull: Math.abs(g.height - (f.bottom - m.top)) < 3,
+        matrixOverFetch: m.bottom <= f.top + 1 && Math.abs(m.left - f.left) < 2,
+        equalCols: Math.abs(g.width - m.width) < 3,
       };""")
     assert all(r.values()), r
     # matrix canvas sized to its new box
@@ -522,15 +522,23 @@ def test_split_layout_is_default_fetch_right_matrix_over_github(start):
 def test_fetch_pane_renders_fastfetch_html_and_rejects_unsafe(start):
     d = start
     ok = d.execute_script("""
-      return window.__nfStart.showFastfetch('<span style="color:#ff0000;font-weight:bold">LOGO</span>  info &lt;x&gt;\\nrow2');""")
+      return window.__nfStart.showFastfetch('<span class="ansi-1 bold">LOGO</span>  info &lt;x&gt;\\nrow2');""")
     assert ok is True
     r = d.execute_script("""
       const pre = document.getElementById('fetch-ff');
-      return [pre.hidden, pre.querySelector('span').style.color, pre.textContent.includes('info <x>'),
+      return [pre.hidden, getComputedStyle(pre.querySelector('span')).color, pre.textContent.includes('info <x>'),
               getComputedStyle(document.querySelector('.fetch')).display];""")
-    assert r == [False, "rgb(255, 0, 0)", True, "none"], r
+    assert r[0] is False and r[2] is True and r[3] == "none" and r[1].startswith("rgb("), r
     assert d.execute_script("return window.__nfStart.showFastfetch('<img src=x onerror=1>')") is False
-    d.save_screenshot("/private/tmp/claude-501/s/316825941831/scratchpad/start2.png")
+    assert d.execute_script("return window.__nfStart.showFastfetch('<span style=\"color:#f00\">x</span>')") is False
+    # colour follows the live theme: changing --nf-error re-colours without reload
+    d.execute_script("document.documentElement.style.setProperty('--nf-error', '#00ff00')")
+    assert d.execute_script("return getComputedStyle(document.querySelector('#fetch-ff span')).color") == "rgb(0, 255, 0)"
+    logo = ('<span class="ansi-4">  _  _ </span>  <span class="ansi-2 bold">user</span>@<span class="ansi-3">host</span>\\n'
+            '<span class="ansi-4"> | \\\\| |</span>  <span class="ansi-1">os</span>  nixos\\n'
+            '<span class="ansi-4"> |_|\\\\_|</span>  <span class="ansi-5">kernel</span>  6.1')
+    d.execute_script("window.__nfStart.showFastfetch(arguments[0])", logo)
+    d.save_screenshot("/private/tmp/claude-501/s/316825941831/scratchpad/start3.png")
 
 
 def _ctl():
@@ -547,8 +555,8 @@ def test_ansi_to_html_colours_escape_and_cursor_emulation():
     ctl = _ctl()
     html, cols, rows = ctl.ansi_to_html(
         "\x1b[1m\x1b[32mLOGO\x1b[m\n\x1b[38;5;196mR\x1b[38;2;1;2;3mT\x1b[0m <b>&\x1b[?25l")
-    assert '<span style="color:#4e9a06;font-weight:bold">LOGO</span>' in html
-    assert 'color:#ff0000' in html and 'color:#010203' in html
+    assert '<span class="ansi-2 bold">LOGO</span>' in html
+    assert 'class="ansi-1"' in html and 'class="ansi-0"' in html and "style=" not in html and "#" not in html
     assert "&lt;b&gt;&amp;" in html and "\x1b" not in html
     assert rows == 2
     # logo drawn first, then cursor up + forward places info beside it
@@ -565,8 +573,22 @@ def test_fastfetch_native_command_uses_override_and_caches(tmp_path, monkeypatch
     monkeypatch.setenv("NIXFOX_FASTFETCH_BIN", str(fake))
     monkeypatch.setenv("NIXFOX_STATE_DIR", str(tmp_path / "state"))
     res = ctl.native_handle({"cmd": "fastfetch"})
-    assert res["ok"] and "@@" in res["html"] and "color:#cc0000" in res["html"], res
+    assert res["ok"] and "@@" in res["html"] and "ansi-1" in res["html"], res
     fake.write_text("#!/bin/sh\nexit 1\n")
     assert ctl.native_handle({"cmd": "fastfetch"}).get("cached") is True
     monkeypatch.setenv("NIXFOX_FASTFETCH_BIN", str(tmp_path / "missing"))
     assert ctl.native_handle({"cmd": "fastfetch"})["ok"] is False
+
+
+def test_nitch_native_command_override_and_fastfetch_fallback(tmp_path, monkeypatch):
+    ctl = _ctl()
+    monkeypatch.setenv("NIXFOX_STATE_DIR", str(tmp_path / "state"))
+    fake = tmp_path / "nitch"
+    fake.write_text("#!/bin/sh\nprintf '\\033[34m>>\\033[m nitch\\n'\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("NIXFOX_NITCH_BIN", str(fake))
+    res = ctl.native_handle({"cmd": "nitch"})
+    assert res["ok"] and "ansi-4" in res["html"] and "nitch" in res["html"], res
+    assert ctl.native_handle({"cmd": "nitch"}).get("cached") is True
+    monkeypatch.setenv("NIXFOX_NITCH_BIN", str(tmp_path / "missing"))
+    assert ctl.native_handle({"cmd": "nitch"})["ok"] is False

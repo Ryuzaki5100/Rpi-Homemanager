@@ -3,8 +3,10 @@
  * Wraps EventTarget.prototype.addEventListener through Firefox's Xray API
  * (exportFunction on window.wrappedJSObject): no inline <script>, no CSP
  * report, no page-visible globals. Element targets of click/mousedown/
- * pointerdown/mouseup listeners get data-nf-clickable, which shared/hints.js
- * treats as a hint candidate. If anything is unavailable nothing happens and
+ * pointerdown/mouseup listeners are recorded in a WeakSet kept in the content-
+ * script global (globalThis.__nfClickTargets, shared with shared/hints.js, not
+ * page-visible); nothing is ever written to the page DOM (custom-element
+ * constructors may not add attributes). If anything is unavailable nothing happens and
  * hints fall back to the cursor:pointer heuristic.
  */
 (function () {
@@ -16,6 +18,7 @@
     const proto = w.EventTarget.prototype;
     const orig = proto.addEventListener;
     if (typeof orig !== "function") return;
+    const targets = globalThis.__nfClickTargets || (globalThis.__nfClickTargets = new WeakSet());
     const types = { click: 1, mousedown: 1, pointerdown: 1, mouseup: 1 };
     // Same arity as the native method (length 2); exportFunction names it
     // and gives it a native-looking toString.
@@ -30,7 +33,7 @@
             t !== document.documentElement &&
             t !== document.body
           ) {
-            t.setAttribute("data-nf-clickable", "1");
+            targets.add(t);
           }
         } catch (_e) {}
         return Reflect.apply(orig, this, arguments);

@@ -337,7 +337,8 @@ def test_o_opens_address_prompt(idepage):
             break
     if not ok:
         pytest.skip("o did not reach the prompt (background addressPrompt relay missing?)")
-    assert chrome(d, "return document.getElementById('urlbar').getBoundingClientRect().width > 200")
+    # The float lays out a frame or two after the attribute lands.
+    assert wait(lambda: chrome(d, "return document.getElementById('urlbar').getBoundingClientRect().width > 200"))
     chrome(d, "gURLBar.inputField.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
     assert wait(lambda: chrome(d, "return !document.documentElement.hasAttribute('nixfox-prompt')"))
     assert chrome(d, "return getComputedStyle(document.getElementById('nav-bar')).display") == "none"

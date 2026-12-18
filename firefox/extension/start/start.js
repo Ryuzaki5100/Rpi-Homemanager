@@ -1,5 +1,5 @@
 /* NIXFOX start page: CRT power-on + POST boot (first window launch only), then
- * three panes: fastfetch-style system info, GitHub contribution graph, cmatrix.
+ * three panes: nitch/fastfetch system info, GitHub contribution graph, cmatrix.
  * Animation is canvas + requestAnimationFrame only; the DOM is rendered once per
  * data change and the clock ticks once a second.
  *
@@ -8,7 +8,7 @@
  *   {
  *     boot:   { enabled: true, minMs: 3000 },
  *     layout: "split" | "three-columns" | "left-stack" | "top-wide",
- *     panes:  ["fetch", "github", "matrix"],   // order = slot order; omit to hide
+ *     panes:  ["matrix", "fetch", "github"],   // order = slot order; omit to hide
  *     github: { user: "", enabled: true },     // user "" = whoever `gh` is logged in as
  *     matrix: { speed: 1, density: 1, charset: "katakana" | "binary" | "ascii" },
  *     saver:  { enabled: true, idleMinutes: 5, scene: "random" | "gothic-l" | "drift" | "level-0" }
@@ -23,7 +23,8 @@
   const DEFAULTS = {
     boot: { enabled: true, minMs: 3000 },
     layout: "split",
-    panes: ["fetch", "github", "matrix"],
+    panes: ["matrix", "fetch", "github"],
+    fetch: { tool: "nitch" },
     github: { user: "", enabled: true },
     matrix: { speed: 1, density: 1, charset: "katakana" },
     saver: { enabled: true, idleMinutes: 5, scene: "random" },
@@ -246,9 +247,9 @@
     }
   }
 
-  // Real fastfetch output (HTML built by the native host). Only escaped text and
-  // colour/bold spans are accepted; anything else falls back to the ASCII view.
-  const FF_SAFE = /^(?:[^<>]|<span style="(?:color:#[0-9a-f]{6};?|background:#[0-9a-f]{6};?|font-weight:bold;?)+">|<\/span>)*$/;
+  // Real nitch/fastfetch output (HTML built by the native host). Only escaped text and
+  // ansi-N/bold class spans (coloured by start.css from the live theme) are accepted; anything else falls back to the ASCII view.
+  const FF_SAFE = /^(?:[^<>]|<span class="(?:ansi-(?:bg-)?(?:[0-9]|1[0-5])|bold)(?: (?:ansi-(?:bg-)?(?:[0-9]|1[0-5])|bold))*">|<\/span>)*$/;
   let ffHtml = "";
 
   function fitFastfetch() {
@@ -282,7 +283,8 @@
   }
 
   async function loadFastfetch() {
-    const res = await native({ cmd: "fastfetch" });
+    const tool = cfg.fetch && cfg.fetch.tool === "fastfetch" ? "fastfetch" : "nitch";
+    const res = await native({ cmd: tool });
     if (res && res.ok) showFastfetch(res.html);
   }
 

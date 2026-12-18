@@ -803,15 +803,26 @@ _ANSI16 = [
 _ANSI_RE = re.compile(r"\x1b\[([0-9;:?<=>]*)([ -/]*)([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[78=>]|\x1b[()][A-Za-z0-9]")
 
 
-def _xterm256(n: int) -> str:
+def _nearest16(r: int, g: int, b: int) -> int:
+    """Index (0-15) of the closest basic ANSI colour; the page maps it to the live theme."""
+    best, best_d = 0, None
+    for i, hx in enumerate(_ANSI16):
+        cr, cg, cb = int(hx[1:3], 16), int(hx[3:5], 16), int(hx[5:7], 16)
+        d = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2
+        if best_d is None or d < best_d:
+            best, best_d = i, d
+    return best
+
+
+def _xterm256(n: int) -> int:
     if n < 16:
-        return _ANSI16[n]
+        return n
     if n >= 232:
         v = 8 + (n - 232) * 10
-        return "#%02x%02x%02x" % (v, v, v)
+        return _nearest16(v, v, v)
     n -= 16
     lv = [0, 95, 135, 175, 215, 255]
-    return "#%02x%02x%02x" % (lv[n // 36], lv[(n // 6) % 6], lv[n % 6])
+    return _nearest16(lv[n // 36], lv[(n // 6) % 6], lv[n % 6])
 
 
 def _sgr_apply(style: dict, params: str) -> None:
@@ -830,13 +841,13 @@ def _sgr_apply(style: dict, params: str) -> None:
         elif n == 27:
             style.pop("inv", None)
         elif 30 <= n <= 37:
-            style["fg"] = _ANSI16[n - 30]
+            style["fg"] = n - 30
         elif 90 <= n <= 97:
-            style["fg"] = _ANSI16[n - 90 + 8]
+            style["fg"] = n - 90 + 8
         elif 40 <= n <= 47:
-            style["bg"] = _ANSI16[n - 40]
+            style["bg"] = n - 40
         elif 100 <= n <= 107:
-            style["bg"] = _ANSI16[n - 100 + 8]
+            style["bg"] = n - 100 + 8
         elif n == 39:
             style.pop("fg", None)
         elif n == 49:
@@ -848,13 +859,14 @@ def _sgr_apply(style: dict, params: str) -> None:
                 i += 2
             elif i + 4 < len(nums) and nums[i + 1] == 2:
                 r, g, b = (max(0, min(255, v)) for v in nums[i + 2:i + 5])
-                style[key] = "#%02x%02x%02x" % (r, g, b)
+                style[key] = _nearest16(r, g, b)
                 i += 4
         i += 1
 
 
 def ansi_to_html(text: str, max_cols: int = 300, max_rows: int = 200) -> tuple[str, int, int]:
-    """Emulate cursor movement into a char grid, then emit coloured spans."""
+    """Emulate cursor movement into a char grid, then emit spans with ansi-N classes
+    (no colours: the start page maps the 16 classes onto the live theme)."""
     grid: dict[int, dict[int, tuple[str, tuple]]] = {}
     style: dict = {}
     row = col = 0
@@ -948,15 +960,15 @@ def ansi_to_html(text: str, max_cols: int = 300, max_rows: int = 200) -> tuple[s
             d = dict(cur)
             fg, bg = d.get("fg"), d.get("bg")
             if d.get("inv"):
-                fg, bg = bg or "#000000", fg or "#d3d7cf"
-            css = []
-            if fg:
-                css.append("color:" + fg)
-            if bg:
-                css.append("background:" + bg)
+                fg, bg = bg, fg
+            cls = []
+            if fg is not None:
+                cls.append("ansi-%d" % fg)
+            if bg is not None:
+                cls.append("ansi-bg-%d" % bg)
             if d.get("bold"):
-                css.append("font-weight:bold")
-            return '<span style="%s">%s</span>' % (";".join(css), esc) if css else esc
+                cls.append("bold")
+            return '<span class="%s">%s</span>' % (" ".join(cls), esc) if cls else esc
 
         for c in range(last + 1):
             ch, st = cells.get(c, (" ", ()))
@@ -970,8 +982,8 @@ def ansi_to_html(text: str, max_cols: int = 300, max_rows: int = 200) -> tuple[s
     return "\n".join(out), width, height
 
 
-def _fastfetch_bin() -> str | None:
-    override = os.environ.get("NIXFOX_FASTFETCH_BIN")
+def _tool_bin(name: str, env: str) -> str | None:
+    override = os.environ.get(env)
     if override:
         return override if os.access(override, os.X_OK) else None
     home = str(_home())
@@ -984,39 +996,48 @@ def _fastfetch_bin() -> str | None:
         "/opt/homebrew/bin",
         "/usr/local/bin",
     ])
-    return shutil.which("fastfetch", path=path)
+    return shutil.which(name, path=path)
 
 
-def fastfetch_html() -> dict:
-    cache = state_dir() / "fastfetch.json"
+def _fetch_tool_html(name: str, env: str, args: list[str]) -> dict:
+    cache = state_dir() / (name + ".json")
     now = time.time()
     try:
         cached = json.loads(cache.read_text(encoding="utf-8"))
-        if cached.get("html") and now - float(cached.get("at", 0)) < 600 and cached.get("bin") == os.environ.get("NIXFOX_FASTFETCH_BIN", ""):
+        if cached.get("html") and now - float(cached.get("at", 0)) < 600 and cached.get("bin") == os.environ.get(env, ""):
             return {"ok": True, "html": cached["html"], "cols": cached["cols"], "rows": cached["rows"], "cached": True}
     except (OSError, ValueError, TypeError):
         pass
-    exe = _fastfetch_bin()
+    exe = _tool_bin(name, env)
     if not exe:
-        return {"ok": False, "error": "fastfetch not found"}
+        return {"ok": False, "error": "%s not found" % name}
     try:
-        res = subprocess.run(
-            [exe, "--pipe", "false", "--logo-type", "auto"],
-            capture_output=True, timeout=5, check=False, stdin=subprocess.DEVNULL,
-        )
+        res = subprocess.run([exe] + args, capture_output=True, timeout=5, check=False, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as exc:
-        return {"ok": False, "error": "fastfetch failed: %s" % exc}
+        return {"ok": False, "error": "%s failed: %s" % (name, exc)}
     text = res.stdout.decode("utf-8", "replace")
     if res.returncode != 0 or not text.strip():
-        return {"ok": False, "error": "fastfetch produced no output"}
+        return {"ok": False, "error": "%s produced no output" % name}
     html, cols, rows = ansi_to_html(text)
     try:
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps({"at": now, "html": html, "cols": cols, "rows": rows,
-                                     "bin": os.environ.get("NIXFOX_FASTFETCH_BIN", "")}), encoding="utf-8")
+                                     "bin": os.environ.get(env, "")}), encoding="utf-8")
     except OSError:
         pass
     return {"ok": True, "html": html, "cols": cols, "rows": rows}
+
+
+def fastfetch_html() -> dict:
+    return _fetch_tool_html("fastfetch", "NIXFOX_FASTFETCH_BIN", ["--pipe", "false", "--logo-type", "auto"])
+
+
+def nitch_html() -> dict:
+    res = _fetch_tool_html("nitch", "NIXFOX_NITCH_BIN", [])
+    # nitch is Linux-only in nixpkgs: on hosts without it, fall back to fastfetch.
+    if not res.get("ok") and not os.environ.get("NIXFOX_NITCH_BIN") and not _tool_bin("nitch", "NIXFOX_NITCH_BIN"):
+        return fastfetch_html()
+    return res
 
 
 def open_ax_settings() -> dict:
@@ -1851,6 +1872,7 @@ _GH_USER_RE = re.compile(r"^[A-Za-z0-9-]{0,39}$")
 _HOST_GLOB_RE = re.compile(r"^[A-Za-z0-9*.-]{1,253}$")
 _LAYOUTS = ["split", "three-columns", "left-stack", "top-wide"]
 _PANES = ["fetch", "github", "matrix"]
+_FETCH_TOOLS = ["nitch", "fastfetch"]
 
 # id -> (kind, a, b); kinds: bool, int(min,max), float(min,max), enum(list),
 # str(regex), list-enum(list), list-str(regex)
@@ -1865,6 +1887,7 @@ SETTINGS_SPEC: dict = {
     "nixfox.start.boot.minMs": ("int", 1, 60000),
     "nixfox.start.layout": ("enum", _LAYOUTS, None),
     "nixfox.start.panes": ("list-enum", _PANES, None),
+    "nixfox.start.fetch.tool": ("enum", _FETCH_TOOLS, None),
     "nixfox.start.github.enabled": ("bool", None, None),
     "nixfox.start.github.user": ("str", _GH_USER_RE, None),
     "nixfox.start.matrix.speed": ("float", 0.1, 5.0),
@@ -2167,6 +2190,8 @@ def native_handle(message: dict) -> dict:
             return {"ok": True, "sysinfo": sysinfo()}
         if cmd == "fastfetch":
             return fastfetch_html()
+        if cmd == "nitch":
+            return nitch_html()
         if cmd == "openAxSettings":
             return open_ax_settings()
         if cmd == "github":

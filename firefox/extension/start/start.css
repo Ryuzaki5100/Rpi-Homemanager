@@ -157,7 +157,7 @@
 .panes[data-layout="split"] {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-areas: "mx ff" "gh ff";
+  grid-template-areas: "mx gh" "ff gh";
 }
 .panes[data-layout="split"] > [data-pane="matrix"] { grid-area: mx; }
 .panes[data-layout="split"] > [data-pane="github"] { grid-area: gh; }
@@ -220,7 +220,54 @@
   overflow: hidden;
 }
 
-/* fetch */
+/* fetch: ANSI colours follow the live theme (class names come from the native host) */
+.fetch-ff {
+  --a0: var(--nf-fg-muted, #7a5200); --a1: var(--nf-error, #ff6b6b); --a2: var(--nf-accent, #ffbb00);
+  --a3: var(--nf-warn, #ffd700); --a4: var(--nf-accent-alt, #ff8800);
+  --a5: color-mix(in srgb, var(--nf-accent-alt, #ff8800) 55%, var(--nf-error, #ff6b6b));
+  --a6: var(--nf-fg-bright, #ffe0a0); --a7: var(--nf-fg, #ffb000);
+  --a8: var(--nf-fg-dim, #996600);
+  --a9: color-mix(in srgb, var(--nf-error, #ff6b6b) 70%, var(--nf-fg-bright, #ffe0a0));
+  --a10: color-mix(in srgb, var(--nf-accent, #ffbb00) 70%, var(--nf-fg-bright, #ffe0a0));
+  --a11: color-mix(in srgb, var(--nf-warn, #ffd700) 70%, var(--nf-fg-bright, #ffe0a0));
+  --a12: color-mix(in srgb, var(--nf-accent-alt, #ff8800) 70%, var(--nf-fg-bright, #ffe0a0));
+  --a13: color-mix(in srgb, var(--a5) 70%, var(--nf-fg-bright, #ffe0a0));
+  --a14: var(--nf-fg-bright, #ffe0a0); --a15: var(--nf-fg-bright, #ffe0a0);
+  color: var(--nf-fg, #ffb000);
+}
+.fetch-ff .bold { font-weight: bold; }
+.fetch-ff .ansi-0 { color: var(--a0); }
+.fetch-ff .ansi-bg-0 { background: var(--a0); }
+.fetch-ff .ansi-1 { color: var(--a1); }
+.fetch-ff .ansi-bg-1 { background: var(--a1); }
+.fetch-ff .ansi-2 { color: var(--a2); }
+.fetch-ff .ansi-bg-2 { background: var(--a2); }
+.fetch-ff .ansi-3 { color: var(--a3); }
+.fetch-ff .ansi-bg-3 { background: var(--a3); }
+.fetch-ff .ansi-4 { color: var(--a4); }
+.fetch-ff .ansi-bg-4 { background: var(--a4); }
+.fetch-ff .ansi-5 { color: var(--a5); }
+.fetch-ff .ansi-bg-5 { background: var(--a5); }
+.fetch-ff .ansi-6 { color: var(--a6); }
+.fetch-ff .ansi-bg-6 { background: var(--a6); }
+.fetch-ff .ansi-7 { color: var(--a7); }
+.fetch-ff .ansi-bg-7 { background: var(--a7); }
+.fetch-ff .ansi-8 { color: var(--a8); }
+.fetch-ff .ansi-bg-8 { background: var(--a8); }
+.fetch-ff .ansi-9 { color: var(--a9); }
+.fetch-ff .ansi-bg-9 { background: var(--a9); }
+.fetch-ff .ansi-10 { color: var(--a10); }
+.fetch-ff .ansi-bg-10 { background: var(--a10); }
+.fetch-ff .ansi-11 { color: var(--a11); }
+.fetch-ff .ansi-bg-11 { background: var(--a11); }
+.fetch-ff .ansi-12 { color: var(--a12); }
+.fetch-ff .ansi-bg-12 { background: var(--a12); }
+.fetch-ff .ansi-13 { color: var(--a13); }
+.fetch-ff .ansi-bg-13 { background: var(--a13); }
+.fetch-ff .ansi-14 { color: var(--a14); }
+.fetch-ff .ansi-bg-14 { background: var(--a14); }
+.fetch-ff .ansi-15 { color: var(--a15); }
+.fetch-ff .ansi-bg-15 { background: var(--a15); }
 .fetch-body {
   display: flex;
   gap: 18px;

@@ -39,7 +39,6 @@
     "[onclick]",
     '[tabindex]:not([tabindex="-1"])',
     '[contenteditable]:not([contenteditable="false"])',
-    "[data-nf-clickable]",
   ]
     .concat(ROLES.split(",").map((r) => '[role="' + r + '"]'))
     .join(",");
@@ -164,6 +163,7 @@
     let lastParent = null;
     let lastParentPointer = false;
     const roots = [doc];
+    const clickTargets = globalThis.__nfClickTargets || null;
     const filter = {
       acceptNode(n) {
         if (SKIP_TAGS.has(n.localName)) return NodeFilter.FILTER_REJECT;
@@ -184,7 +184,7 @@
           frames.push(el);
           continue;
         }
-        let cand = el.matches(SELECTOR);
+        let cand = el.matches(SELECTOR) || (clickTargets !== null && clickTargets.has(el));
         let cursorTest = false;
         let r = null;
         if (!cand) {

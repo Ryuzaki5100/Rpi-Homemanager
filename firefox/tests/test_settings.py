@@ -327,9 +327,9 @@ def test_enum_popup_and_list_editor_changes_start_page(driver, uuid, ext_dotfile
     keys(d, Keys.ENTER)
     assert status_mode(d) == "LIST"
     keys(d, "J")
-    assert wait(lambda: (stored(d, "nixfoxStart") or {}).get("panes") == ["github", "fetch", "matrix"]), stored(d, "nixfoxStart")
+    assert wait(lambda: (stored(d, "nixfoxStart") or {}).get("panes") == ["fetch", "matrix", "github"]), stored(d, "nixfoxStart")
     keys(d, "d", "d")
-    assert wait(lambda: (stored(d, "nixfoxStart") or {}).get("panes") == ["github", "matrix"]), stored(d, "nixfoxStart")
+    assert wait(lambda: (stored(d, "nixfoxStart") or {}).get("panes") == ["fetch", "github"]), stored(d, "nixfoxStart")
     keys(d, "a")
     assert status_mode(d) == "MENU"
     keys(d, Keys.ENTER)

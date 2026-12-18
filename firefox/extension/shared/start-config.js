@@ -3,7 +3,8 @@
  *   window.NIXFOX_START = {
  *     boot:   { enabled, minMs },
  *     layout: "split" | "three-columns" | "left-stack" | "top-wide",
- *     panes:  ["fetch", "github", "matrix"],     // order = slot order
+ *     panes:  ["matrix", "fetch", "github"],     // order = slot order
+ *     fetch:  { tool },                          // nitch | fastfetch
  *     github: { user, enabled },
  *     matrix: { speed, density, charset },       // charset: katakana | binary | ascii
  *     saver:  { enabled, idleMinutes, scene }    // scene: random | gothic-l | drift | level-0

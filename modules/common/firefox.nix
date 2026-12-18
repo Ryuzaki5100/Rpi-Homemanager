@@ -373,6 +373,7 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     window.NIXFOX_START = ${builtins.toJSON {
       inherit (cfg.start) layout panes;
       boot = { inherit (cfg.start.boot) enabled minMs; };
+      fetch = { inherit (cfg.start.fetch) tool; };
       github = { inherit (cfg.start.github) user enabled; };
       matrix = { inherit (cfg.start.matrix) speed density charset; };
       saver = { inherit (cfg.start.saver) enabled idleMinutes scene; };
@@ -559,8 +560,13 @@ in
       };
       panes = mkOption {
         type = types.listOf (types.enum [ "fetch" "github" "matrix" ]);
-        default = [ "fetch" "github" "matrix" ];
+        default = [ "matrix" "fetch" "github" ];
         description = "Start page panes; order is slot order.";
+      };
+      fetch.tool = mkOption {
+        type = types.enum [ "nitch" "fastfetch" ];
+        default = "nitch";
+        description = "System-info program shown in the start page fetch pane (nitch falls back to fastfetch where it is not installed, e.g. macOS).";
       };
       github = {
         enabled = mkOption { type = types.bool; default = true; description = "Show the GitHub pane."; };

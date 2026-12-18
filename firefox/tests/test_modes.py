@@ -501,3 +501,28 @@ def test_which_key_never_times_out_then_runs_key(inputs):
 def chrome_js(d, script, *args):
     with d.context(d.CONTEXT_CHROME):
         return d.execute_script(script, *args)
+
+
+def test_consumed_key_release_never_reaches_page(nixfox_loaded, page):
+    d = page("keyleak.html")
+    WebDriverWait(d, 10).until(lambda x: vim_js(x, "return !!arguments[0].getElementById('nf-vim-mode')"))
+    focus_page(d)
+    d.execute_script("window.__log.length = 0")
+    keys(d, " ")
+    time.sleep(0.6)
+    keys(d, " ")
+    time.sleep(0.8)
+    assert palette_open(d)
+    keys(d, Keys.ESCAPE)
+    time.sleep(0.5)
+    log = d.execute_script("return window.__log")
+    assert not [e for e in log if e[1] == "Space" and e[0] in ("keyup", "keypress")], log
+    assert d.execute_script("return window.__vid.playing") is False
+    # Shift+Esc passthrough: keys are not consumed, so the page sees them
+    ActionChains(d).key_down(Keys.SHIFT).send_keys(Keys.ESCAPE).key_up(Keys.SHIFT).perform()
+    time.sleep(0.4)
+    d.execute_script("window.__log.length = 0")
+    keys(d, "k")
+    time.sleep(0.3)
+    assert d.execute_script("return window.__log.some(e => e[0] === 'keyup' && e[1] === 'KeyK')")
+    ActionChains(d).key_down(Keys.SHIFT).send_keys(Keys.ESCAPE).key_up(Keys.SHIFT).perform()

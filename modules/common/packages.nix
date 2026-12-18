@@ -40,7 +40,7 @@
     jq
 
     # System info
-    fastfetch
+    fastfetch # nitch is Linux-only (modules/linux/packages.nix); the start page falls back to this
     btop
     clock-rs
     dripfetch

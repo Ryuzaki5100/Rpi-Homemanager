@@ -71,7 +71,8 @@
   add(P, "nixfox.start.boot.enabled", "Boot sequence", "bool", true, { help: "Play the boot sequence on the start page." });
   add(P, "nixfox.start.boot.minMs", "Boot minimum (ms)", "int", 3000, { min: 1, max: 60000, step: 250, help: "Minimum boot sequence duration." });
   add(P, "nixfox.start.layout", "Layout", "enum", "split", { options: opts("split", "three-columns", "left-stack", "top-wide"), help: "Start page pane layout." });
-  add(P, "nixfox.start.panes", "Panes (order = slots)", "list-enum", ["fetch", "github", "matrix"], { options: opts("fetch", "github", "matrix"), help: "Panes shown, in slot order. a add, dd delete, J/K reorder." });
+  add(P, "nixfox.start.panes", "Panes (order = slots)", "list-enum", ["matrix", "fetch", "github"], { options: opts("fetch", "github", "matrix"), help: "Panes shown, in slot order. a add, dd delete, J/K reorder." });
+  add(P, "nixfox.start.fetch.tool", "Fetch tool", "enum", "nitch", { options: opts("nitch", "fastfetch"), help: "System-info program in the fetch pane (nitch falls back to fastfetch when missing)." });
   add(P, "nixfox.start.github.enabled", "GitHub pane", "bool", true, { help: "Show the GitHub pane." });
   add(P, "nixfox.start.github.user", "GitHub user", "text", "", { pattern: "^[A-Za-z0-9-]{0,39}$", help: "GitHub login for the pane (empty: pane stays idle)." });
   add(P, "nixfox.start.matrix.speed", "Matrix speed", "float", 1, { min: 0.1, max: 5, step: 0.1, help: "Matrix rain speed multiplier." });

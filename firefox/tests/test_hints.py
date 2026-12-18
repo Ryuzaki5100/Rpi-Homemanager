@@ -313,3 +313,16 @@ def test_token_swap_relay_gets_nothing(nixfox_loaded, driver, site, site_x):
     a, b = rect(d, "#a"), rect(d, "#b")
     assert label_over(d, a, pad=0)
     assert label_over(d, b, pad=0) is None, labels(d)
+
+
+def test_custom_element_with_ctor_listener_upgrades_and_is_hinted(nixfox_loaded, page):
+    d = page("hints3.html")
+    time.sleep(0.6)
+    assert d.execute_script("return [window.__ctor, document.querySelectorAll('#card .kid').length]") == [1, 1]
+    assert d.execute_script("return document.querySelectorAll('[data-nf-clickable]').length") == 0
+    open_hints(d)
+    lab = label_over(d, rect(d, "#card"))
+    assert lab
+    keys(d, lab)
+    WebDriverWait(d, 3).until(lambda x: x.execute_script("return window.__clicked") == 1)
+    assert d.execute_script("return document.querySelectorAll('[data-nf-clickable]').length") == 0
