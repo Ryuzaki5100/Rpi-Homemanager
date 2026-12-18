@@ -13,7 +13,7 @@
   const COMMANDS = [
     ["settings", "open the settings page"], ["terminal", "in-browser terminal tab"], ["palette", "command palette"],
     ["split / vsplit [url|terminal|start]", "tile a new pane"], ["only", "leave tiling"],
-    ["layout save|load <name>", "save or load a tiling layout"], ["unsplit", "undo a Firefox split view"],
+    ["layout save|load <name>", "save or load a tiling layout"], ["unsplit", "collapse back to one pane (same as :only)"],
     ["theme <name>", "switch palette"], ["crt preset|set|toggle|reset", "CRT knobs"],
     ["open / tabopen <url>", "navigate"], ["search <q>", "web search"], ["help [topic]", "this help"],
   ];

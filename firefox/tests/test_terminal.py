@@ -151,7 +151,7 @@ def test_alt_xbs_send_commands_and_never_type_symbols(driver, page, uuid):
     # x opened the float; b opened a bottom split that s replaced by a side split
     assert got["st"]["floatWinId"] is not None
     assert got["st"]["splitTabId"] is not None
-    assert got["st"]["splitOrientation"] == "horizontal"
+    assert got["st"]["splitOrientation"] == "vertical"  # side = tile to the right
 
 
 def test_xterm_side_split_opens_terminal_and_toggles_closed(driver, uuid):
@@ -160,18 +160,18 @@ def test_xterm_side_split_opens_terminal_and_toggles_closed(driver, uuid):
     set_term_cfg(d, {"backend": "xterm"})
     turl = f"moz-extension://{uuid}/terminal/terminal.html"
     nterm = "return gBrowser.tabs.filter(t => t.linkedBrowser.currentURI.spec === arguments[0]).length"
-    panes = "return gBrowser.tabs.filter(t => t.splitview).length"
+    panes = "return window.__nixfoxTile('getLayout').rects?.length || 0"
     res = run_cmd(d, "terminal-side")
     assert res["ok"], res
     assert wait(lambda: chrome(d, nterm, turl) == 1), "terminal split tab missing"
-    assert wait(lambda: chrome(d, panes) == 2), "not a split view"
+    assert wait(lambda: chrome(d, panes) == 2), "not tiled"
     res = run_cmd(d, "terminal-side")
     assert res["ok"], res
     assert wait(lambda: chrome(d, nterm, turl) == 0), "toggle did not close the terminal"
     assert wait(lambda: chrome(d, panes) == 0)
     # bottom = top/bottom orientation
     assert run_cmd(d, "terminal-bottom")["ok"]
-    assert wait(lambda: chrome(d, "return gBrowser.tabpanels.getAttribute('data-nixfox-split')") == "vertical")
+    assert wait(lambda: chrome(d, panes) == 2)
     assert run_cmd(d, "terminal-bottom")["ok"]
     assert wait(lambda: chrome(d, nterm, turl) == 0)
 
@@ -217,7 +217,7 @@ def test_tile_accessibility_error_falls_back_to_xterm_split_with_notice(driver, 
     assert res["noticeAction"] == {"id": "openAxSettings", "label": "open settings"}, res
     assert tiles(d), "tile was never attempted"
     assert wait(lambda: chrome(d, nterm, turl) == 1), "xterm fallback split missing"
-    assert wait(lambda: chrome(d, "return gBrowser.tabpanels.getAttribute('data-nixfox-split')") == "horizontal")
+    assert wait(lambda: chrome(d, "return window.__nixfoxTile('getLayout').rects?.length || 0") == 2)
 
 
 def test_leader_t_uses_the_default_position(driver, page, uuid):

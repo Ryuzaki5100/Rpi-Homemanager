@@ -714,66 +714,7 @@
   async function runSplitCommand(orientation, arg) {
     // vim semantics: :vsplit = side by side, :split = stacked
     const res = await runTile("split", [orientation === "vertical" ? "right" : "down", tilePaneUrl(arg)]);
-    return res.ok ? { ok: true, notice: "Pane added (" + res.panes + ")" } : res;
-  }
-
-  // Firefox's own 2-tab split view (used by the xterm terminal toggles).
-  async function runFxSplitCommand(orientation, arg) {
-    const active = await getActiveTab();
-    if (!active) return { ok: false, error: "no active tab" };
-    if (active.pinned) return { ok: false, error: "unpin the tab before splitting" };
-    const windowId = active.windowId;
-    const raw = String(arg || "").trim();
-    let target = null;
-    let focus = "a";
-    if (raw) {
-      const low = raw.toLowerCase();
-      let url = null;
-      if (low === "terminal" || low === "term" || low === "terminal-tab") {
-        url = browser.runtime.getURL("terminal/terminal.html");
-      } else if (low === "start" || low === "newtab" || low === "new-tab" || low === "home") {
-        url = browser.runtime.getURL("start/start.html");
-      } else {
-        url = normaliseUrl(raw);
-      }
-      target = await browser.tabs.create({ windowId, url, active: true });
-      focus = "b";
-    } else {
-      const tabs = (await browser.tabs.query({ windowId })).slice().sort((a, b) => a.index - b.index);
-      const pos = tabs.findIndex((t) => t.id === active.id);
-      const candidates = [];
-      if (pos >= 0) {
-        if (tabs[pos + 1]) candidates.push(tabs[pos + 1]);
-        if (tabs[pos - 1]) candidates.push(tabs[pos - 1]);
-      }
-      for (const tab of candidates) {
-        if (!tab.pinned && tab.id !== active.id) {
-          target = tab;
-          break;
-        }
-      }
-      if (!target) {
-        target = tabs.find((t) => t.id !== active.id && !t.pinned) || null;
-      }
-      if (!target) {
-        target = await browser.tabs.create({
-          windowId,
-          url: browser.runtime.getURL("start/start.html"),
-          active: true,
-        });
-        focus = "b";
-      } else {
-        focus = "a";
-      }
-    }
-    const all = (await browser.tabs.query({ windowId })).slice().sort((a, b) => a.index - b.index);
-    const indexA = all.findIndex((t) => t.id === active.id);
-    const indexB = all.findIndex((t) => t.id === target.id);
-    if (indexA < 0 || indexB < 0) return { ok: false, error: "split tabs not found" };
-    const res = await chromeCall("splitView", indexA, indexB, orientation, focus);
-    if (!res || !res.ok) return { ok: false, error: (res && res.error) || "split view failed" };
-    const label = orientation === "vertical" ? "vertical (top/bottom)" : "horizontal (side by side)";
-    return { ok: true, notice: "Split view " + label, tabId: target.id };
+    return res.ok ? { ok: true, notice: "Pane added (" + res.panes + ")", tabId: res.tabId } : res;
   }
 
   // -----------------------------------------------------------------------
@@ -865,7 +806,7 @@
         if (same) return { ok: true, notice: "Terminal split closed" };
       }
     }
-    const res = await runFxSplitCommand(orientation, "terminal");
+    const res = await runSplitCommand(orientation, "terminal");
     if (res && res.ok) {
       termState.splitTabId = res.tabId;
       termState.splitOrientation = orientation;
@@ -912,7 +853,7 @@
     if (kind === "default") kind = cfg.position === "bottom" ? "bottom" : "side";
     let res;
     if (kind === "float") res = await toggleTermFloat();
-    else if (cfg.backend === "xterm") res = await toggleTermSplit(kind === "side" ? "horizontal" : "vertical");
+    else if (cfg.backend === "xterm") res = await toggleTermSplit(kind === "side" ? "vertical" : "horizontal");
     else {
       const origin = await getActiveTab().catch(() => null);
       res = await toggleGhostty(kind === "side" ? "right" : "bottom", cfg);
@@ -921,7 +862,7 @@
         // open the in-browser xterm split in the same position instead.
         const needsAx = /accessib/i.test(String(res.error || ""));
         const why = needsAx ? "Ghostty tiling needs Accessibility" : "Ghostty tiling unavailable (" + (res.error || "error") + ")";
-        res = await toggleTermSplit(kind === "side" ? "horizontal" : "vertical");
+        res = await toggleTermSplit(kind === "side" ? "vertical" : "horizontal");
         if (res && res.ok) {
           const toast = { text: why + " — opened in-browser terminal", error: false };
           if (needsAx) toast.action = { id: "openAxSettings", label: "open settings" };
@@ -947,9 +888,8 @@
   }
 
   async function runUnsplitCommand() {
-    const res = await chromeCall("unsplitView");
-    if (!res || !res.ok) return { ok: false, error: (res && res.error) || "unsplit failed" };
-    return { ok: true, notice: "Split view closed" };
+    const res = await runTile("only", []);
+    return res.ok ? { ok: true, notice: "Back to one pane" } : res;
   }
 
   async function runCommand(id) {
