@@ -1,5 +1,6 @@
 {
   config,
+  options,
   lib,
   pkgs,
   ...
@@ -39,6 +40,21 @@ let
     ;
 
   cfg = config.nixfox;
+
+  # firefox/settings.json is written by the NIXFOX settings page through the
+  # native host (validated there). Values become lib.mkDefault, so explicit
+  # `nixfox.*` config still wins; `{}` (or no file) changes nothing.
+  settingsFile = ../../firefox/settings.json;
+  userSettings = if builtins.pathExists settingsFile then builtins.fromJSON (builtins.readFile settingsFile) else { };
+  userKnobs = lib.filterAttrs (n: _: n != "preset") (userSettings.knobs or { });
+  userPrefs = userSettings.firefoxPrefs or { };
+  userThemeOk = userSettings ? theme && builtins.elem userSettings.theme themeNames;
+  userPresetOk = userSettings ? knobs && userSettings.knobs ? preset
+    && builtins.elem userSettings.knobs.preset [ "dim" "standard" "overdrive" ];
+  platformBackend = if pkgs.stdenv.hostPlatform.isDarwin then "ghostty" else "xterm";
+  flattenAttrs = prefix: set:
+    lib.concatMapAttrs (n: v:
+      if lib.isAttrs v then flattenAttrs "${prefix}${n}." v else { "${prefix}${n}" = v; }) set;
 
   homeDir = config.home.homeDirectory;
   configDir = "${config.xdg.configHome}/nixfox";
@@ -105,7 +121,7 @@ let
     };
   };
 
-  defaultKnobs = presetValues.${cfg.defaultPreset} // {
+  knobsFor = preset: fontSize: presetValues.${preset} // {
     bezel = true;
     power_on = true;
     overlay = true;
@@ -113,8 +129,22 @@ let
     curvature = false;
     transparency = true;
     transparency_level = 30;
-    preset = cfg.defaultPreset;
+    text_tint = 0.6;
+    ui_font_size = fontSize;
+    preset = preset;
   };
+  defaultKnobs = knobsFor cfg.defaultPreset cfg.font.size // userKnobs;
+
+  # True Nix defaults (the option declarations, BEFORE firefox/settings.json) and
+  # the options pinned by explicit .nix config (priority below mkDefault).
+  optionLeaves = f: lib.mapAttrsRecursiveCond (v: !lib.isOption v) (_: f) options.nixfox;
+  nixDefaults =
+    flattenAttrs "nixfox." (optionLeaves (o: o.default))
+    // lib.mapAttrs' (n: v: lib.nameValuePair "knobs.${n}" v)
+      (knobsFor options.nixfox.defaultPreset.default options.nixfox.font.size.default)
+    // { theme = options.nixfox.defaultTheme.default; };
+  pinnedIds = map (n: { "nixfox.defaultTheme" = "theme"; "nixfox.defaultPreset" = "knobs.preset"; }.${n} or n)
+    (lib.attrNames (lib.filterAttrs (_: v: v) (flattenAttrs "nixfox." (optionLeaves (o: o.highestPrio < 1000)))));
 
   clamp = value: low: high: if value < low then low else if value > high then high else value;
   glassBase =
@@ -184,6 +214,9 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
       --nf-glass-pct-weak: ${toString glassWeak}%;
       --nf-page-alpha: ${toString pageAlpha}%;
       --nf-page-alpha-strong: ${toString pageAlphaStrong}%;
+      --nf-font-family: ${fontStack};
+      --nf-font-weight: ${toString cfg.font.weight};
+      --nf-ui-font-size: ${toString cfg.font.size}px;
     }
   '';
 
@@ -240,7 +273,7 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     }
     {
       key = "Space e / Space h / gB";
-      desc = "Focus/open or hide the NIXFOX tab-tree sidebar";
+      desc = "Space e toggles the tab-tree sidebar (focus-neutral); Space h opens + focuses it; gB toggles. Pause after Space for the which-key popup";
     }
     {
       key = "Space t";
@@ -256,7 +289,15 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     }
     {
       key = "<Tab> / <S-Tab>";
-      desc = "Cycle recent tabs — MRU HUD";
+      desc = "Cycle recent tabs — MRU HUD (normal mode, page, nothing focused; elsewhere Tab is untouched)";
+    }
+    {
+      key = "Shift+Esc";
+      desc = "Passthrough mode (PASS): NIXFOX consumes no keys; per-site list via nixfox.passthroughSites";
+    }
+    {
+      key = "jk / jl / kj (insert)";
+      desc = "Held-key chords: jk normal mode, jl ':' command bar, kj bookmark page";
     }
     {
       key = "Alt+h / Alt+l";
@@ -285,6 +326,14 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     {
       key = "<Esc>";
       desc = "Leave insert mode / close NIXFOX palette, MRU, GLASS, hints or command bar";
+    }
+    {
+      key = "Alt+x / Alt+b / Alt+s";
+      desc = "Toggle terminal float / bottom / side in EVERY mode (matched by key code, never types symbols)";
+    }
+    {
+      key = "<leader>t";
+      desc = "Toggle the default terminal (nixfox.terminal: Ghostty nvim tiled, or in-browser xterm)";
     }
     {
       key = ":terminal / :terminalapp / :ghostty";
@@ -316,8 +365,46 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     }
   ];
 
+  # Browser-UI font (never page content): quoted family first, then fallbacks.
+  fontStack = "${builtins.toJSON cfg.font.family}, \"JetBrainsMono Nerd Font\", ui-monospace, monospace";
+
+  # Start-page settings (shape documented in firefox/extension/shared/start-config.js).
+  startConfigJs = pkgs.writeText "nixfox-start-config.js" ''
+    window.NIXFOX_START = ${builtins.toJSON {
+      inherit (cfg.start) layout panes;
+      boot = { inherit (cfg.start.boot) enabled minMs; };
+      fetch = { inherit (cfg.start.fetch) tool; };
+      github = { inherit (cfg.start.github) user enabled; };
+      matrix = { inherit (cfg.start.matrix) speed density charset; };
+      saver = { inherit (cfg.start.saver) enabled idleMinutes scene; };
+    }};
+  '';
+
+  # Extension pages share this one-rule stylesheet (imported by shared/vim-page.css).
+  fontCss = pkgs.writeText "nixfox-font.css" ''
+    :root { --nf-font-family: ${fontStack}; --nf-font-weight: ${toString cfg.font.weight}; --nf-ui-font-size: ${toString cfg.font.size}px; }
+  '';
+
+  # Built-time values of the settings-page options (flat ids; see
+  # firefox/extension/shared/settings-schema.js) plus platform-dependent defaults.
+  settingsBaked = flattenAttrs "nixfox." {
+    terminal = cfg.terminal;
+    font = { inherit (cfg.font) family weight; };
+    start = cfg.start;
+    passthroughSites = cfg.passthroughSites;
+  } // flattenAttrs "keys." (userSettings.keys or { })
+    // flattenAttrs "settings." (userSettings.settings or { });
+
   keymapJs = pkgs.writeText "nixfox-keymap.js" ''
+    window.NIXFOX_SETTINGS = ${builtins.toJSON {
+      baked = settingsBaked;
+      defaults = { "nixfox.terminal.backend" = platformBackend; };
+      inherit nixDefaults;
+      pinned = pinnedIds;
+    }};
     window.NIXFOX_KEYMAP = ${builtins.toJSON keymap};
+    window.NIXFOX_PASSTHROUGH = ${builtins.toJSON cfg.passthroughSites};
+    window.NIXFOX_TERMINAL = ${builtins.toJSON cfg.terminal};
   '';
 
   # Cloister Black L outline generated at build time from the same recipe as
@@ -341,7 +428,12 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     python3 ${../../scripts/glyph.py} CloisterBlack.ttf L --js > "$out"
   '';
 
-  nixfoxCtl = pkgs.callPackage ../../pkgs/nixfox-ctl.nix { };
+  # Accessibility-API window tiler (Ghostty beside/under the browser); macOS only.
+  nixfoxTile = if pkgs.stdenv.hostPlatform.isDarwin then pkgs.callPackage ../../pkgs/nixfox-tile.nix { } else null;
+
+  nixfoxCtl = pkgs.callPackage ../../pkgs/nixfox-ctl.nix {
+    tileBin = if nixfoxTile == null then null else "${nixfoxTile}/bin/nixfox-tile";
+  };
 
   # xterm.js powers the embedded NIXFOX terminal (browser tab with real shell
   # sessions via the nixfox native PTY host). Pinned npm tarballs, copied into
@@ -357,40 +449,31 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     hash = "sha256-kXrESXJFPV7tUu3B5QJgx2OYzkjPIpDC5gZxECu6CzM=";
   };
 
+  xtermAddonWebgl = pkgs.fetchurl {
+    name = "xterm-addon-webgl-0.18.0.tgz";
+    url = "https://registry.npmjs.org/@xterm/addon-webgl/-/addon-webgl-0.18.0.tgz";
+    hash = "sha256-YinlwLZqneDhVWAukFhmBcU7kdavZXpsviuDd9YBk3A=";
+  };
+
   nixfoxExtension = pkgs.callPackage ../../pkgs/nixfox-extension.nix {
     srcDir = firefoxSrcDir + "/extension";
-    inherit themesJs keymapJs glyphJs addonId xtermJs xtermAddonFit;
+    inherit themesJs keymapJs glyphJs startConfigJs fontCss addonId xtermJs xtermAddonFit xtermAddonWebgl;
     version = "0.1.0";
   };
 
-  # Pinned AMO extensions (URL + hash from addons.mozilla.org API).
+  # AMO extensions pinned in firefox/extensions.json. The NIXFOX extension
+  # manager (palette: "Extensions: manage") installs live and records the
+  # add-on there through the native host, so they survive a rebuild.
   addon = pkgs.callPackage ../../pkgs/firefox-addon.nix { };
-  addons = {
-    ublock-origin = addon {
-      pname = "ublock-origin";
-      version = "1.77.4";
-      addonId = "uBlock0@raymondhill.net";
-      url = "https://addons.mozilla.org/firefox/downloads/file/5316374/ublock_origin-1.77.4.xpi";
-      hash = "sha256-X/1SuGPVoCpjlCPpAlL3p/iGbFWZ42CXD00fad/Et0o=";
-      description = "uBlock Origin content blocker";
-    };
-    sponsorblock = addon {
-      pname = "sponsorblock";
-      version = "6.1.7";
-      addonId = "sponsorBlocker@ajay.app";
-      url = "https://addons.mozilla.org/firefox/downloads/file/4897574/sponsorblock-6.1.7.xpi";
-      hash = "sha256-DVDhYyxvFe4VpUPmcOHFcpdGBaXAJiKRbgjgJoA9+D8=";
-      description = "SponsorBlock — skip sponsorships on YouTube";
-    };
-    bitwarden = addon {
-      pname = "bitwarden-password-manager";
-      version = "2026.11.1";
-      addonId = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
-      url = "https://addons.mozilla.org/firefox/downloads/file/5382183/bitwarden_password_manager-2026.11.1.xpi";
-      hash = "sha256-74v3nw3rAD/0saiIMn5NxRItTm+MwU5JIOgkYmbIFe4=";
-      description = "Bitwarden Password Manager";
-    };
-  };
+  extensionEntries = builtins.fromJSON (builtins.readFile ../../firefox/extensions.json);
+  addons = map (e: addon {
+    pname = e.slug;
+    version = e.version or "0";
+    addonId = e.id;
+    url = e.url;
+    hash = e.sha256;
+    description = e.name;
+  }) extensionEntries;
 
   # Live chrome theme bridge injected into the Nixpkgs wrapper's AutoConfig
   # (mozilla.cfg). Besides the build-time wrapped app, this lets the URL bar and
@@ -424,6 +507,103 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
 in
 {
   options.nixfox = {
+    terminal = {
+      backend = mkOption {
+        type = types.enum [ "ghostty" "xterm" ];
+        # Ghostty tiling needs the macOS Accessibility helper; elsewhere use xterm.
+        default = platformBackend;
+        defaultText = lib.literalExpression ''if isDarwin then "ghostty" else "xterm"'';
+        description = "Default terminal: Ghostty running `command`, tiled by NIXFOX through macOS Accessibility, or the faster in-browser xterm.js terminal.";
+      };
+      position = mkOption {
+        type = types.enum [ "side" "bottom" ];
+        default = "side";
+        description = "Where `Space t` puts the default terminal (Alt+s / Alt+b always use side / bottom).";
+      };
+      ratio = mkOption {
+        type = types.numbers.between 0.15 0.8;
+        default = 0.4;
+        description = "Share of the screen the Ghostty terminal takes when tiled.";
+      };
+      command = mkOption {
+        type = types.strMatching "[A-Za-z0-9_./ =:+-]+";
+        default = "nvim";
+        description = "Command Ghostty runs when NIXFOX has to launch it (`open -na Ghostty --args -e <command>`).";
+      };
+    };
+    font = {
+      family = mkOption {
+        type = types.str;
+        default = "JetBrains Mono";
+        description = "Font family for ALL browser UI (chrome, sidebar, palette, statusbar, start page, terminal chrome). Never applied to web page content.";
+      };
+      size = mkOption {
+        type = types.ints.between 11 20;
+        default = 14;
+        description = "Base font size (px) for the browser UI; the ui_font_size knob overrides it live. Never applied to web page content.";
+      };
+      weight = mkOption {
+        type = types.ints.between 100 900;
+        default = 500;
+        description = "Font weight for the browser UI (500-600 keeps it bold, not thin).";
+      };
+    };
+    start = {
+      boot = {
+        enabled = mkOption { type = types.bool; default = true; description = "Play the boot sequence on the start page."; };
+        minMs = mkOption { type = types.ints.positive; default = 3000; description = "Minimum boot sequence duration (ms)."; };
+      };
+      layout = mkOption {
+        type = types.enum [ "split" "three-columns" "left-stack" "top-wide" ];
+        default = "split";
+        description = "Start page pane layout.";
+      };
+      panes = mkOption {
+        type = types.listOf (types.enum [ "fetch" "github" "matrix" ]);
+        default = [ "matrix" "fetch" "github" ];
+        description = "Start page panes; order is slot order.";
+      };
+      fetch.tool = mkOption {
+        type = types.enum [ "nitch" "fastfetch" ];
+        default = "nitch";
+        description = "System-info program shown in the start page fetch pane (nitch falls back to fastfetch where it is not installed, e.g. macOS).";
+      };
+      github = {
+        enabled = mkOption { type = types.bool; default = true; description = "Show the GitHub pane."; };
+        user = mkOption { type = types.str; default = ""; description = "GitHub user for the GitHub pane (empty: pane stays idle)."; };
+      };
+      matrix = {
+        speed = mkOption { type = types.numbers.positive; default = 1; description = "Matrix rain speed multiplier."; };
+        density = mkOption { type = types.numbers.positive; default = 1; description = "Matrix rain density multiplier."; };
+        charset = mkOption {
+          type = types.enum [ "katakana" "binary" "ascii" ];
+          default = "katakana";
+          description = "Matrix rain character set.";
+        };
+      };
+      saver = {
+        enabled = mkOption { type = types.bool; default = true; description = "Idle screensaver."; };
+        idleMinutes = mkOption { type = types.numbers.positive; default = 5; description = "Idle minutes before the screensaver."; };
+        scene = mkOption {
+          type = types.enum [ "random" "gothic-l" "drift" "level-0" ];
+          default = "random";
+          description = "Screensaver scene.";
+        };
+      };
+    };
+    passthroughSites = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [
+        "*.youtube.com"
+        "docs.google.com"
+      ];
+      description = ''
+        Hostname globs where NIXFOX starts in passthrough mode (it consumes
+        no keys except Shift+Escape). Extra hosts can be added at runtime via
+        the palette command "Passthrough: toggle for this site".
+      '';
+    };
     defaultTheme = mkOption {
       type = types.enum themeNames;
       default = "retro-orange";
@@ -447,7 +627,11 @@ in
     };
   };
 
-  config = {
+  config = lib.mkMerge [ {
+    nixfox = lib.mapAttrsRecursive (_: lib.mkDefault) (userSettings.nixfox or { })
+      // optionalAttrs userThemeOk { defaultTheme = lib.mkDefault userSettings.theme; }
+      // optionalAttrs userPresetOk { defaultPreset = lib.mkDefault userSettings.knobs.preset; };
+
     programs.firefox = {
       enable = true;
 
@@ -512,6 +696,8 @@ in
           # userChrome / userContent + unsigned local NIXFOX extension.
           "toolkit.legacyUserProfileCustomizations.stylesheets" = true;
           "xpinstall.signatures.required" = false;
+          # NIXFOX privileged chrome bridge is a WebExtension Experiment API.
+          "extensions.experiments.enabled" = true;
           "extensions.autoDisableScopes" = 0;
 
           # Shell / layout.
@@ -553,10 +739,8 @@ in
           "widget.macos.titlebar-blend-mode.behind-window" = true;
           "browser.tabs.allow_transparent_browser" = true;
 
-          # Typography.
-          "font.name.monospace.x-western" = "JetBrainsMono Nerd Font";
-          "font.name.sans-serif.x-western" = "JetBrainsMono Nerd Font";
-          "font.name.serif.x-western" = "JetBrainsMono Nerd Font";
+          # Typography: web page fonts stay at Firefox defaults; the UI font
+          # (nixfox.font.*) is applied to browser chrome only (chrome.css).
 
           # Light debloat: telemetry, studies, Pocket, sponsored content.
           "toolkit.telemetry.enabled" = false;
@@ -576,19 +760,15 @@ in
           "browser.newtabpage.activity-stream.section.highlights.includePocket" = false;
           "browser.newtabpage.activity-stream.feeds.topsites" = false;
           "browser.newtabpage.activity-stream.default.sites" = "";
-        };
+        } // userPrefs;
 
-        extensions.packages = [
-          nixfoxExtension
-          addons.ublock-origin
-          addons.sponsorblock
-          addons.bitwarden
-        ];
+        extensions.packages = [ nixfoxExtension ] ++ addons;
       };
     };
 
     home.packages = [
       pkgs.nerd-fonts.jetbrains-mono
+      pkgs.jetbrains-mono
       nixfoxCtl
     ];
 
@@ -713,5 +893,38 @@ in
         '';
       };
     };
-  };
+  }
+
+  # Nixfox.app: renamed/re-iconed copy of the wrapped Firefox ESR bundle, installed as a
+  # real directory in ~/Applications (Spotlight does not index symlinks into /nix/store).
+  (lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
+    let
+      nixfoxApp = pkgs.callPackage ../../pkgs/nixfox-app.nix {
+        firefox = config.programs.firefox.finalPackage;
+      };
+    in
+    {
+      home.activation.nixfoxApp = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        src="${nixfoxApp}/Applications/Nixfox.app"
+        dst="$HOME/Applications/Nixfox.app"
+        marker="$HOME/Applications/.Nixfox.app.store-path"
+        if [ ! -d "$dst" ] || [ "$(cat "$marker" 2>/dev/null)" != "$src" ]; then
+          $DRY_RUN_CMD mkdir -p "$HOME/Applications"
+          # Stage in a .noindex folder: Spotlight would otherwise index the
+          # half-copied bundle as a plain folder and keep that record after the mv.
+          stage="$HOME/Applications/.nixfox-stage.noindex"
+          $DRY_RUN_CMD rm -rf "$stage"
+          $DRY_RUN_CMD mkdir -p "$stage"
+          $DRY_RUN_CMD /bin/cp -R "$src" "$stage/Nixfox.app"
+          $DRY_RUN_CMD /bin/chmod -R u+w "$stage/Nixfox.app"
+          [ ! -e "$dst" ] || $DRY_RUN_CMD /bin/mv "$dst" "$stage/old.app"
+          $DRY_RUN_CMD /bin/mv "$stage/Nixfox.app" "$dst"
+          $DRY_RUN_CMD rm -rf "$stage"
+          if [ -z "''${DRY_RUN:-}" ]; then printf '%s' "$src" > "$marker"; fi
+          $DRY_RUN_CMD /usr/bin/touch "$dst"
+          $DRY_RUN_CMD /usr/bin/mdimport "$dst" || true
+        fi
+      '';
+    }
+  )) ];
 }

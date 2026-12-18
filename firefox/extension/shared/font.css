@@ -1,0 +1,8 @@
+/* Placeholder: replaced at Nix build time with nixfox.font.{family,weight}
+ * (see modules/common/firefox.nix). Consumers use
+ * var(--nf-font-family, <fallback>) / var(--nf-font-weight, 500). */
+:root {
+  --nf-font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace;
+  --nf-font-weight: 500;
+  --nf-ui-font-size: 14px;
+}

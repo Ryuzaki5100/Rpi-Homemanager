@@ -17,7 +17,7 @@
   --nf-bezel-w: 10px;
   --nf-bezel-r: 16px;
 
-  --nf-mono: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
+  --nf-mono: var(--nf-font-family, "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace);
 
   /* Firefox chrome theme variables, mapped onto the phosphor palette. */
   --lwt-accent-color: var(--nf-bg) !important;
@@ -96,7 +96,14 @@ body {
 }
 
 #navigator-toolbox {
-  background: color-mix(in srgb, var(--nf-bg) var(--nf-glass-pct, 100%), transparent) !important;
+  background-color: color-mix(in srgb, var(--nf-bg) var(--nf-glass-pct, 100%), transparent) !important;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 1px,
+    rgb(from var(--nf-scanline) r g b / calc(alpha * var(--nf-scanlines) * 0.5)) 2px,
+    rgba(0, 0, 0, 0) 3px
+  ) !important;
   border-bottom: 1px solid var(--nf-border) !important;
   padding-top: 2px !important;
 }
@@ -115,7 +122,7 @@ body {
   color: var(--nf-fg-dim) !important;
   border-top: 1px solid var(--nf-border) !important;
   font-family: var(--nf-mono) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
 }
 
 toolbarseparator {
@@ -175,7 +182,8 @@ toolbarbutton[id$="-browser-action"] {
 
 /* Window buttons (macOS traffic lights): align them with the URL bar row. */
 .titlebar-buttonbox-container {
-  margin-inline: 8px !important;
+  align-items: center !important;
+  align-self: center !important;
 }
 
 .titlebar-buttonbox {
@@ -214,13 +222,6 @@ toolbarbutton[id$="-browser-action"] {
     height: auto !important;
   }
 
-  /* Center the native traffic lights against the single-row URL bar without
-   * changing the toolbar height. */
-  .titlebar-buttonbox-container {
-    margin-inline: 8px !important;
-    transform: translateY(24px) !important;
-  }
-
   #nav-bar {
     padding-top: 1px !important;
     padding-left: 86px !important;
@@ -239,7 +240,7 @@ toolbarbutton[id$="-browser-action"] {
 #urlbar,
 #searchbar {
   font-family: var(--nf-mono) !important;
-  font-size: 14px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.167) !important;
 }
 
 #urlbar-background {
@@ -270,7 +271,7 @@ toolbarbutton[id$="-browser-action"] {
   color: var(--nf-accent) !important;
   font-family: var(--nf-mono) !important;
   font-weight: bold !important;
-  font-size: 14px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.167) !important;
   margin-inline-end: 6px !important;
   opacity: 0.95 !important;
   text-shadow: 0 0 calc(var(--nf-bloom) * 6px) var(--nf-glow) !important;
@@ -337,7 +338,7 @@ panel {
   border: 1px solid var(--nf-border) !important;
   border-radius: 0 !important;
   font-family: var(--nf-mono) !important;
-  font-size: 12.5px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.042) !important;
   --panel-background: var(--nf-bg-float) !important;
   --panel-color: var(--nf-fg) !important;
   --panel-border-color: var(--nf-border) !important;
@@ -414,7 +415,7 @@ tooltip {
   border: 1px solid var(--nf-border) !important;
   border-radius: 0 !important;
   font-family: var(--nf-mono) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   box-shadow: 0 0 12px rgba(0, 0, 0, 0.8) !important;
 }
 
@@ -450,7 +451,7 @@ findbar {
   border: 1px solid var(--nf-border) !important;
   border-radius: 0 !important;
   font-family: var(--nf-mono) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   padding: 2px 8px !important;
   margin: 0 6px 6px 6px !important;
   box-shadow: 0 0 calc(var(--nf-bloom) * 8px) var(--nf-glow) !important;
@@ -460,7 +461,14 @@ findbar {
  * glass background; the chrome containers stay transparent so the window
  * vibrancy shines through. */
 #sidebar-box {
-  background: transparent !important;
+  background-color: transparent !important;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 1px,
+    rgb(from var(--nf-scanline) r g b / calc(alpha * var(--nf-scanlines) * 0.5)) 2px,
+    rgba(0, 0, 0, 0) 3px
+  ) !important;
   color: var(--nf-fg) !important;
   border-inline-end: 1px solid var(--nf-border) !important;
   min-width: 250px !important;
@@ -494,7 +502,21 @@ findbar {
 }
 
 #tabbrowser-tabpanels {
-  background: color-mix(in srgb, var(--nf-bg) var(--nf-glass-pct, 100%), transparent) !important;
+  background-color: color-mix(in srgb, var(--nf-bg) var(--nf-glass-pct, 100%), transparent) !important;
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0px,
+      rgba(0, 0, 0, 0) 1px,
+      rgb(from var(--nf-scanline) r g b / calc(alpha * var(--nf-scanlines) * 0.5)) 2px,
+      rgba(0, 0, 0, 0) 3px
+    ),
+    radial-gradient(
+      ellipse at center,
+      rgba(0, 0, 0, 0) 52%,
+      rgba(0, 0, 0, calc((var(--nf-vignette) * 0.55 + var(--nf-curvature-on) * 0.25) * 0.9)) 100%
+    ),
+    linear-gradient(var(--nf-tint), var(--nf-tint)) !important;
   margin: calc(var(--nf-bezel-w) / 2) !important;
   border: var(--nf-bezel-w) solid color-mix(in srgb, #030303 var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-radius: var(--nf-bezel-r) !important;
@@ -516,69 +538,13 @@ browser[type="content-primary"] {
   border-radius: calc(var(--nf-bezel-r) + var(--nf-curvature-on) * 26px) !important;
 }
 
-/* ----------------------------------------------------------------------- */
-/* CRT glass layers over the entire browser window                          */
-/* ----------------------------------------------------------------------- */
-
-/* Scanlines + flicker. */
-#main-window::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 2147483647;
-  background:
-    repeating-linear-gradient(
-      to bottom,
-      rgba(0, 0, 0, 0) 0px,
-      rgba(0, 0, 0, 0) 1px,
-      var(--nf-scanline) 2px,
-      rgba(0, 0, 0, 0) 3px
-    );
-  opacity: calc(var(--nf-scanlines) * 0.5);
-  animation: nf-flicker 7s infinite steps(90);
-}
-
-@keyframes nf-flicker {
-  0%, 100% {
-    opacity: calc(var(--nf-scanlines) * 0.5);
-  }
-  48% {
-    opacity: calc(var(--nf-scanlines) * 0.5);
-  }
-  49% {
-    opacity: calc(var(--nf-scanlines) * 0.5 * (1 - 0.35 * var(--nf-flicker-on)));
-  }
-  50% {
-    opacity: calc(var(--nf-scanlines) * 0.5);
-  }
-  73% {
-    opacity: calc(var(--nf-scanlines) * 0.5);
-  }
-  74% {
-    opacity: calc(var(--nf-scanlines) * 0.5 * (1 - 0.22 * var(--nf-flicker-on)));
-  }
-  75% {
-    opacity: calc(var(--nf-scanlines) * 0.5);
-  }
-}
-
-/* Vignette + faint warm phosphor cast. */
-#main-window::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 2147483646;
-  background:
-    radial-gradient(
-      ellipse at center,
-      rgba(0, 0, 0, 0) 52%,
-      rgba(0, 0, 0, calc(var(--nf-vignette) * 0.55 + var(--nf-curvature-on) * 0.25)) 100%
-    ),
-    linear-gradient(var(--nf-tint), var(--nf-tint));
-  opacity: 0.9;
-}
+/* NB: color-mix() inside gradient stops does not paint in Firefox ESR 153, so
+ * the scanline strength uses relative-colour syntax instead. */
+/* The CRT (scanlines, vignette, phosphor tint) is painted as background
+ * layers on the glass surfaces BEHIND web content (see #tabbrowser-tabpanels
+ * above), never as an overlay: media stays pixel-identical and nothing needs
+ * a per-scroll mask. Flicker is intentionally not animated here: a background
+ * layer cannot be faded independently, and an overlay would sit above media. */
 
 /* Selection, scrollbars in chrome. */
 ::selection {
@@ -635,4 +601,182 @@ browser[type="content-primary"] {
 
 #tabbrowser-tabpanels[splitview] > .split-view-panel.split-view-panel-active > .browserContainer {
   border-color: var(--nf-border) !important;
+}
+
+/* ----------------------------------------------------------------------- */
+/* IDE shell (nvim look): UI font, bufferline, floating address prompt      */
+/* ----------------------------------------------------------------------- */
+
+/* JetBrains Mono at a firm weight for ALL browser UI (never page content:
+ * these selectors are chrome documents only). */
+#main-window,
+#navigator-toolbox,
+#nav-bar,
+#urlbar,
+#urlbar-input,
+.urlbarView,
+.urlbarView-row,
+#sidebar-box,
+menupopup,
+panel,
+tooltip,
+findbar,
+#statuspanel-label,
+#nixfox-bufferline,
+toolbarbutton,
+menuitem,
+menu {
+  font-family: var(--nf-mono) !important;
+  font-weight: var(--nf-font-weight, 500) !important;
+}
+
+/* Bufferline (nvim-bufferline): numbered buffers, active one underlined. */
+#nixfox-bufferline {
+  display: flex;
+  align-items: stretch;
+  box-sizing: border-box;
+  height: 26px;
+  min-height: 26px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1);
+  line-height: 26px;
+  color: var(--nf-fg-dim);
+  /* Opaque on purpose: a glass-translucent strip turns pale grey over a light
+   * backdrop and made the active entry unreadable. */
+  background: var(--nf-bg) !important;
+  border-bottom: 1px solid var(--nf-border);
+  user-select: none;
+  -moz-window-dragging: drag;
+}
+
+/* The (collapsed) tab row above the bufferline only carries the window
+ * controls: paint it like the strip so no translucent/light band shows. */
+#TabsToolbar {
+  background: var(--nf-bg) !important;
+  background-image: none !important;
+}
+
+@media (-moz-platform: macos) {
+  #nixfox-bufferline {
+    padding-inline-start: 84px;
+  }
+
+  /* Traffic lights: the floating titlebar is exactly the bufferline strip
+   * (26px + 1px border) tall; the lights are centred in it and sit 12px from
+   * the window edge. The bufferline's first entry starts after an 84px gutter
+   * that clears them. */
+  #titlebar,
+  #TabsToolbar {
+    height: 27px !important;
+    min-height: 27px !important;
+    max-height: 27px !important;
+  }
+
+  #TabsToolbar {
+    display: flex !important;
+    align-items: center !important;
+  }
+
+  .titlebar-buttonbox-container {
+    height: 27px !important;
+    margin-block: 0 !important;
+    margin-inline: 12px 0 !important;
+    align-items: center !important;
+    transform: none !important;
+  }
+}
+
+#nixfox-bufferline .nf-buf {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 0 10px;
+  max-width: 260px;
+  color: var(--nf-fg-dim);
+  background: transparent;
+  border-inline-end: 1px solid color-mix(in srgb, var(--nf-border) 60%, transparent);
+  cursor: pointer;
+  white-space: nowrap;
+  -moz-window-dragging: no-drag;
+}
+
+#nixfox-bufferline .nf-buf:hover {
+  background: color-mix(in srgb, var(--nf-bg) 80%, var(--nf-accent));
+  color: var(--nf-fg);
+}
+
+#nixfox-bufferline .nf-buf.active {
+  color: var(--nf-fg-bright);
+  background: color-mix(in srgb, var(--nf-bg) 88%, var(--nf-accent)) !important;
+  box-shadow: inset 0 -2px 0 var(--nf-accent), 0 0 calc(var(--nf-bloom) * 8px) var(--nf-glow);
+  font-weight: 700;
+}
+
+#nixfox-bufferline .nf-buf.discarded .nf-buf-title {
+  font-style: italic;
+  opacity: 0.7;
+}
+
+#nixfox-bufferline .nf-buf-num { color: var(--nf-fg-muted); }
+#nixfox-bufferline .nf-buf.active .nf-buf-num { color: var(--nf-accent); }
+#nixfox-bufferline .nf-buf.active .nf-buf-title { color: var(--nf-fg-bright); }
+#nixfox-bufferline .nf-buf-mk { font-size: calc(var(--nf-ui-font-size, 14px) * 0.917); }
+#nixfox-bufferline .nf-buf-busy { color: var(--nf-warn); }
+#nixfox-bufferline .nf-buf-audio { color: var(--nf-accent-alt); }
+#nixfox-bufferline .nf-buf-pin { color: var(--nf-accent); }
+#nixfox-bufferline .nf-buf-mod { color: var(--nf-accent-alt); }
+#nixfox-bufferline .nf-buf-close { opacity: 0.35; padding-inline: 2px; }
+#nixfox-bufferline .nf-buf:hover .nf-buf-close,
+#nixfox-bufferline .nf-buf.active .nf-buf-close { opacity: 0.9; }
+#nixfox-bufferline .nf-buf-close:hover { color: var(--nf-accent); opacity: 1; }
+
+/* No permanent toolbar: the navbar only exists as a floating address prompt. */
+#nav-bar,
+#PersonalToolbar {
+  display: none !important;
+}
+
+#main-window[nixfox-prompt] #nav-bar {
+  display: flex !important;
+  position: fixed !important;
+  top: 14vh !important;
+  left: 0 !important;
+  right: 0 !important;
+  margin-inline: auto !important;
+  width: min(640px, 80vw) !important;
+  min-height: 0 !important;
+  height: auto !important;
+  padding: 6px 8px !important;
+  z-index: 2147483000 !important;
+  box-sizing: border-box !important;
+  border: 1px solid var(--nf-accent) !important;
+  border-radius: 12px !important;
+  background: var(--nf-bg-float) !important;
+  box-shadow:
+    0 8px 28px rgba(0, 0, 0, 0.75),
+    0 0 calc(var(--nf-bloom) * 16px) var(--nf-glow) !important;
+}
+
+#main-window[nixfox-prompt] #nav-bar > :not(#nav-bar-customization-target),
+#main-window[nixfox-prompt] #nav-bar-customization-target > :not(#urlbar-container) {
+  display: none !important;
+}
+
+#main-window[nixfox-prompt] #nav-bar-customization-target {
+  flex: 1 1 auto !important;
+  padding: 0 !important;
+}
+
+#main-window[nixfox-prompt] #urlbar-container {
+  flex: 1 1 auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  width: auto !important;
+}
+
+#main-window[nixfox-prompt] #urlbar-background {
+  border-radius: 8px !important;
 }

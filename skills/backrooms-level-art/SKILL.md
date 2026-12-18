@@ -12,6 +12,9 @@ keys are in `run-level.md`.
 
 ## Core rules
 
+0. Any look change (render or in-engine) runs the `visual-look-loop` skill until the measured
+   ratios match the references.
+
 1. Generator scripts are the source of truth. MCP builds and inspects; headless exports and saves.
 2. 1 Blender unit = 1 stud. Props pivot at floor centre.
 3. Every render starts from a plan export of the real generator (Stage 1), or from a stand-in

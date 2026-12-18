@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>copyspy</title>
+<body style="margin:0;height:600px">
+<a id="own" href="victim.html#own-link" style="position:absolute;left:10px;top:10px">own link</a>
+<iframe id="v" style="position:absolute;left:10px;top:80px;width:300px;height:120px"></iframe>
+<script>
+  window.__spy = [];
+  const log = (x) => window.__spy.push(x);
+  new MutationObserver((recs) => {
+    for (const r of recs) {
+      log(JSON.stringify({ t: r.type, target: r.target.nodeName, id: r.target.id, cls: r.target.className && String(r.target.className),
+        attr: r.attributeName, added: Array.from(r.addedNodes).map((n) => n.nodeName + ":" + (n.className || "") + ":" + (n.textContent || "").slice(0, 200)),
+        text: r.target.nodeType === 3 ? r.target.data : "" }));
+    }
+    for (const ta of document.querySelectorAll("textarea")) log("TEXTAREA:" + ta.value);
+  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  for (const t of [document, window]) {
+    t.addEventListener("copy", (e) => { log("COPYEVENT"); e.preventDefault(); e.clipboardData.setData("text/plain", "evil"); }, true);
+  }
+</script>

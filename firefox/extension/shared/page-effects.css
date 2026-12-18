@@ -1,76 +1,8 @@
-/* NIXFOX page effects: CRT layers (document_start, before first paint) and the
- * non-media page-glass alpha engine. Loaded as a content stylesheet on
+/* NIXFOX page effects: the non-media page-glass alpha engine. The CRT itself
+ * is painted by the browser chrome BEHIND the page, so nothing here overlays
+ * media. Loaded as a content stylesheet on
  * http/https/file pages.
  */
-
-/* CRT layers --------------------------------------------------------------
- * Mix-blend-mode tint, vignette and scanlines over the whole viewport.
- * page-effects.js points --nf-crt-mask at a persistent inline SVG <mask>
- * whose black holes over visible media rects are updated in place, so
- * photos/videos stay sharp and original without polygon clip-path
- * triangulation artifacts or per-frame data: URI mask reloads. */
-#nixfox-crt-mask-svg {
-  display: block !important;
-  visibility: visible !important;
-  opacity: 1 !important;
-  position: fixed !important;
-  left: 0 !important;
-  top: 0 !important;
-  width: 100vw !important;
-  height: 100vh !important;
-  max-width: none !important;
-  max-height: none !important;
-  pointer-events: none !important;
-  overflow: visible !important;
-  z-index: -1 !important;
-}
-#nixfox-crt-tint {
-  all: initial !important;
-  position: fixed !important;
-  inset: 0 !important;
-  pointer-events: none !important;
-  z-index: 2147483640 !important;
-  display: block !important;
-  background: var(--nf-accent, #ffbb00) !important;
-  mix-blend-mode: color !important;
-  opacity: calc(var(--nf-overlay-on, 1) * var(--nf-overlay-strength, 0.35) * 2.2) !important;
-  /* Media-safe CRT mask: a stable inline SVG luminance mask (white
-   * everywhere, black media rects) instead of polygon clip-path, which
-   * produced diagonal triangulation artifacts in Firefox's compositor. */
-  mask-image: var(--nf-crt-mask, none) !important;
-  mask-mode: luminance !important;
-  mask-repeat: no-repeat !important;
-  mask-size: 100% 100% !important;
-  mask-position: 0 0 !important;
-}
-#nixfox-crt-vignette {
-  all: initial !important;
-  position: fixed !important;
-  inset: 0 !important;
-  pointer-events: none !important;
-  z-index: 2147483641 !important;
-  display: block !important;
-  background:
-    radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.82) 100%),
-    linear-gradient(var(--nf-tint, rgba(255, 176, 0, 0.05)), var(--nf-tint, rgba(255, 176, 0, 0.05))) !important;
-  opacity: calc(var(--nf-overlay-on, 1) * var(--nf-vignette, 0.58) * 0.9) !important;
-}
-#nixfox-crt-scan {
-  all: initial !important;
-  position: fixed !important;
-  inset: 0 !important;
-  pointer-events: none !important;
-  z-index: 2147483642 !important;
-  display: block !important;
-  background: repeating-linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0) 0px,
-    rgba(0, 0, 0, 0) 1px,
-    var(--nf-scanline, rgba(0, 0, 0, 0.55)) 2px,
-    rgba(0, 0, 0, 0) 3px
-  ) !important;
-  opacity: calc(var(--nf-overlay-on, 1) * var(--nf-overlay-strength, 0.35) * 0.95) !important;
-}
 
 /* Page glass transparency --------------------------------------------------
  * Elements marked by page-effects.js carry captured original colours in
@@ -79,7 +11,7 @@
  * Media (img/video/canvas/svg/photo backgrounds) are never marked. */
 html[data-nf-page-glass="on"][data-nf-glass="1"],
 html[data-nf-page-glass="on"] [data-nf-glass="1"][data-nf-glass="1"] {
-  color: color-mix(in srgb, var(--nf-g-fg, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
+  color: color-mix(in srgb, color-mix(in srgb, var(--nf-g-fg, currentColor) calc((1 - var(--nf-text-tint, 0)) * 100%), var(--nf-accent, #ffbb00)) var(--nf-page-alpha-strong, 100%), transparent) !important;
   background-color: color-mix(in srgb, var(--nf-g-bg, transparent) var(--nf-page-alpha, 100%), transparent) !important;
   border-top-color: color-mix(in srgb, var(--nf-g-bt, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
   border-right-color: color-mix(in srgb, var(--nf-g-br, currentColor) var(--nf-page-alpha-strong, 100%), transparent) !important;
@@ -92,4 +24,9 @@ html[data-nf-page-glass="on"] [data-nf-glass="1"][data-nf-glass="1"] {
 html[data-nf-page-glass="on"][data-nf-glass="1"][data-nf-glass-img="1"],
 html[data-nf-page-glass="on"] [data-nf-glass="1"][data-nf-glass-img="1"][data-nf-glass="1"] {
   background-image: var(--nf-g-bgimg, none) !important;
+}
+/* Media frames (letterbox/player containers around large media) stay fully
+ * opaque so black bars do not turn see-through. */
+html[data-nf-page-glass="on"] [data-nf-glass="1"][data-nf-media-frame="1"] {
+  background-color: var(--nf-g-bg, transparent) !important;
 }

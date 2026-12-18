@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>inputs</title>
+<body style="background:#fff">
+<input id="inp" type="text" autocomplete="off">
+<textarea id="ta"></textarea>
+<div id="ce" contenteditable="true" style="min-height:2em;border:1px solid #888"></div>
+<script>
+  window.__keys = [];
+  window.addEventListener("keydown", (e) => {
+    window.__keys.push({ key: e.key, meta: e.metaKey, prevented: e.defaultPrevented });
+    // bubble phase on window: runs after the page/extension handlers on document
+    setTimeout(() => {}, 0);
+  });
+  window.addEventListener("keydown", (e) => {
+    window.__last = { key: e.key, meta: e.metaKey, prevented: e.defaultPrevented };
+  });
+</script>

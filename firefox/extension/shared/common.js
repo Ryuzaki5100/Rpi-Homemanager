@@ -26,6 +26,39 @@
     tint: "tint",
   };
 
+  // Live UI-font override from the settings page (storage.local `nixfoxSettings`,
+  // flat ids). Merged into every cssVars() result; extension pages also get it
+  // applied to <html> as soon as it changes. Never touches web page content.
+  Nixfox.fontVars = {};
+  const FAMILY_RE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$/;
+  function readFontVars(flat) {
+    const out = {};
+    const f = flat && flat["nixfox.font.family"];
+    const w = flat && flat["nixfox.font.weight"];
+    if (typeof f === "string" && FAMILY_RE.test(f)) {
+      out["--nf-font-family"] = JSON.stringify(f) + ', "JetBrainsMono Nerd Font", ui-monospace, monospace';
+    }
+    if (Number.isInteger(w) && w >= 100 && w <= 900) out["--nf-font-weight"] = String(w);
+    return out;
+  }
+  function setFontVars(flat) {
+    const prev = Nixfox.fontVars;
+    Nixfox.fontVars = readFontVars(flat);
+    if (typeof document !== "undefined" && root.location && root.location.protocol === "moz-extension:" && document.documentElement) {
+      const st = document.documentElement.style;
+      for (const k of Object.keys(prev)) if (!(k in Nixfox.fontVars)) st.removeProperty(k);
+      for (const [k, v] of Object.entries(Nixfox.fontVars)) st.setProperty(k, v);
+    }
+  }
+  try {
+    if (root.browser && root.browser.storage && root.browser.storage.local) {
+      root.browser.storage.local.get("nixfoxSettings").then((r) => setFontVars(r && r.nixfoxSettings)).catch(() => {});
+      root.browser.storage.onChanged.addListener((ch, area) => {
+        if (area === "local" && ch.nixfoxSettings) setFontVars(ch.nixfoxSettings.newValue);
+      });
+    }
+  } catch (_e) {}
+
   Nixfox.cssVars = function (theme, knobs) {
     const t = theme || {};
     const k = knobs || {};
@@ -38,6 +71,8 @@
       return Number.isFinite(n) ? n : fallback;
     };
     vars["--nf-scanlines"] = (num(k.scanlines, 45) / 100).toFixed(2);
+    vars["--nf-ui-font-size"] = Math.max(11, Math.min(20, Math.round(num(k.ui_font_size, 14)))) + "px";
+    vars["--nf-text-tint"] = String(num(k.text_tint, 0.6));
     vars["--nf-bloom"] = (num(k.bloom, 45) / 100).toFixed(2);
     vars["--nf-vignette"] = (num(k.vignette, 58) / 100).toFixed(2);
     vars["--nf-overlay-on"] = k.overlay === false ? "0" : "1";
@@ -66,6 +101,7 @@
       vars["--nf-page-alpha"] = pageBase + "%";
       vars["--nf-page-alpha-strong"] = Math.min(100, pageBase + 20) + "%";
     }
+    Object.assign(vars, Nixfox.fontVars);
     return vars;
   };
 
@@ -84,6 +120,8 @@
       theme: "retro-orange",
       knobs: {
         scanlines: 45,
+        text_tint: 0.6,
+        ui_font_size: 14,
         bloom: 45,
         vignette: 58,
         bezel: true,

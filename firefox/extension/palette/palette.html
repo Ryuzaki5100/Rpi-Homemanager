@@ -11,7 +11,8 @@
         margin: 0;
         background: var(--nf-bg, #0a0a08);
         color: var(--nf-fg, #ffb000);
-        font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, monospace;
+        font-family: var(--nf-font-family, "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace);
+        font-weight: var(--nf-font-weight, 500);
         overflow: hidden;
       }
       body::after {
@@ -45,6 +46,7 @@
     <script src="../shared/themes.js"></script>
     <script src="../shared/common.js"></script>
     <script src="../shared/keymap.js"></script>
+    <script src="../shared/modes.js"></script>
     <script src="../shared/overlay.js"></script>
     <script src="palette.js"></script>
   </body>

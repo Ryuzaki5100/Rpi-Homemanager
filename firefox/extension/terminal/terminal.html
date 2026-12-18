@@ -8,7 +8,7 @@
     <script src="../shared/common.js"></script>
     <script src="../shared/boot.js"></script>
     <link rel="icon" href="../icons/nixfox.svg" />
-    <link rel="stylesheet" href="../shared/vim.css" />
+    <link rel="stylesheet" href="../shared/vim-page.css" />
     <link rel="stylesheet" href="../vendor/xterm/xterm.css" />
     <link rel="stylesheet" href="terminal.css" />
   </head>
@@ -25,11 +25,13 @@
         <span class="term-hints">
           <b>Alt+hjkl</b> focus
           <span class="sep">·</span>
+          nvim: <b>jk</b>, then <b>jk</b> again → NIXFOX normal · <b>Ctrl-\ Ctrl-n</b>
+          <span class="sep">·</span>
           <b>Alt+\</b> side split
           <span class="sep">·</span>
           <b>Alt+-</b> bottom split
           <span class="sep">·</span>
-          <b>Alt+x</b> close
+          <b>Alt+w</b> close
           <span class="sep">·</span>
           <b>Alt+z</b> zoom
           <span class="sep">·</span>
@@ -42,10 +44,18 @@
         <span class="term-foot-hint">real shell via nixfox native PTY</span>
       </footer>
     </div>
+    <script src="../shared/modes.js"></script>
     <script src="../shared/overlay.js"></script>
     <script src="../shared/vim.js"></script>
+    <script src="../shared/glyph-data.js"></script>
+    <script src="../shared/saver.js"></script>
+    <script src="../shared/saver-engine.js"></script>
+    <script src="../shared/saver-scenes/gothic-l.js"></script>
+    <script src="../shared/saver-scenes/drift.js"></script>
+    <script src="../shared/saver-scenes/level-0.js"></script>
     <script src="../vendor/xterm/xterm.js"></script>
     <script src="../vendor/xterm/addon-fit.js"></script>
+    <script src="../vendor/xterm/addon-webgl.js"></script>
     <script src="terminal.js"></script>
   </body>
 </html>

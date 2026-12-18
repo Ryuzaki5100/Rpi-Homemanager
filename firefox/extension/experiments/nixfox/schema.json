@@ -1,0 +1,129 @@
+[
+  {
+    "namespace": "nixfox",
+    "description": "NIXFOX privileged chrome bridge (replaces the AutoConfig file poll).",
+    "functions": [
+      {
+        "name": "sidebar", "type": "function", "async": true,
+        "parameters": [
+          {"name": "action", "type": "string", "enum": ["show", "hide", "toggle"]},
+          {"name": "focus", "type": "boolean", "optional": true}
+        ]
+      },
+      {
+        "name": "focus", "type": "function", "async": true,
+        "parameters": [
+          {"name": "target", "type": "string", "enum": ["sidebar", "content", "urlbar"]}
+        ]
+      },
+      {
+        "name": "focusDirection", "type": "function", "async": true,
+        "parameters": [
+          {"name": "direction", "type": "string", "enum": ["left", "right", "up", "down"]}
+        ]
+      },
+      {
+        "name": "splitView", "type": "function", "async": true,
+        "parameters": [
+          {"name": "indexA", "type": "integer"},
+          {"name": "indexB", "type": "integer"},
+          {"name": "orientation", "type": "string", "optional": true},
+          {"name": "focus", "type": "string", "optional": true}
+        ]
+      },
+      {"name": "unsplitView", "type": "function", "async": true, "parameters": []},
+      {
+        "name": "setSplitOrientation", "type": "function", "async": true,
+        "parameters": [{"name": "orientation", "type": "string", "optional": true}]
+      },
+      {"name": "getLayout", "type": "function", "async": true, "parameters": []},
+      {
+        "name": "setChromeCss", "type": "function", "async": true,
+        "parameters": [
+          {"name": "slot", "type": "string", "enum": ["theme", "preview"]},
+          {"name": "css", "type": "string", "optional": true}
+        ]
+      },
+      {
+        "name": "installAddon", "type": "function", "async": true,
+        "parameters": [{"name": "url", "type": "string"}, {"name": "hash", "type": "string"}]
+      },
+      {
+        "name": "uninstallAddon", "type": "function", "async": true,
+        "parameters": [{"name": "id", "type": "string"}]
+      },
+      {
+        "name": "testMode", "type": "function", "async": true,
+        "description": "True only when the test harness set nixfox.test.allowLoopbackInstall.",
+        "parameters": []
+      },
+      {
+        "name": "confirm", "type": "function", "async": true,
+        "description": "Chrome-side yes/no prompt (cannot be scripted by pages).",
+        "parameters": [{"name": "title", "type": "string"}, {"name": "message", "type": "string"}]
+      },
+      {
+        "name": "setAddonEnabled", "type": "function", "async": true,
+        "parameters": [
+          {"name": "id", "type": "string"},
+          {"name": "enabled", "type": "boolean"}
+        ]
+      },
+      {
+        "name": "chromeHints", "type": "function", "async": true,
+        "parameters": [
+          {"name": "action", "type": "string", "enum": ["show", "hide", "key"]},
+          {"name": "key", "type": "string", "optional": true}
+        ]
+      },
+      {
+        "name": "addressPrompt", "type": "function", "async": true,
+        "description": "Show/hide the floating address prompt (the real urlbar restyled as a centered float).",
+        "parameters": [
+          {"name": "action", "type": "string", "enum": ["show", "hide", "toggle"]},
+          {"name": "initial", "type": "string", "optional": true}
+        ]
+      },
+      {
+        "name": "setWindowTransparent", "type": "function", "async": true,
+        "parameters": [{"name": "enabled", "type": "boolean"}]
+      },
+      {"name": "setAltPassthrough", "type": "function", "async": true, "description": "Leave plain Alt+hjkl to the page in this tab (nvim in the terminal).", "parameters": [{"name": "tabId", "type": "integer"}, {"name": "on", "type": "boolean"}]},
+      {"name": "prefGet", "type": "function", "async": true, "description": "Read an allowlisted Firefox pref (names are checked in parent.js).", "parameters": [{"name": "name", "type": "string"}]},
+      {"name": "prefSet", "type": "function", "async": true, "description": "Write an allowlisted Firefox pref (name, type and range checked in parent.js).", "parameters": [{"name": "name", "type": "string"}, {"name": "value", "type": "any"}]},
+      {"name": "tileLayouts", "type": "function", "async": true, "description": "Names of saved tile layouts.", "parameters": []},
+      {"name": "tileDeleteLayout", "type": "function", "async": true, "description": "Delete a saved tile layout by name.", "parameters": [{"name": "name", "type": "string"}]},
+      {"name": "prefClear", "type": "function", "async": true, "description": "Clear a user value of an allowlisted pref (settings page only).", "parameters": [{"name": "name", "type": "string"}]},
+      {"name": "searchEngines", "type": "function", "async": true, "description": "Visible search engines and the current default.", "parameters": []},
+      {"name": "setDefaultEngine", "type": "function", "async": true, "description": "Set the default search engine by name.", "parameters": [{"name": "name", "type": "string"}]},
+      {"name": "tileSplit", "type": "function", "async": true, "description": "Split the active pane; the new pane is a new tab.", "parameters": [{"name": "dir", "type": "string", "optional": true}, {"name": "url", "type": "string", "optional": true}]},
+      {"name": "tileClose", "type": "function", "async": true, "description": "Close the active pane (its tab).", "parameters": []},
+      {"name": "tileFocus", "type": "function", "async": true, "description": "Focus the spatial neighbour.", "parameters": [{"name": "dir", "type": "string", "optional": false}]},
+      {"name": "tileResize", "type": "function", "async": true, "description": "Move the nearest divider toward dir by step (0.1-0.9 clamp).", "parameters": [{"name": "dir", "type": "string", "optional": false}, {"name": "step", "type": "number", "optional": true}]},
+      {"name": "tileMove", "type": "function", "async": true, "description": "Swap the active pane with its neighbour.", "parameters": [{"name": "dir", "type": "string", "optional": false}]},
+      {"name": "tileCycle", "type": "function", "async": true, "description": "Focus next/previous pane.", "parameters": [{"name": "step", "type": "number", "optional": true}]},
+      {"name": "tileOnly", "type": "function", "async": true, "description": "Leave tiling keeping the current pane.", "parameters": []},
+      {"name": "tileZoom", "type": "function", "async": true, "description": "Toggle zoom of the active pane.", "parameters": []},
+      {"name": "tileEqualize", "type": "function", "async": true, "description": "Equalize pane sizes.", "parameters": []},
+      {"name": "tileGetLayout", "type": "function", "async": true, "description": "Current layout tree and rects.", "parameters": []},
+      {"name": "tileSaveLayout", "type": "function", "async": true, "description": "Save the layout (URL tree) under a name.", "parameters": [{"name": "name", "type": "string", "optional": true}]},
+      {"name": "tileLoadLayout", "type": "function", "async": true, "description": "Build a layout from a tree or saved name.", "parameters": [{"name": "tree", "type": "any"}]}
+    ],
+    "events": [
+      {
+        "name": "onChromeHintsEnd", "type": "function",
+        "description": "Chrome hints mode ended (selection, Escape, timeout, focus loss).",
+        "parameters": [
+          {"name": "info", "type": "object", "additionalProperties": {"type": "any"}}
+        ]
+      },
+      {
+        "name": "onChromeKey", "type": "function",
+        "description": "Alt-modified key seen in a browser window (never Meta).",
+        "parameters": [
+          {"name": "info", "type": "object", "additionalProperties": {"type": "any"}}
+        ]
+      }
+    ]
+  }
+]

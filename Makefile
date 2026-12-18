@@ -19,7 +19,7 @@ DAEMON_STOP := sudo systemctl stop docker
 IP_CMD := hostname -I | awk '{print $$1}'
 endif
 
-.PHONY: help require-linux require-darwin mac-server mac-server-status tailscale pi-subnet-router rpi-usb-gadget rpi-usb-gadget-legacy rpi-usb-gadget-status rpi-usb-gadget-verify rpi-usb-gadget-dry-run rpi-usb-gadget-diagnose rpi-usb-gadget-restore wifitui-sudo immich-setup immich-teardown immich-start immich-stop immich-shutdown immich-restart immich-pull immich-update immich-logs immich-logs-server immich-logs-ml immich-logs-postgres immich-logs-redis immich-status immich-exec immich-db-shell immich-sync immich-backup immich-restore immich-clean immich-prune immich-ip immich-check-hdd immich-hdd-mount immich-hdd-unmount immich-hdd-status immich-link-library immich-hdd-undo immich-ssd-undo immich-hdd-backup immich-ssd-backup
+.PHONY: nixfox-dev nixfox-test nixfox-dev-stop help require-linux require-darwin mac-server mac-server-status tailscale pi-subnet-router rpi-usb-gadget rpi-usb-gadget-legacy rpi-usb-gadget-status rpi-usb-gadget-verify rpi-usb-gadget-dry-run rpi-usb-gadget-diagnose rpi-usb-gadget-restore wifitui-sudo immich-setup immich-teardown immich-start immich-stop immich-shutdown immich-restart immich-pull immich-update immich-logs immich-logs-server immich-logs-ml immich-logs-postgres immich-logs-redis immich-status immich-exec immich-db-shell immich-sync immich-backup immich-restore immich-clean immich-prune immich-ip immich-check-hdd immich-hdd-mount immich-hdd-unmount immich-hdd-status immich-link-library immich-hdd-undo immich-ssd-undo immich-hdd-backup immich-ssd-backup
 
 # Fail fast on targets that only make sense on Linux (HDD/Samba/backups).
 require-linux:
@@ -71,8 +71,23 @@ tailscale:
 pi-subnet-router: require-linux
 	bash $(HOME)/dotfiles/scripts/setup-tailscale.sh --subnet-router
 
+# --- NIXFOX dev loop (separate profile/instance; never touches ~/.config/firefox) ---
+nixfox-dev:
+	bash scripts/nixfox-dev.sh dev
+
+nixfox-dev-stop:
+	bash scripts/nixfox-dev.sh stop
+
+nixfox-test:
+	bash scripts/nixfox-dev.sh test
+
 help:
 	@echo "Usage: make immich-<target>"
+	@echo ""
+	@echo "NIXFOX:"
+	@echo "  nixfox-dev              - Build from working tree, relaunch a separate dev Firefox (cache profile)"
+	@echo "  nixfox-dev-stop         - Stop the dev Firefox started by nixfox-dev"
+	@echo "  nixfox-test             - Headless selenium smoke tests in firefox/tests"
 	@echo ""
 	@echo "Home server:"
 	@echo "  mac-server              - macOS: stays off after outage, no sleep, fixed IP, SSH only, Tailscale daemon"

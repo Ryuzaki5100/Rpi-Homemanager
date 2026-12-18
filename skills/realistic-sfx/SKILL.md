@@ -1,6 +1,6 @@
 ---
 name: realistic-sfx
-description: Use when making realistic sound effects with an agent that cannot hear, for any project and any engine - footsteps per surface (carpet, wet carpet, tile, concrete, wood, metal, gravel), impacts, squelches, drips, scuffs, cloth - by physically based synthesis, layering, surface damping, round-robin variation, loudness normalisation and engine export, judged blind by spectrogram and metrics with a separate critic. Drives ~/sound-realism-kit (sk CLI). Also use when a game's footsteps or one-shots "sound wrong" (too clicky, too hard, too dry, too samey), when a level or material needs matching sounds, or when wiring a sound bank into Roblox's Audio API. Game projects adapt it with a sound.project.json and an engine profile.
+description: Use when making realistic sound effects with an agent that cannot hear, for any project and any engine - footsteps per surface (carpet, wet carpet, tile, concrete, wood, metal, gravel), impacts, squelches, drips, scuffs, cloth, sticky/tacky floors, seamless ambience loops (hums, buzzes, alarms, klaxons) - by physically based synthesis, layering, surface damping, round-robin variation, loudness normalisation and engine export, judged blind by spectrogram and metrics with a separate critic. Drives ~/sound-realism-kit (sk CLI). Also use when a game's footsteps or one-shots "sound wrong" (too clicky, too hard, too dry, too samey), when a level or material needs matching sounds, or when wiring a sound bank into Roblox's Audio API. Game projects adapt it with a sound.project.json and an engine profile.
 ---
 
 # realistic-sfx
@@ -17,10 +17,12 @@ Read `docs/do-not.md` before the first render.
 | Commands, adopting a project, a new engine | kit `README.md` |
 | Where the physics and thresholds come from (sourced) | kit `docs/research.md` |
 | Recipe keys, starting recipes for new surfaces | kit `docs/footsteps.md` |
+| Seamless ambience loops (buzz, hum, alarm): recipe keys, seam and harshness rules | kit `docs/loops.md` (`sk loop`, `sk loop-analyze`, banks of `kind: loop`) |
 | Builder / critic / verifier prompts, reading a sheet, take culling | kit `docs/workflow.md` |
 | Faults already found and their fixes | kit `docs/do-not.md` |
 | Roblox upload limits, quotas, the Audio API, character sounds | kit `docs/engines/roblox.md`; call `get_best_practices` too |
-| A worked bank (dry and wet carpet, walk/run/land) | kit `recipes/footsteps/` |
+| A worked bank (dry, wet and sticky carpet, walk/run/land) | kit `recipes/footsteps/` |
+| A worked loop (klaxon-synth fluorescent buzz) | kit `recipes/loops/` |
 
 ```sh
 SK=~/sound-realism-kit/bin/sk

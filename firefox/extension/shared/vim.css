@@ -1,25 +1,12 @@
 /* NIXFOX native Vim layer: full-width lualine-style status bar, command bar,
- * visual/insert/normal modes, hints and toast.
+ * which-key and toast. Loaded INSIDE the closed shadow root of #nixfox-vim-root
+ * (selectors hang off #nf-root, the wrapper inside the shadow). Page-level
+ * rules live in vim-page.css.
  * Status bar colours mirror ~/nixvim retro-orange.vim:
  *   StatusLine   fg var(--nf-bg)      bg var(--nf-accent)
  *   StatusLineNC fg var(--nf-fg-dim)  bg var(--nf-bg-alt)
  */
-:root {
-  --nf-vim-statusbar-h: 24px;
-}
-
-/* Extension pages hide their content until boot.js/page scripts hydrate the
- * real palette (no build-time orange flash). */
-html.nf-boot {
-  background-color: var(--nf-bg, #0a0a08) !important;
-}
-html.nf-boot body,
-html.nf-boot #nixfox-vim-root,
-html.nf-boot #nixfox-overlay-root {
-  visibility: hidden !important;
-}
-
-#nixfox-vim-root {
+#nf-root {
   position: fixed !important;
   inset: 0 !important;
   z-index: 2147483646 !important;
@@ -31,26 +18,28 @@ html.nf-boot #nixfox-overlay-root {
   border: 0 !important;
   background: transparent !important;
   pointer-events: none !important;
-  font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, monospace !important;
+  font-family: var(--nf-font-family, "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace) !important;
+  font-weight: var(--nf-font-weight, 500) !important;
   color: var(--nf-fg, #ffb000) !important;
   line-height: 1.35 !important;
-  font-size: 14px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.167) !important;
   text-align: left !important;
   -webkit-font-smoothing: antialiased !important;
 }
-#nixfox-vim-root * {
+#nf-root * {
   box-sizing: border-box !important;
   font-family: inherit !important;
+  font-weight: inherit;
 }
-#nixfox-vim-root .nf-vim-hidden {
+#nf-root .nf-vim-hidden {
   display: none !important;
 }
-#nixfox-vim-root .nf-vim-hidden.nf-vim-hidden {
+#nf-root .nf-vim-hidden.nf-vim-hidden {
   display: none !important;
 }
 
 /* Status bar (lualine / StatusLine style) ------------------------------- */
-#nixfox-vim-root .nf-vim-statusbar {
+#nf-root .nf-vim-statusbar {
   position: fixed !important;
   left: 0 !important;
   right: 0 !important;
@@ -65,7 +54,7 @@ html.nf-boot #nixfox-overlay-root {
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) var(--nf-glass-pct-strong, 100%), transparent) !important;
   border-top: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-dim, #996600) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   line-height: 1 !important;
   letter-spacing: 0.06em !important;
   text-transform: none !important;
@@ -74,7 +63,7 @@ html.nf-boot #nixfox-overlay-root {
     0 -1px 0 rgba(0, 0, 0, 0.85),
     inset 0 1px 0 rgba(0, 0, 0, 0.4) !important;
 }
-#nixfox-vim-root .nf-vim-mode {
+#nf-root .nf-vim-mode {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -83,38 +72,38 @@ html.nf-boot #nixfox-overlay-root {
   padding: 0 14px !important;
   background: var(--nf-accent, #ffbb00) !important;
   color: var(--nf-bg, #0a0a08) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   font-weight: 700 !important;
   letter-spacing: 0.14em !important;
   text-transform: uppercase !important;
   text-shadow: none !important;
   white-space: nowrap !important;
 }
-#nixfox-vim-root .nf-vim-mode[data-mode="insert"] {
+#nf-root .nf-vim-mode[data-mode="insert"] {
   background: var(--nf-fg-bright, #ffcc00) !important;
   color: var(--nf-bg, #0a0a08) !important;
 }
-#nixfox-vim-root .nf-vim-mode[data-mode="visual"] {
+#nf-root .nf-vim-mode[data-mode="visual"] {
   background: var(--nf-accent-alt, #ff8800) !important;
   color: var(--nf-bg, #0a0a08) !important;
 }
-#nixfox-vim-root .nf-vim-mode[data-mode="command"] {
+#nf-root .nf-vim-mode[data-mode="command"] {
   background: var(--nf-fg, #ffb000) !important;
   color: var(--nf-bg, #0a0a08) !important;
 }
-#nixfox-vim-root .nf-vim-mode[data-mode="hint"] {
+#nf-root .nf-vim-mode[data-mode="hint"] {
   background: var(--nf-warn, #ffd700) !important;
   color: var(--nf-bg, #0a0a08) !important;
 }
-#nixfox-vim-root .nf-vim-mode[data-mode="terminal"] {
+#nf-root .nf-vim-mode[data-mode="terminal"] {
   background: var(--nf-accent-alt, #ff8800) !important;
   color: var(--nf-bg, #0a0a08) !important;
 }
-#nixfox-vim-root .nf-vim-mode[data-mode="tree"] {
+#nf-root .nf-vim-mode[data-mode="tree"] {
   background: var(--nf-accent, #ffbb00) !important;
   color: var(--nf-bg, #0a0a08) !important;
 }
-#nixfox-vim-root .nf-vim-st-context {
+#nf-root .nf-vim-st-context {
   flex: 1 1 auto !important;
   min-width: 0 !important;
   display: flex !important;
@@ -124,11 +113,11 @@ html.nf-boot #nixfox-overlay-root {
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
   color: var(--nf-fg, #ffb000) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   letter-spacing: 0.02em !important;
   text-transform: none !important;
 }
-#nixfox-vim-root .nf-vim-st-right {
+#nf-root .nf-vim-st-right {
   flex: 0 0 auto !important;
   display: flex !important;
   align-items: center !important;
@@ -136,80 +125,80 @@ html.nf-boot #nixfox-overlay-root {
   padding: 0 12px !important;
   white-space: nowrap !important;
   color: var(--nf-fg-dim, #996600) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   letter-spacing: 0.03em !important;
 }
-#nixfox-vim-root .nf-vim-st-right b {
+#nf-root .nf-vim-st-right b {
   font-weight: 600 !important;
 }
-#nixfox-vim-root .nf-vim-st-theme::before {
+#nf-root .nf-vim-st-theme::before {
   content: "theme ";
   color: var(--nf-fg-muted, #805500) !important;
   font-weight: 400 !important;
 }
-#nixfox-vim-root .nf-vim-st-theme b {
+#nf-root .nf-vim-st-theme b {
   color: var(--nf-accent, #ffbb00) !important;
 }
-#nixfox-vim-root .nf-vim-st-preset::before {
+#nf-root .nf-vim-st-preset::before {
   content: "preset ";
   color: var(--nf-fg-muted, #805500) !important;
   font-weight: 400 !important;
 }
-#nixfox-vim-root .nf-vim-st-preset b {
+#nf-root .nf-vim-st-preset b {
   color: var(--nf-fg-bright, #ffcc00) !important;
 }
-#nixfox-vim-root .nf-vim-st-glass::before {
+#nf-root .nf-vim-st-glass::before {
   content: "glass ";
   color: var(--nf-fg-muted, #805500) !important;
   font-weight: 400 !important;
 }
-#nixfox-vim-root .nf-vim-st-glass b {
+#nf-root .nf-vim-st-glass b {
   color: var(--nf-fg-dim, #996600) !important;
 }
-#nixfox-vim-root .nf-vim-st-glass[data-on="1"] b {
+#nf-root .nf-vim-st-glass[data-on="1"] b {
   color: var(--nf-fg-bright, #ffcc00) !important;
 }
 
 /* Narrow sidebar: compact status bar keeps mode + context + theme. */
-html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-mode {
+#nf-root[data-nixfox-surface="sidebar"] .nf-vim-mode {
   min-width: 68px !important;
   padding: 0 9px !important;
-  font-size: 10px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important;
   letter-spacing: 0.1em !important;
 }
-html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-st-context {
+#nf-root[data-nixfox-surface="sidebar"] .nf-vim-st-context {
   padding: 0 6px !important;
-  font-size: 10px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important;
 }
-html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-st-right {
+#nf-root[data-nixfox-surface="sidebar"] .nf-vim-st-right {
   padding: 0 8px !important;
   gap: 6px !important;
-  font-size: 10px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important;
 }
-html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-st-theme::before {
+#nf-root[data-nixfox-surface="sidebar"] .nf-vim-st-theme::before {
   content: "" !important;
 }
-html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-st-preset,
-html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-st-glass {
+#nf-root[data-nixfox-surface="sidebar"] .nf-vim-st-preset,
+#nf-root[data-nixfox-surface="sidebar"] .nf-vim-st-glass {
   display: none !important;
 }
 @media (max-width: 640px) {
-  #nixfox-vim-root .nf-vim-st-preset,
-  #nixfox-vim-root .nf-vim-st-glass {
+  #nf-root .nf-vim-st-preset,
+  #nf-root .nf-vim-st-glass {
     display: none !important;
   }
-  #nixfox-vim-root .nf-vim-st-right {
+  #nf-root .nf-vim-st-right {
     gap: 6px !important;
     padding: 0 8px !important;
   }
-  #nixfox-vim-root .nf-vim-mode {
+  #nf-root .nf-vim-mode {
     min-width: 72px !important;
     padding: 0 9px !important;
   }
 }
 
 /* Command bar ------------------------------------------------------------ */
-#nixfox-vim-root .nf-vim-cmdwrap {
+#nf-root .nf-vim-cmdwrap {
   position: fixed !important;
   left: 0 !important;
   right: 0 !important;
@@ -227,19 +216,19 @@ html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-st-glass {
   color: var(--nf-fg, #ffb000) !important;
   z-index: 2 !important;
 }
-#nixfox-vim-root .nf-vim-cmdline {
+#nf-root .nf-vim-cmdline {
   display: flex !important;
   align-items: center !important;
   gap: 7px !important;
   min-height: 24px !important;
 }
-#nixfox-vim-root .nf-vim-prompt {
+#nf-root .nf-vim-prompt {
   color: var(--nf-accent, #ffbb00) !important;
   font-weight: 700 !important;
-  font-size: 16px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.333) !important;
   text-shadow: 0 0 calc(var(--nf-bloom, 0.45) * 6px) var(--nf-glow, rgba(255, 176, 0, 0.55)) !important;
 }
-#nixfox-vim-root .nf-vim-cmdinput {
+#nf-root .nf-vim-cmdinput {
   flex: 1 1 auto !important;
   min-width: 0 !important;
   height: 24px !important;
@@ -251,21 +240,21 @@ html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-st-glass {
   color: var(--nf-fg-bright, #ffcc00) !important;
   caret-color: var(--nf-fg-bright, #ffcc00) !important;
   font: inherit !important;
-  font-size: 15px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1.25) !important;
   box-shadow: none !important;
 }
-#nixfox-vim-root .nf-vim-cmdstatus {
+#nf-root .nf-vim-cmdstatus {
   color: var(--nf-fg-dim, #996600) !important;
-  font-size: 10px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.833) !important;
   white-space: nowrap !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
   max-width: 55% !important;
 }
-#nixfox-vim-root .nf-vim-cmdstatus.error {
+#nf-root .nf-vim-cmdstatus.error {
   color: var(--nf-error, #ff8a8a) !important;
 }
-#nixfox-vim-root .nf-vim-completions {
+#nf-root .nf-vim-completions {
   display: flex !important;
   flex-direction: column !important;
   gap: 1px !important;
@@ -275,40 +264,40 @@ html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-st-glass {
   margin-top: 4px !important;
   padding-top: 4px !important;
 }
-#nixfox-vim-root .nf-vim-completion {
+#nf-root .nf-vim-completion {
   display: flex !important;
   align-items: baseline !important;
   gap: 10px !important;
   padding: 1px 4px !important;
   color: var(--nf-fg-dim, #996600) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   white-space: nowrap !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
 }
-#nixfox-vim-root .nf-vim-completion.selected {
+#nf-root .nf-vim-completion.selected {
   background: var(--nf-selection-bg, #2a1f00) !important;
   color: var(--nf-fg-bright, #ffcc00) !important;
 }
-#nixfox-vim-root .nf-vim-completion b {
+#nf-root .nf-vim-completion b {
   color: var(--nf-accent, #ffbb00) !important;
   font-weight: 600 !important;
 }
-#nixfox-vim-root .nf-vim-completion.selected b {
+#nf-root .nf-vim-completion.selected b {
   color: var(--nf-fg-bright, #ffcc00) !important;
 }
-html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-completion span {
+#nf-root[data-nixfox-surface="sidebar"] .nf-vim-completion span {
   display: none !important;
 }
 
 /* Hint mode -------------------------------------------------------------- */
-#nixfox-vim-root .nf-vim-hints {
+#nf-root .nf-vim-hints {
   position: fixed !important;
   inset: 0 !important;
   pointer-events: none !important;
   z-index: 1 !important;
 }
-#nixfox-vim-root .nf-vim-hint {
+#nf-root .nf-vim-hint {
   position: fixed !important;
   display: inline-flex !important;
   align-items: center !important;
@@ -318,19 +307,19 @@ html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-completion span {
   color: var(--nf-bg, #0a0a08) !important;
   border: 1px solid var(--nf-bg, #0a0a08) !important;
   box-shadow: 0 0 8px var(--nf-glow, rgba(255, 176, 0, 0.55)) !important;
-  font-size: 11px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 0.917) !important;
   font-weight: 700 !important;
   letter-spacing: 0.03em !important;
   line-height: 1.2 !important;
   transform: translate(-50%, -50%) !important;
   white-space: nowrap !important;
 }
-#nixfox-vim-root .nf-vim-hint.matched {
+#nf-root .nf-vim-hint.matched {
   background: var(--nf-accent, #ffbb00) !important;
 }
 
 /* Toast / notices -------------------------------------------------------- */
-#nixfox-vim-root .nf-vim-toast {
+#nf-root .nf-vim-toast {
   position: fixed !important;
   left: 50% !important;
   bottom: calc(var(--nf-vim-statusbar-h, 24px) + 14px) !important;
@@ -341,12 +330,206 @@ html[data-nixfox-surface="sidebar"] #nixfox-vim-root .nf-vim-completion span {
   background: color-mix(in srgb, var(--nf-bg-alt, #12100c) 94%, transparent) !important;
   border: 1px solid var(--nf-border, #805500) !important;
   color: var(--nf-fg-bright, #ffcc00) !important;
-  font-size: 12px !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
   box-shadow: 0 0 14px var(--nf-glow, rgba(255, 176, 0, 0.55)) !important;
   white-space: pre-wrap !important;
   pointer-events: none !important;
 }
-#nixfox-vim-root .nf-vim-toast.error {
+#nf-root .nf-vim-toast.has-action { pointer-events: auto !important; }
+#nf-root .nf-vim-toast-btn {
+  all: unset !important;
+  cursor: pointer !important;
+  color: var(--nf-accent, #ffbb00) !important;
+  text-decoration: underline !important;
+}
+#nf-root .nf-vim-toast.error {
   color: var(--nf-error, #ff8a8a) !important;
   border-color: var(--nf-error, #ff8a8a) !important;
+}
+
+/* which-key popup (<leader>) */
+#nf-root .nf-vim-whichkey {
+  position: fixed !important;
+  right: 16px !important;
+  bottom: calc(var(--nf-vim-statusbar-h, 24px) + 14px) !important;
+  min-width: 220px !important;
+  padding: 6px 12px !important;
+  z-index: 4 !important;
+  background: color-mix(in srgb, var(--nf-bg-alt, #12100c) 94%, transparent) !important;
+  border: 1px solid var(--nf-border, #805500) !important;
+  color: var(--nf-fg-bright, #ffcc00) !important;
+  font-size: calc(var(--nf-ui-font-size, 14px) * 1) !important;
+  box-shadow: 0 0 14px var(--nf-glow, rgba(255, 176, 0, 0.55)) !important;
+  pointer-events: none !important;
+}
+#nf-root .nf-vim-wk-title {
+  opacity: 0.7;
+  margin-bottom: 4px;
+}
+#nf-root .nf-vim-wk-row b {
+  display: inline-block;
+  min-width: 44px;
+}
+#nf-root .nf-vim-mode[data-mode="pass"] {
+  background: var(--nf-error, #ff8a8a) !important;
+  color: var(--nf-bg, #000) !important;
+}
+
+/* ======================================================================== *
+ * lualine: coloured mode section with a powerline arrow, host/title section,
+ * right-hand sections (theme, scroll %, tab n/N). Mode colours derive from
+ * the theme palette (green/magenta/blue are blended into --nf-accent so they
+ * stay inside the retro phosphor look).
+ * ======================================================================== */
+#nf-root .nf-vim-statusbar {
+  --nf-mode-bg: var(--nf-accent, #ffbb00);
+  font-weight: 600 !important;
+  border-top: 1px solid var(--nf-border, #805500) !important;
+}
+#nf-root .nf-vim-mode {
+  position: relative !important;
+  overflow: visible !important;
+  z-index: 1 !important;
+  min-width: 84px !important;
+  background: var(--nf-mode-bg) !important;
+  color: var(--nf-bg, #0a0a08) !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.12em !important;
+}
+#nf-root .nf-vim-mode::after {
+  content: "" !important;
+  position: absolute !important;
+  top: 0 !important;
+  right: -9px !important;
+  width: 0 !important;
+  height: 0 !important;
+  border-style: solid !important;
+  border-width: 11px 0 11px 9px !important;
+  border-color: transparent transparent transparent var(--nf-mode-bg) !important;
+}
+#nf-root .nf-vim-mode[data-mode="normal"],
+#nf-root .nf-vim-mode[data-mode="tree"] {
+  --nf-mode-bg: var(--nf-accent, #ffbb00);
+}
+#nf-root .nf-vim-mode[data-mode="insert"],
+#nf-root .nf-vim-mode[data-mode="terminal"] {
+  --nf-mode-bg: color-mix(in srgb, var(--nf-accent, #ffbb00) 50%, #5fdc6f);
+}
+#nf-root .nf-vim-mode[data-mode="visual"] {
+  --nf-mode-bg: color-mix(in srgb, var(--nf-accent-alt, #ff8800) 40%, #e060d0);
+}
+#nf-root .nf-vim-mode[data-mode="hint"] {
+  --nf-mode-bg: var(--nf-warn, #ffd700);
+}
+#nf-root .nf-vim-mode[data-mode="pass"] {
+  --nf-mode-bg: color-mix(in srgb, var(--nf-error, #ff8a8a) 35%, #ff4a4a);
+}
+#nf-root .nf-vim-mode[data-mode="command"] {
+  --nf-mode-bg: color-mix(in srgb, var(--nf-accent, #ffbb00) 30%, #5aa8ff);
+}
+#nf-root .nf-vim-mode[data-mode] {
+  background: var(--nf-mode-bg) !important;
+  color: var(--nf-bg, #0a0a08) !important;
+}
+#nf-root .nf-vim-st-context {
+  padding-left: 18px !important;
+  color: var(--nf-fg, #ffb000) !important;
+  font-weight: 600 !important;
+}
+#nf-root .nf-vim-st-right > * {
+  display: inline-flex !important;
+  gap: 5px !important;
+  align-items: center !important;
+  padding: 0 8px !important;
+  border-left: 1px solid var(--nf-border, #805500) !important;
+  height: 100% !important;
+}
+#nf-root .nf-vim-st-right {
+  gap: 0 !important;
+  padding: 0 !important;
+}
+/* Optional sections vim.js may render: scroll percentage and tab n/N. */
+#nf-root .nf-vim-st-scroll,
+#nf-root .nf-vim-st-tab {
+  color: var(--nf-fg, #ffb000) !important;
+}
+#nf-root .nf-vim-st-scroll::before {
+  content: "\2261 " !important;
+  color: var(--nf-fg-muted, #805500) !important;
+}
+#nf-root .nf-vim-st-tab::before {
+  content: "tab " !important;
+  color: var(--nf-fg-muted, #805500) !important;
+}
+#nf-root[data-nixfox-surface="sidebar"] .nf-vim-mode::after {
+  border-width: 11px 0 11px 7px !important;
+  right: -7px !important;
+}
+
+/* which-key.nvim: rounded float, "key -> description" columns --------------- */
+#nf-root .nf-vim-whichkey {
+  right: 50% !important;
+  transform: translateX(50%) !important;
+  width: min(90vw, 760px) !important;
+  min-width: 0 !important;
+  max-width: min(90vw, 900px) !important;
+  max-height: 60vh !important;
+  overflow-y: auto !important;
+  box-sizing: border-box !important;
+  padding: 0 !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--nf-accent, #ffbb00) !important;
+  background: color-mix(in srgb, var(--nf-bg-float, #1a1612) 96%, transparent) !important;
+  box-shadow:
+    0 6px 24px rgba(0, 0, 0, 0.7),
+    0 0 calc(var(--nf-bloom, 0.45) * 14px) var(--nf-glow, rgba(255, 176, 0, 0.55)) !important;
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(34ch, 1fr)) !important;
+  column-gap: 14px !important;
+  row-gap: 1px !important;
+}
+#nf-root .nf-vim-whichkey.nf-vim-hidden {
+  display: none !important;
+}
+#nf-root .nf-vim-wk-title {
+  grid-column: 1 / -1 !important;
+  opacity: 1 !important;
+  margin: 0 0 4px 0 !important;
+  padding: 3px 12px !important;
+  text-align: center !important;
+  color: var(--nf-bg, #0a0a08) !important;
+  background: var(--nf-accent, #ffbb00) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.08em !important;
+}
+#nf-root .nf-vim-wk-row {
+  display: flex !important;
+  align-items: baseline !important;
+  gap: 6px !important;
+  padding: 1px 12px !important;
+  white-space: nowrap !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  color: var(--nf-fg, #ffb000) !important;
+}
+#nf-root .nf-vim-wk-row > span {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+#nf-root .nf-vim-wk-row:last-child {
+  margin-bottom: 6px !important;
+}
+#nf-root .nf-vim-wk-row b {
+  flex: 0 0 auto !important;
+  width: 5.5ch !important;
+  text-align: right !important;
+  color: var(--nf-accent, #ffbb00) !important;
+  font-weight: 700 !important;
+}
+#nf-root .nf-vim-wk-row b::after {
+  content: " \279C" !important;
+  color: var(--nf-fg-muted, #805500) !important;
+  font-weight: 400 !important;
 }

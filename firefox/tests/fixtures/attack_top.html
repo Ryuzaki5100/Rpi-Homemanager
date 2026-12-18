@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>attack top</title>
+<body style="margin:0;height:600px">
+<iframe id="v" style="width:300px;height:120px;margin:40px;display:block"></iframe>
+<script>
+  window.__got = [];
+  addEventListener("message", (e) => window.__got.push(typeof e.data === "string" ? e.data : JSON.stringify(e.data)));
+  const f = document.getElementById("v");
+  f.addEventListener("load", () => {
+    const w = f.contentWindow;
+    const msgs = [
+      '__nfh:{"t":"c","id":1,"fi":0}',
+      '__nfh:{"t":"a","id":2,"k":0,"m":"click"}',
+      '__nfh:{"t":"a","id":3,"k":1,"m":"yank"}',
+      '__nfh:{"t":"a","id":4,"k":0,"m":"tab"}',
+      { t: "c", id: 5, fi: 0 }, { t: "a", k: 0, m: "click" }, "__nfh:tok:" + "0".repeat(32),
+    ];
+    for (let i = 0; i < 20; i++) setTimeout(() => msgs.forEach((m) => w.postMessage(m, "*")), i * 100);
+  });
+  f.src = decodeURIComponent(location.search.slice(1));
+</script>

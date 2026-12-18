@@ -258,6 +258,7 @@ dotfiles/
     ├── learnharness/     # OpenCode skill: read local teaching/practice records and the graph
     ├── learnharness-plugins/ # OpenCode skill: portable LearnHarness plugin-authoring bundle
     ├── manga-merger/      # OpenCode skill: merge manga image folders into a fixed-layout EPUB
+    ├── orchestrate/       # Cross-harness 10-80-10 loop: Opus plans/reviews, Sonnet builds, Haiku searches; report/audit modes
     ├── pebble-app/        # OpenCode skill: orchestrate a Pebble watchface/watchapp build
     ├── pebble-core/       # OpenCode skill: shared Pebble platform/docs/sample references
     ├── pebble-sdk-setup/  # OpenCode skill: Nix SDK, QEMU, and environment verification
@@ -619,6 +620,9 @@ ghostty-set-theme --reset             # back to Catppuccin Mocha
   - `firefox-crt …` — `preset dim|standard|overdrive`, `set <knob> <value>`, `toggle <knob>`, `overlay|flicker|curvature|bezel|power-on|transparency [on|off|0-100]`, `reset`. Knobs: scanlines, bloom, vignette, overlay_strength, transparency_level (0-100); bezel, power_on, overlay, flicker, curvature, transparency (on/off).
   - `nixfox-ctl`/`nixfox-native-host` also multiplexes PTY terminal sessions (`termOpen`/`termWrite`/`termResize`/`termClose`) for the browser terminal tab and launches external terminal apps (`openTerminal`: macOS Terminal.app/Ghostty, Linux `$TERMINAL`/default).
   - **Live updates, no restart** — `firefox/live-chrome-autoconfig.js` is injected through the Nixpkgs Firefox wrapper's AutoConfig (`mozilla.cfg`) and mirrors `default-theme.css` + `override.css` into a `<style>` element in every browser window, so URL bar/toolbar/bezel changes (palette, CRT knobs, transparency) apply instantly. The extension background polls the runtime state for fish-CLI changes and broadcasts them; extension pages/sidebar/start page/terminal and the website CRT tint/scanline layers update live too. The same bridge consumes `~/.local/state/firefox/chrome-action` for privileged sidebar/focus actions (`nixfox-ctl action toggle-sidebar|focus-sidebar|hide-sidebar|focus-content`), avoiding the user-gesture restriction on `sidebarAction.toggle()`; it focuses the inner `webext-panels-browser` wrapper when moving control into an extension sidebar.
+- **Terminal toggles** — `Alt+x` float, `Alt+b` bottom, `Alt+s` side (each toggles; matched by key code in every mode so Option never types `≈ ∫ ß`) and `Space t` (default terminal). `nixfox.terminal.{backend,position,ratio,command}` picks the default: `ghostty` (Ghostty running `nvim`, tiled beside/under the window by `pkgs/nixfox-tile.nix` / `scripts/nixfox-tile.swift` through macOS Accessibility) or `xterm` (the faster in-browser terminal in a split). Float is always a centered in-browser popup. `Alt+l`/`Alt+j` past the browser edge focuses the tiled Ghostty; `nixfox-ctl focus-browser` brings the browser back (call it from nvim). One-time setup: System Settings → Privacy & Security → Accessibility → allow `nixfox-tile` (re-grant if its store path changes).
+- **Tmux-style tiling** — every pane is a real tab; `Ctrl-w v|s|q|o|=|hjkl|HJKL|w` (NIXFOX normal mode), `Alt+hjkl` focus, `Alt+Shift+hjkl` resize, `:vsplit|:split|:only|:layout save|load <name>`. Layouts are not restored after a Firefox restart or session restore (saved layouts reload by name). New panes only accept http(s), `about:blank` and NIXFOX pages.
+  - Full tiling guide (keys, ex commands, recipes, troubleshooting): [`docs/nixfox-tiling.md`](docs/nixfox-tiling.md), also in the browser as `:help tiling`.
 - **Custom NIXFOX extension** (`firefox/extension/`, built as an XPI by `pkgs/nixfox-extension.nix`) provides:
   - **Start page** (new-tab override): TUI desktop with slim top status bar and centered terminal panel; an animated braille port of Nixvim's **gothic-l** screensaver scene (Cloister Black L outline generated at build time from the same recipe as `~/nixvim`, rendered live in three phosphor tones), a fastfetch-style readout (`user@host`, OS, CPU, memory, battery, uptime, `NIXFOX <version> / <theme>`), live clock/date, palette swatches, and a short skippable CRT power-on animation on every start page. No wordmark/search prompt/quick links/quotes — just the art, clock and system status.
   - **Neo-tree tab sidebar** (`sidebar_action` replacing native tabs): opener-hierarchy tree with box-drawing connectors, collapsible branches, pinned section, container sections, other-windows section, live `/` filter, active/favicon/audio/close indicators, drag reorder, and Vim keys (`j/k`, `g/G`, `Enter`, `x`, `p`, `h/l`, `z`, `/`, `t`).
@@ -652,6 +656,16 @@ firefox-crt transparency 40          # enable glass mode at 40% see-through (or 
 firefox-crt overlay off              # alias for the boolean knobs
 firefox-crt reset                    # clear runtime override
 ```
+
+**Dev loop & smoke tests** (never touches `~/.config/firefox` or your running Firefox; `scripts/nixfox-dev.sh`):
+
+```bash
+make nixfox-dev   # build from the working tree, relaunch a separate -no-remote Firefox on ~/.cache/nixfox-dev/profile (PID tracked; rerun to reload)
+make nixfox-dev-stop   # stop only that dev instance
+make nixfox-test  # fresh temp profile + headless geckodriver/selenium/pytest in firefox/tests (extension loaded, jk/jl, hints, media, ...)
+```
+
+Tests for known-broken behaviour are `xfail(strict=True)` with a `phase N` reason, so the suite passes now and goes red (XPASS) when a phase fixes it.
 
 ### opencode-lmstudio.nix
 
@@ -932,7 +946,9 @@ The wobble/displacement, bloom, grain and lens stages run per pixel and dominate
 
 OpenCode skills are stored in `skills/` and auto-deployed to `~/.config/opencode/skills/<name>/` by the [`opencode.nix`](#opencodenix) module — every file in a skill directory is symlinked recursively, so a lean router `SKILL.md` can route to on-demand companions (`GUIDE.md`, `references/*.md`, `templates/`, `scripts/`) without bloating the always-loaded context.
 
-The same tree is deployed to `~/.claude/skills/` by [`claude-code.nix`](#claude-codenix). `SKILL.md` is the agentskills.io format both tools implement, so nothing is duplicated: run `/update-docs`, `/job-grabber`, … in Claude Code, or ask for the skill by name in OpenCode.
+The same tree is deployed to `~/.claude/skills/` by [`claude-code.nix`](#claude-codenix). `SKILL.md` is the agentskills.io format both tools implement, so nothing is duplicated: run `/update-docs`, `/orchestrate`, … in Claude Code, or ask for the skill by name in OpenCode. Because OpenCode turns commands rather than skills into slash commands, `/orchestrate` also has a thin OpenCode command wrapper (`skills/orchestrate/commands/orchestrate.md`, deployed by `modules/common/orchestrate.nix`) that loads the global `orchestrate` skill.
+
+`/orchestrate` (adapted from fable-for-cheap) also ships its worker tiers as user-level Claude Code agents in `skills/orchestrate/agents/`, deployed by `orchestrate.nix`: `loop-scout` (Haiku, read-only search/read), `loop-chore` (Haiku, exact-spec chores), `loop-builder` (Sonnet, the code tier), `loop-expert` (Opus, diagnosis only) and `loop-reviewer` (Opus, read-only review). They are only used by the loop. `skills/orchestrate/agents/Explore.md` also replaces the built-in `Explore` agent in every session with a Haiku one (read-only Bash for git/`gh`, WebFetch), so bulk reads, git history and big-repo lookups never run on the session model; the global `CLAUDE.md` is untouched. `/orchestrate report [--days N|--all]` prints spend per model from local transcripts (`scripts/spend.js`), and `/orchestrate audit` checks the setup for wasted spend without changing anything.
 
 ### Naming convention
 
@@ -942,7 +958,7 @@ The same tree is deployed to `~/.claude/skills/` by [`claude-code.nix`](#claude-
 | `<project>-*` | Project/domain skill | `backrooms-*`, `pebble-*` |
 | bare noun | One-off tool | `skill-creator`, `update-docs`, `content-to-diagram` |
 
-Only `skills/work-ledger/commands/*.md` are deployed as slash commands; `modules/common/work-ledger.nix` maps them to `programs.opencode.commands` and `programs.claude-code.commands` for both harnesses. The status line in `claude-code.nix` wraps `prodev status --line` and appends `work status-line` when the current repo has a ledger.
+`skills/work-ledger/commands/*.md` are deployed as `/work-*` slash commands to both harnesses by `modules/common/work-ledger.nix`; `skills/orchestrate/commands/orchestrate.md` is deployed to OpenCode only by `modules/common/orchestrate.nix` (Claude Code exposes the `orchestrate` skill directly as `/orchestrate`). The status line in `claude-code.nix` wraps `prodev status --line` and appends `work status-line` when the current repo has a ledger.
 
 ### work-ledger
 

@@ -21,16 +21,45 @@
     "history",
     "storage",
     "nativeMessaging",
-    "contextualIdentities"
+    "contextualIdentities",
+    "clipboardWrite",
+    "webNavigation",
+    "idle",
+    "management",
+    "http://*/*",
+    "https://*/*",
+    "file:///*"
   ],
   "background": {
     "scripts": [
       "shared/themes.js",
       "shared/common.js",
       "shared/keymap.js",
-      "background.js"
+      "shared/settings-schema.js",
+      "background.js",
+      "shared/start-config.js",
+      "background-saver.js"
     ],
     "persistent": true
+  },
+  "experiment_apis": {
+    "nixfox": {
+      "schema": "experiments/nixfox/schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "script": "experiments/nixfox/parent.js",
+        "paths": [
+          [
+            "nixfox"
+          ]
+        ],
+        "events": [
+          "startup"
+        ]
+      }
+    }
   },
   "chrome_url_overrides": {
     "newtab": "start/start.html"
@@ -53,14 +82,29 @@
         "file:///*"
       ],
       "js": [
+        "shared/hints-inject.js",
+        "shared/hints.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*",
+        "file:///*"
+      ],
+      "js": [
+        "shared/overlay-gate.js",
         "shared/themes.js",
         "shared/common.js",
         "shared/page-effects.js",
+        "shared/modes.js",
         "shared/vim.js"
       ],
       "css": [
         "shared/page-effects.css",
-        "shared/vim.css"
+        "shared/vim-page.css"
       ],
       "run_at": "document_start",
       "all_frames": false
@@ -74,7 +118,9 @@
       "js": [
         "shared/themes.js",
         "shared/common.js",
-        "shared/overlay.js"
+        "shared/modes.js",
+        "shared/overlay.js",
+        "shared/saver.js"
       ],
       "run_at": "document_idle",
       "all_frames": false

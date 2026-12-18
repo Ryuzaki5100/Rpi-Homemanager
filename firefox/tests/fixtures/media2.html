@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>media2</title>
+<body style="margin:0;background:#fff;height:3000px">
+<img id="img" src="solid.png" style="position:absolute;left:20px;top:20px;width:140px;height:120px">
+<video id="vid" src="solid.webm" autoplay muted loop playsinline style="position:absolute;left:180px;top:20px;width:140px;height:120px"></video>
+<canvas id="cv" width="140" height="120" style="position:absolute;left:340px;top:20px"></canvas>
+<iframe id="ifr" src="green.html" style="position:absolute;left:500px;top:20px;width:140px;height:120px;border:0"></iframe>
+<div id="bgimg" style="position:absolute;left:20px;top:170px;width:140px;height:120px;background:url(solid.png) center/cover"></div>
+<script>
+  const c = document.getElementById("cv").getContext("2d");
+  c.fillStyle = "rgb(0,200,0)"; c.fillRect(0, 0, 140, 120);
+</script>

@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>hints2</title>
+<body style="margin:0;height:600px;background:#fff;font:14px sans-serif">
+<div id="tab" role="tab" style="position:absolute;left:10px;top:10px;width:80px;height:24px">tab</div>
+<input id="cb" type="checkbox" style="position:absolute;opacity:0;left:0;top:0;width:10px;height:10px">
+<label id="lbl" for="cb" style="position:absolute;left:120px;top:10px">check me</label>
+<div id="cur" style="position:absolute;left:260px;top:10px;width:100px;height:24px;cursor:pointer;background:#ddd">ptr</div>
+<details id="det" style="position:absolute;left:400px;top:10px"><summary id="sum">more</summary>body</details>
+<video id="vid" controls style="position:absolute;left:10px;top:60px;width:200px;height:100px"></video>
+<button id="occ" style="position:absolute;left:260px;top:60px;width:100px;height:30px">hidden</button>
+<div id="cover" style="position:fixed;left:250px;top:50px;width:130px;height:60px;background:#f66"></div>
+<div id="rx" style="position:absolute;left:400px;top:60px;width:100px;height:30px;background:#cde">rx</div>
+<a id="lnk" href="hints2.html#target" style="position:absolute;left:10px;top:200px">a link</a>
+<script>
+  document.getElementById("rx").addEventListener("pointerdown", () => {
+    window.__rx = (window.__rx || 0) + 1;
+  });
+</script>

@@ -12,7 +12,6 @@
   "use strict";
   if (window.NixfoxVim && window.NixfoxVim._loaded) return;
 
-  const CHORD_MS = 200;
   const SMOOTH_MS = 220;
   const LINE_PX = 72;
   const COL_PX = 72;
@@ -107,8 +106,13 @@
     return false;
   }
 
+  // Codes of keys whose keydown we took: their keypress/keyup must not reach the
+  // page either (YouTube toggles play/pause on keyup of Space/k on BODY).
+  const consumedUp = new Set();
+
   function consume(e) {
     try {
+      if (e.type === "keydown" && e.isTrusted && e.code && surface === "page") consumedUp.add(e.code);
       e.preventDefault();
       e.stopPropagation();
       if (e.stopImmediatePropagation) e.stopImmediatePropagation();
@@ -119,19 +123,33 @@
   // UI: mode badge, command bar, hints, toast
   // -----------------------------------------------------------------------
 
-  let rootEl = null;
+  // Everything vim.js renders lives in a CLOSED shadow root under one opaque
+  // host (#nixfox-vim-root): the page can neither read nor observe the status
+  // text, the ':' bar contents, which-key or toasts. Events from inside reach
+  // document level retargeted to the host, so a window-level capture gate
+  // (installUiGate) handles AND swallows them before any page listener.
+  let hostEl = null; // opaque host in the page DOM
+  let shadowEl = null; // closed shadow root
+  let rootEl = null; // #nf-root wrapper inside the shadow
+  let cmdChord = null;
+  let uiCssPromise = null;
   let modeEl = null;
   let statusContextEl = null;
   let themeEl = null;
   let presetEl = null;
   let glassEl = null;
+  let scrollEl = null;
+  let scrollRaf = 0;
   let glassWrapEl = null;
   let cmdWrapEl = null;
   let cmdInputEl = null;
   let cmdStatusEl = null;
   let compEl = null;
-  let hintsEl = null;
+  let hintsEl = null; // container inside the closed shadow root
+  let hintsHostEl = null; // opaque host element in the page DOM
   let toastEl = null;
+  let whichKeyEl = null;
+  let passthrough = false;
   let toastTimer = 0;
 
   let commandOpen = false;
@@ -144,20 +162,53 @@
   let statePayload = null;
   let contextOverride = null;
   let compItems = [];
+  let pickDir = null; // non-null: the ':' bar is the new-pane picker for this direction
+  let pickTabs = [];
   let compSelected = 0;
 
+  const HOST_CSS =
+    "position:fixed!important;inset:0!important;z-index:2147483646!important;" +
+    "display:block!important;width:auto!important;height:auto!important;" +
+    "margin:0!important;padding:0!important;border:0!important;" +
+    "background:none!important;pointer-events:none!important;opacity:1!important;" +
+    "transform:none!important;filter:none!important;clip-path:none!important;" +
+    "overflow:visible!important;float:none!important;";
+
+  function loadUiCss() {
+    if (!uiCssPromise) {
+      uiCssPromise = fetch(browser.runtime.getURL("shared/vim.css"))
+        .then((r) => r.text())
+        .catch(() => "");
+    }
+    return uiCssPromise;
+  }
+
   function ensureUi() {
-    if (rootEl && rootEl.isConnected) return rootEl;
+    if (hostEl && hostEl.isConnected) return hostEl;
     const parent = document.documentElement;
     if (!parent) return null;
+    hostEl = document.createElement("div");
+    hostEl.id = "nixfox-vim-root";
+    hostEl.setAttribute("data-nixfox-ui", "1");
+    hostEl.style.cssText = HOST_CSS;
+    shadowEl = hostEl.attachShadow({ mode: "closed" });
     rootEl = document.createElement("div");
-    rootEl.id = "nixfox-vim-root";
-    rootEl.setAttribute("data-nixfox-ui", "1");
+    rootEl.id = "nf-root";
+    rootEl.setAttribute("data-nixfox-surface", surface);
+    rootEl.style.visibility = "hidden"; // until the stylesheet is in (no unstyled flash)
+    const styleEl = document.createElement("style");
+    shadowEl.appendChild(styleEl);
+    shadowEl.appendChild(rootEl);
+    loadUiCss().then((css) => {
+      styleEl.textContent = css;
+      rootEl.style.visibility = "";
+    });
     rootEl.innerHTML =
       '<div class="nf-vim-statusbar" id="nf-vim-statusbar">' +
       '<span class="nf-vim-mode" id="nf-vim-mode" data-mode="normal">NORMAL</span>' +
       '<span class="nf-vim-st-context" id="nf-vim-context"></span>' +
       '<span class="nf-vim-st-right">' +
+      '<span class="nf-vim-st-scroll"><b id="nf-vim-scroll">Top</b></span>' +
       '<span class="nf-vim-st-theme"><b id="nf-vim-theme">—</b></span>' +
       '<span class="nf-vim-st-preset"><b id="nf-vim-preset">—</b></span>' +
       '<span class="nf-vim-st-glass" id="nf-vim-glass-wrap" data-on="0"><b id="nf-vim-glass">off</b></span>' +
@@ -165,6 +216,7 @@
       "</div>" +
       '<div class="nf-vim-hints nf-vim-hidden" id="nf-vim-hints"></div>' +
       '<div class="nf-vim-toast nf-vim-hidden" id="nf-vim-toast"></div>' +
+      '<div class="nf-vim-whichkey nf-vim-hidden" id="nf-vim-whichkey"></div>' +
       '<div class="nf-vim-cmdwrap nf-vim-hidden" id="nf-vim-cmdwrap">' +
       '<div class="nf-vim-completions nf-vim-hidden" id="nf-vim-completions"></div>' +
       '<div class="nf-vim-cmdline">' +
@@ -173,42 +225,116 @@
       '<span class="nf-vim-cmdstatus" id="nf-vim-cmdstatus"></span>' +
       "</div>" +
       "</div>";
-    parent.appendChild(rootEl);
+    parent.appendChild(hostEl);
     modeEl = rootEl.querySelector("#nf-vim-mode");
     statusContextEl = rootEl.querySelector("#nf-vim-context");
     themeEl = rootEl.querySelector("#nf-vim-theme");
     presetEl = rootEl.querySelector("#nf-vim-preset");
     glassEl = rootEl.querySelector("#nf-vim-glass");
+    scrollEl = rootEl.querySelector("#nf-vim-scroll");
+    updateScrollPct();
     glassWrapEl = rootEl.querySelector("#nf-vim-glass-wrap");
     cmdWrapEl = rootEl.querySelector("#nf-vim-cmdwrap");
     cmdInputEl = rootEl.querySelector("#nf-vim-cmdinput");
     cmdStatusEl = rootEl.querySelector("#nf-vim-cmdstatus");
     compEl = rootEl.querySelector("#nf-vim-completions");
-    hintsEl = rootEl.querySelector("#nf-vim-hints");
+    hintsHostEl = rootEl.querySelector("#nf-vim-hints");
+    // Hint labels live in a CLOSED shadow root: the page (and other frames'
+    // pages) can neither read nor observe label text or positions.
+    const hintShadow = hintsHostEl.attachShadow({ mode: "closed" });
+    hintShadow.innerHTML =
+      "<style>" +
+      ".nf-vim-hint{position:fixed;display:inline-flex;align-items:center;justify-content:center;" +
+      "padding:1px 4px;background:var(--nf-fg-bright,#ffcc00);color:var(--nf-bg,#0a0a08);" +
+      "border:1px solid var(--nf-bg,#0a0a08);box-shadow:0 0 8px var(--nf-glow,rgba(255,176,0,.55));" +
+      "font:700 calc(var(--nf-ui-font-size,14px) * .917)/1.2 monospace;letter-spacing:.03em;transform:translate(-50%,-50%);white-space:nowrap}" +
+      ".nf-vim-hint.matched{background:var(--nf-accent,#ffbb00)}" +
+      '</style><div id="layer"></div>';
+    hintsEl = hintShadow.getElementById("layer");
     toastEl = rootEl.querySelector("#nf-vim-toast");
+    whichKeyEl = rootEl.querySelector("#nf-vim-whichkey");
     if (cmdInputEl) {
-      cmdInputEl.addEventListener("keydown", onCmdInputKeydown, true);
-      cmdInputEl.addEventListener("input", () => {
-        compSelected = 0;
-        renderCompletions();
-      });
-      cmdInputEl.addEventListener("blur", () => {
-        // Clicking elsewhere should dismiss the bar if focus really moved out.
-        setTimeout(() => {
-          if (commandOpen && document.activeElement !== cmdInputEl) {
-            const active = deepActiveElement();
-            if (!active || active === document.body || active === document.documentElement) {
-              closeCommandBar();
-            }
-          }
-        }, 0);
-      });
+      if (Modes) {
+        // jk / jl leave the ':' bar (back to normal); typed text is never mangled.
+        // Driven from the window gate (events never reach the input itself).
+        cmdChord = Modes.createChord({
+          onJK: () => closeCommandBar(),
+        });
+      }
     }
     if (!statePayload && window.__nixfoxCachedPayload) statePayload = window.__nixfoxCachedPayload;
     setModeBadge(computeMode());
     renderStatusInfo();
     renderStatusContext();
-    return rootEl;
+    return hostEl;
+  }
+
+  // Window-level CAPTURE gate for events whose target is our host (i.e. coming
+  // from inside the closed shadow). Registered at document_start, before any
+  // page script, and swallows them so pages never see typed keys / text.
+  function installUiGate() {
+    const swallowOnly = [
+      "keyup", "keypress", "beforeinput", "textInput",
+      "compositionstart", "compositionupdate", "compositionend",
+    ];
+    const kill = (e) => {
+      try {
+        e.stopImmediatePropagation();
+        e.stopPropagation();
+      } catch (_e) {}
+    };
+    // Keys whose keydown we took from the bar: their keyup (which may land on
+    // the page once the bar closed, e.g. Escape/Enter) is swallowed too.
+    const downKeys = new Set();
+    const gate = (e) => {
+      if (e.type === "keyup" && downKeys.has(e.key) && e.isTrusted) {
+        downKeys.delete(e.key);
+        kill(e);
+        return;
+      }
+      if (!hostEl || e.target !== hostEl) return;
+      switch (e.type) {
+        case "keydown":
+          if (e.isTrusted) downKeys.add(e.key);
+          if (!cmdChord || !cmdInputEl || !cmdChord.handle(e, cmdInputEl)) onCmdInputKeydown(e);
+          break;
+        case "input":
+          if (e.isTrusted) {
+            compSelected = 0;
+            renderCompletions();
+          }
+          break;
+        case "focusin":
+        case "focus":
+          if (e.type === "focusin") updateMode();
+          break;
+        case "focusout":
+          if (cmdChord) cmdChord.flush(true);
+          setTimeout(updateMode, 0);
+          break;
+        case "blur":
+          // Clicking elsewhere should dismiss the bar if focus really moved out.
+          setTimeout(() => {
+            if (commandOpen && innerActiveEl() !== cmdInputEl) {
+              const active = deepActiveElement();
+              if (!active || active === document.body || active === document.documentElement) {
+                closeCommandBar();
+              }
+            }
+          }, 0);
+          break;
+        default:
+          break;
+      }
+      kill(e);
+    };
+    for (const t of ["keydown", "input", "focusin", "focusout", "focus", "blur"].concat(swallowOnly)) {
+      window.addEventListener(t, gate, true);
+    }
+  }
+
+  function innerActiveEl() {
+    return shadowEl ? shadowEl.activeElement : null;
   }
 
   // -----------------------------------------------------------------------
@@ -237,6 +363,26 @@
     if (glassWrapEl) glassWrapEl.setAttribute("data-on", on ? "1" : "0");
   }
 
+  // nvim-style ruler: Top / Bot / NN% of the root scroller. (No tab n/N: the
+  // background offers no tab-index message and content scripts lack tabs API.)
+  function updateScrollPct() {
+    scrollRaf = 0;
+    if (!scrollEl) return;
+    const de = document.scrollingElement || document.documentElement;
+    const max = Math.max(0, (de.scrollHeight || 0) - (de.clientHeight || window.innerHeight || 0));
+    const y = de.scrollTop || 0;
+    let text;
+    if (max <= 1 || y <= 0) text = "Top";
+    else if (y >= max - 1) text = "Bot";
+    else text = Math.round((y / max) * 100) + "%";
+    if (scrollEl.textContent !== text) scrollEl.textContent = text;
+  }
+
+  function scheduleScrollPct() {
+    if (scrollRaf) return;
+    scrollRaf = requestAnimationFrame(updateScrollPct);
+  }
+
   function pageContextText() {
     if (contextOverride != null) return contextOverride;
     if (surface === "start") return "tty0 · NIXFOX";
@@ -249,7 +395,11 @@
         base = decodeURIComponent(location.pathname || "");
       } else {
         const host = (location.hostname || "").replace(/^www\./, "");
-        const path = location.pathname && location.pathname !== "/" ? location.pathname : "";
+        let path = location.pathname && location.pathname !== "/" ? location.pathname : "";
+        try {
+          path = decodeURIComponent(path);
+        } catch (_e) {}
+        if (path.length > 40) path = path.slice(0, 39) + "…";
         base = host + path;
       }
     } catch (_e) {
@@ -313,6 +463,9 @@
           if (msg && msg.type === "stateChanged" && msg.payload && msg.payload.ok) {
             applyStatePayload(msg.payload);
           }
+          if (msg && msg.type === "nfToast" && msg.toast && typeof msg.toast.text === "string") {
+            showToast(msg.toast.text, !!msg.toast.error, 0, msg.toast.action);
+          }
         });
       }
     } catch (_e) {}
@@ -322,6 +475,7 @@
   }
 
   function computeMode() {
+    if (passthrough) return "pass";
     if (commandOpen) return "command";
     if (hintState) return "hint";
     if (visualState) return "visual";
@@ -339,7 +493,7 @@
       if (overlay.isPaletteNormal && overlay.isPaletteNormal()) return "normal";
       return "insert";
     }
-    if (surface === "terminal") return "terminal";
+    if (surface === "terminal") return termNormal ? "normal" : "terminal";
     const active = deepActiveElement();
     if (isInputNormalActive(active)) return "normal";
     const editable = isEditableElement(active) && !isVimUiNode(active);
@@ -348,12 +502,17 @@
     return "normal";
   }
 
+  // Terminal surface: false = keys go to the PTY (TERMINAL badge); true = the
+  // user left terminal input with `jk` / Esc Esc and NIXFOX normal keys apply.
+  let termNormal = false;
+
   const MODE_TEXT = {
     normal: "NORMAL",
     insert: "INSERT",
     visual: "VISUAL",
     command: "COMMAND",
     hint: "HINT",
+    pass: "PASS",
     tree: "TREE",
     terminal: "TERMINAL",
   };
@@ -370,11 +529,30 @@
     renderStatusContext();
   }
 
-  function showToast(text, isError, ms) {
+  // Toast actions are a fixed allow-list; the label is data, the message is not.
+  const TOAST_ACTIONS = { openAxSettings: { type: "openAxSettings" } };
+
+  function showToast(text, isError, ms, action) {
     if (!text) return;
     ensureUi();
     if (!toastEl) return;
     toastEl.textContent = String(text);
+    toastEl.classList.toggle("has-action", false);
+    if (action && TOAST_ACTIONS[action.id]) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "nf-vim-toast-btn";
+      btn.textContent = "[" + String(action.label || "open").slice(0, 40) + "]";
+      btn.addEventListener("click", (e) => {
+        if (!e.isTrusted) return;
+        sendBackground(TOAST_ACTIONS[action.id]);
+        toastEl.classList.add("nf-vim-hidden");
+      });
+      toastEl.appendChild(document.createTextNode(" "));
+      toastEl.appendChild(btn);
+      toastEl.classList.add("has-action");
+      ms = Math.max(ms || 0, 9000);
+    }
     toastEl.classList.toggle("error", !!isError);
     toastEl.classList.remove("nf-vim-hidden");
     clearTimeout(toastTimer);
@@ -388,6 +566,7 @@
   // -----------------------------------------------------------------------
 
   const COMMANDS = [
+    { name: "settings", desc: "Open the NIXFOX settings page (also :set)" },
     { name: "terminal", desc: "Open embedded NIXFOX terminal tab" },
     { name: "terminalapp", desc: "Open Terminal.app (macOS) / default terminal (Linux)" },
     { name: "ghostty", desc: "Open external Ghostty (macOS/Linux)" },
@@ -409,19 +588,16 @@
     { name: "tabclose", desc: "Close current tab" },
     { name: "mru", desc: "Open the recent-tab MRU HUD" },
     { name: "reset", desc: "Reset theme + CRT knobs" },
-    { name: "help", desc: "Show available commands" },
+    { name: "help", desc: "Help topics (:help tiling)" },
   ];
   const COMMAND_NAMES = COMMANDS.map((c) => c.name);
   const CRT_KNOBS = [
     "scanlines",
     "bloom",
     "vignette",
-    "overlay_strength",
     "transparency_level",
     "bezel",
     "power_on",
-    "overlay",
-    "flicker",
     "curvature",
     "transparency",
   ];
@@ -432,7 +608,55 @@
     return Object.keys(window.NIXFOX_THEMES || {});
   }
 
+  function buildPick(text) {
+    const q = String(text || "").trim();
+    const ql = q.toLowerCase();
+    const dir = pickDir;
+    const out = [];
+    const add = (label, desc, run) => out.push({ label, desc, run, value: "" });
+    const hit = (...xs) => !ql || xs.some((x) => String(x || "").toLowerCase().includes(ql));
+    if (q) add("open: " + q, "URL or search", () => tileSplit(dir, q));
+    if (hit("start page", "new tab")) add("start page", "NIXFOX start page", () => tileSplit(dir, "start"));
+    for (const t of pickTabs) {
+      if (hit(t.title, t.url)) add(String(t.title || t.url || "tab").slice(0, 60), "recent: " + String(t.url || "").slice(0, 60), () => tileSplit(dir, t.url));
+    }
+    if (hit("terminal", "xterm")) add("terminal (xterm)", "in-browser terminal", () => tileSplit(dir, "terminal"));
+    if (hit("ghostty")) {
+      add("Ghostty", "tile with Ghostty", () =>
+        sendBackground({ type: "runCommand", id: dir === "down" ? "terminal-bottom" : "terminal-side" }));
+    }
+    return out.slice(0, 10);
+  }
+
+  function tileSplit(dir, url) {
+    sendBackground({ type: "tile", action: "split", dir, url }).then((r) => {
+      if (r && r.ok === false) showToast(r.error || "split failed", true);
+    });
+  }
+
+  function tileDo(action, args) {
+    sendBackground({ type: "tile", action, args: args || [] }).then((r) => {
+      if (r && r.ok === false) showToast(r.error || "tiling failed", true);
+    });
+  }
+
+  function openPicker(dir) {
+    pickDir = dir;
+    pickTabs = [];
+    openCommandBar("");
+    const prompt = rootEl && rootEl.querySelector(".nf-vim-prompt");
+    if (prompt) prompt.textContent = (dir === "down" ? "split↓" : "split→") + " ";
+    renderCompletions();
+    sendBackground({ type: "getMRU" }).then((r) => {
+      if (pickDir && r && r.ok && Array.isArray(r.tabs)) {
+        pickTabs = r.tabs.slice(0, 8);
+        renderCompletions();
+      }
+    });
+  }
+
   function buildCompletions(text) {
+    if (pickDir) return buildPick(text);
     const raw = String(text || "");
     const trimmed = raw.trim();
     const parts = trimmed.split(/\s+/).filter(Boolean);
@@ -543,6 +767,7 @@
   }
 
   function onCmdInputKeydown(e) {
+    if (!e.isTrusted) return; // page-synthesized events never drive NIXFOX
     e.stopPropagation();
     if (e.key === "Escape") {
       consume(e);
@@ -573,6 +798,12 @@
     }
     if (e.key === "Enter") {
       consume(e);
+      if (pickDir) {
+        const item = compItems[compSelected] || compItems[0];
+        closeCommandBar();
+        if (item && item.run) item.run();
+        return;
+      }
       const line = cmdInputEl.value.trim();
       if (!line) {
         closeCommandBar();
@@ -616,6 +847,11 @@
   function closeCommandBar() {
     if (!commandOpen) return;
     commandOpen = false;
+    if (pickDir) {
+      pickDir = null;
+      const prompt = rootEl && rootEl.querySelector(".nf-vim-prompt");
+      if (prompt) prompt.textContent = ":";
+    }
     if (cmdWrapEl) cmdWrapEl.classList.add("nf-vim-hidden");
     if (cmdInputEl) {
       const val = cmdInputEl.value;
@@ -641,7 +877,7 @@
     const res = await sendBackground({ type: "vimCommand", line });
     if (res && res.ok) {
       closeCommandBar();
-      if (res.notice) showToast(res.notice, false);
+      if (res.notice) showToast(res.notice, false, 0, res.noticeAction);
       return;
     }
     const err = (res && res.error) || "command failed";
@@ -691,10 +927,21 @@
     sendBackground({ type: "vimCommand", line: "terminal" });
   }
 
+  // Floating address prompt (background -> browser.nixfox.addressPrompt).
+  function addressPrompt(initial) {
+    const msg = { type: "addressPrompt", action: "show" };
+    if (initial != null) msg.initial = initial;
+    return sendBackground(msg).then((r) => {
+      if (!r || r.ok === false) showToast((r && r.error) || "address prompt unavailable", true);
+      return r;
+    });
+  }
+
   function runCommandLine(line) {
+    if (/^\s*open\s*$/.test(String(line || ""))) return addressPrompt();
     const res = sendBackground({ type: "vimCommand", line });
     res.then((r) => {
-      if (r && r.ok && r.notice) showToast(r.notice, false);
+      if (r && r.ok && r.notice) showToast(r.notice, false, 0, r.noticeAction);
       else if (r && !r.ok) showToast((r && r.error) || "command failed", true);
     });
     return res;
@@ -722,7 +969,27 @@
     return el.scrollWidth > el.clientWidth + 2;
   }
 
+  const scrollTargetCache = { true: null, false: null };
+
   function scrollTargetFor(vertical) {
+    const key = vertical ? "true" : "false";
+    const c = scrollTargetCache[key];
+    const t = performance.now();
+    if (
+      c &&
+      t - c.at < 500 &&
+      c.mx === mouseX &&
+      c.my === mouseY &&
+      c.res.el.isConnected
+    ) {
+      return c.res;
+    }
+    const res = scrollTargetForUncached(vertical);
+    scrollTargetCache[key] = { at: t, mx: mouseX, my: mouseY, res };
+    return res;
+  }
+
+  function scrollTargetForUncached(vertical) {
     let node = null;
     if (mouseSeen) {
       try {
@@ -1051,8 +1318,17 @@
   }
 
   function handleInputNormalKeydown(e, el) {
+    if (e.altKey && /^Key[HJKLXBS]$/.test(e.code || "")) {
+      e.preventDefault();
+      return false;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     const key = e.key;
+    if (key === "Tab") {
+      // Tab is plain focus navigation: leave input-normal, do not consume.
+      leaveInputNormal(false);
+      return false;
+    }
     if (key === "Escape") {
       consume(e);
       leaveInputNormal(true);
@@ -1311,79 +1587,85 @@
   // Hints
   // -----------------------------------------------------------------------
 
-  const HINT_CHARS = "asdfghjklqwertyuiopzxcvbnm";
+  const HINT_MODES = {
+    click: "f",
+    tab: "F",
+    yank: "yf",
+    inputs: "gf",
+    bg: ";b",
+    hover: ";h",
+    rclick: ";r",
+  };
+  let hintSeq = 0;
 
-  function makeHintLabel(index, count) {
-    const width = count <= HINT_CHARS.length ? 1 : count <= HINT_CHARS.length * HINT_CHARS.length ? 2 : 3;
-    let n = index;
-    let label = "";
-    for (let i = 0; i < width; i++) {
-      label = HINT_CHARS[n % HINT_CHARS.length] + label;
-      n = Math.floor(n / HINT_CHARS.length);
-    }
-    return label;
+  function hintsEngine() {
+    return window.NixfoxHints || null;
   }
 
-  function hintCandidates() {
-    const selector =
-      'a[href], button, input:not([type="hidden"]), textarea, select, summary, [role="button"], [role="link"], [onclick], [tabindex]:not([tabindex="-1"]), [contenteditable="true"], [contenteditable=""]';
-    const seen = new Set();
-    const out = [];
-    for (const el of Array.from(document.querySelectorAll(selector))) {
-      if (seen.has(el)) continue;
-      seen.add(el);
-      if (el.disabled) continue;
-      if (isVimUiNode(el)) continue;
-      if (!isVisible(el)) continue;
-      const rect = el.getBoundingClientRect();
-      if (
-        rect.bottom < 0 ||
-        rect.right < 0 ||
-        rect.top > window.innerHeight ||
-        rect.left > window.innerWidth
-      ) {
-        continue;
-      }
-      if (el.tagName === "A" && !el.getAttribute("href")) continue;
-      out.push(el);
-    }
-    out.sort((a, b) => {
-      const ra = a.getBoundingClientRect();
-      const rb = b.getBoundingClientRect();
-      return Math.abs(ra.top - rb.top) > 6 ? ra.top - rb.top : ra.left - rb.left;
-    });
-    return out;
+  function hintSortKey(a, b) {
+    const ra = Math.floor(a.y / 6);
+    const rb = Math.floor(b.y / 6);
+    return ra !== rb ? ra - rb : a.x - b.x;
   }
 
-  function startHints(newTab) {
+  // mode: click | tab | yank | inputs | bg | hover | rclick (or boolean = newTab).
+  function startHints(mode) {
+    if (mode === true) mode = "tab";
+    if (!mode || typeof mode !== "string") mode = "click";
     cancelHints();
     if (visualState) exitVisual(true);
     ensureUi();
-    if (!hintsEl) return;
-    const els = hintCandidates();
-    if (!els.length) {
-      showToast("no hints on screen", true, 1400);
-      return;
-    }
-    const entries = [];
-    const fragment = document.createDocumentFragment();
-    els.forEach((el, idx) => {
-      const label = makeHintLabel(idx, els.length);
-      if (entries.some((entry) => entry.label === label)) return;
-      const rect = el.getBoundingClientRect();
-      const tag = document.createElement("div");
-      tag.className = "nf-vim-hint";
-      tag.textContent = label;
-      tag.style.left = Math.max(6, Math.min(window.innerWidth - 6, rect.left + rect.width / 2)) + "px";
-      tag.style.top = Math.max(6, Math.min(window.innerHeight - 6, rect.top + rect.height / 2)) + "px";
-      fragment.appendChild(tag);
-      entries.push({ label, el, tag });
-    });
-    hintsEl.innerHTML = "";
-    hintsEl.appendChild(fragment);
-    hintsEl.classList.remove("nf-vim-hidden");
-    hintState = { entries, buffer: "", newTab: !!newTab };
-    setModeBadge("hint");
+    const engine = hintsEngine();
+    if (!hintsEl || !engine) return;
+    const seq = ++hintSeq;
+    try { performance.mark("nixfox-hints-start"); } catch (_e) {}
+    const all = [];
+    const render = (items) => {
+      if (seq !== hintSeq) return;
+      const prev = hintState;
+      if (prev && prev.buffer) return; // user already typing: keep labels stable
+      if (!items.length) {
+        if (!prev) showToast("no hints on screen", true, 1400);
+        return;
+      }
+      items.sort(hintSortKey);
+      const labels = engine.makeLabels(items.length);
+      const entries = [];
+      const fragment = document.createDocumentFragment();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      items.forEach((it, idx) => {
+        const tag = document.createElement("div");
+        tag.className = "nf-vim-hint";
+        tag.textContent = labels[idx];
+        tag.style.left = Math.max(6, Math.min(vw - 6, it.x + it.w / 2)) + "px";
+        tag.style.top = Math.max(6, Math.min(vh - 6, it.y + it.h / 2)) + "px";
+        fragment.appendChild(tag);
+        entries.push({ label: labels[idx], k: it.k, tag });
+      });
+      hintsEl.textContent = "";
+      hintsEl.appendChild(fragment);
+      hintsHostEl.classList.remove("nf-vim-hidden");
+      hintState = { entries, buffer: "", mode };
+      setModeBadge("hint");
+      try { performance.mark("nixfox-hints-end"); } catch (_e) {}
+      try {
+        requestAnimationFrame(() => {
+          try { performance.mark("nixfox-hints-painted"); } catch (_e) {}
+        });
+      } catch (_e) {}
+    };
+    engine
+      .collect({ inputs: mode === "inputs" }, (more) => {
+        // frame hints arrive later; merge them into the visible set
+        for (const m of more) all.push(m);
+        render(all.slice());
+      })
+      .then((items) => {
+        for (const it of items) all.push(it);
+        render(all.slice());
+      })
+      .catch(() => showToast("hints failed", true, 1400));
   }
 
   function updateHintMatches() {
@@ -1397,11 +1679,12 @@
   }
 
   function cancelHints() {
+    hintSeq++;
     if (!hintState && !hintsEl) return;
     hintState = null;
     if (hintsEl) {
-      hintsEl.innerHTML = "";
-      hintsEl.classList.add("nf-vim-hidden");
+      hintsEl.textContent = "";
+      hintsHostEl.classList.add("nf-vim-hidden");
     }
     setModeBadge(computeMode());
   }
@@ -1427,144 +1710,179 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (typeof e.key !== "string" || e.key.length !== 1) return;
     consume(e);
-    const ch = e.key.toLowerCase();
-    const next = hintState.buffer + ch;
+    const next = hintState.buffer + e.key.toLowerCase();
     const matches = hintState.entries.filter((entry) => entry.label.startsWith(next));
     if (!matches.length) {
       hintState.buffer = "";
       updateHintMatches();
       return;
     }
-    const maxWidth = hintState.entries[0] ? hintState.entries[0].label.length : 1;
-    if (next.length >= maxWidth) {
-      const exact = matches.find((entry) => entry.label === next);
-      if (exact) {
-        const { el, newTab } = { el: exact.el, newTab: hintState.newTab };
-        cancelHints();
-        activateHintTarget(el, newTab);
-        return;
-      }
-      hintState.buffer = "";
-      updateHintMatches();
+    // Labels are prefix-free: an exact match is final.
+    const exact = matches.find((entry) => entry.label === next);
+    if (exact) {
+      const { k } = exact;
+      const mode = hintState.mode;
+      cancelHints();
+      activateHintTarget(k, mode);
       return;
     }
     hintState.buffer = next;
     updateHintMatches();
   }
 
-  function activateHintTarget(el, newTab) {
-    if (!el) return;
-    const isLink = el.tagName === "A" && el.href;
-    if (isLink && newTab) {
-      sendBackground({
-        type: "runPaletteAction",
-        action: { type: "open-url", url: el.href },
-      });
-      return;
-    }
-    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable) {
-      try {
-        el.focus({ preventScroll: false });
-      } catch (_e) {}
-      updateMode();
-      return;
-    }
+  // The URL never touches the page DOM (no textarea, no copy event): write
+  // from the content script, else let the background page copy it.
+  function copyText(text) {
+    const viaBackground = () =>
+      sendBackground({ type: "copyText", text }).then((res) => !!(res && res.ok));
     try {
-      el.click();
+      return navigator.clipboard.writeText(text).then(() => true, viaBackground);
     } catch (_e) {
-      try {
-        el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
-      } catch (_e2) {}
+      return viaBackground();
     }
+  }
+
+  function activateHintTarget(k, mode) {
+    const engine = hintsEngine();
+    if (!engine) return;
+    engine.activate(k, mode).then((res) => {
+      res = res || {};
+      if (res.url && engine.safeUrl(res.url)) {
+        if (mode === "yank") {
+          copyText(res.url).then((ok) =>
+            showToast(ok ? "yanked link" : "clipboard unavailable", !ok, 1800)
+          );
+        } else {
+          sendBackground({
+            type: "runPaletteAction",
+            action: { type: "open-url", url: res.url, active: mode !== "bg" },
+          });
+        }
+      } else if (res.error && mode === "yank") {
+        showToast("no link there", true, 1400);
+      }
+      updateMode();
+    });
+  }
+
+  // Browser-UI hints: the chrome draws them; while active this frame keeps
+  // keyboard focus, so typed keys are forwarded to the chrome.
+  let chromeHintsOn = false;
+  let chromeHintsTimer = 0;
+
+  function endChromeHints() {
+    if (!chromeHintsOn) return;
+    chromeHintsOn = false;
+    clearTimeout(chromeHintsTimer);
+    setModeBadge(computeMode());
+  }
+
+  function armChromeHints() {
+    clearTimeout(chromeHintsTimer);
+    chromeHintsTimer = setTimeout(() => {
+      if (chromeHintsOn) sendBackground({ type: "chromeHints", action: "hide" });
+      endChromeHints();
+    }, 10000);
+  }
+
+  function chromeHints() {
+    sendBackground({ type: "chromeHints", action: "show" }).then((res) => {
+      if (res && res.ok) {
+        chromeHintsOn = true;
+        armChromeHints();
+        setModeBadge("hint");
+      } else {
+        showToast("chrome hints unavailable", true, 1400);
+      }
+    });
+  }
+
+  function handleChromeHintKey(e) {
+    if (e.isComposing) return;
+    const key = e.key;
+    if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") return;
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      sendBackground({ type: "chromeHints", action: "hide" });
+      endChromeHints();
+      return;
+    }
+    consume(e);
+    armChromeHints();
+    sendBackground({ type: "chromeHints", action: "key", key }).then((res) => {
+      if (!res || !res.ok || res.active !== true) endChromeHints();
+    });
+  }
+
+  try {
+    browser.runtime.onMessage.addListener((msg, sender) => {
+      if (msg && msg.type === "nfhChromeHintsEnd" && sender && sender.id === browser.runtime.id && !sender.tab) {
+        endChromeHints();
+      }
+    });
+  } catch (_e) {}
+  window.addEventListener(
+    "mousedown",
+    (e) => {
+      if (!e.isTrusted) return;
+      if (chromeHintsOn) {
+        sendBackground({ type: "chromeHints", action: "hide" });
+        endChromeHints();
+      }
+    },
+    true
+  );
+
+  // -----------------------------------------------------------------------
+  // Insert-mode chords (held j/k, engine in shared/modes.js)
+  // -----------------------------------------------------------------------
+
+  function bookmarkPage() {
+    sendBackground({ type: "bookmarkPage", url: location.href, title: document.title }).then((r) => {
+      if (r && r.ok) showToast(r.created === false ? "already bookmarked" : "bookmarked", false, 1400);
+      else showToast((r && r.error) || "bookmark failed", true);
+    });
+  }
+
+  function chordLeaveInsert(el) {
+    // jk -> NORMAL mode with the field still focused and the caret live.
+    inputNormalEl = el;
+    lastEditable = el;
+    try {
+      el.focus({ preventScroll: true });
+    } catch (_e0) {}
+    saveEditableState(el);
     updateMode();
   }
 
-  // -----------------------------------------------------------------------
-  // Insert-mode fast chords
-  // -----------------------------------------------------------------------
-
-  let jPendingAt = 0;
-  let jPendingEl = null;
-
-  function removeTypedJ(target) {
-    if (!target || target.nodeType !== 1) return;
-    const tag = String(target.tagName || "").toLowerCase();
+  function chordCommandBar(el) {
+    // jl -> save the field, leave insert mode and open the ':' bar.
+    saveEditableState(el);
     try {
-      if (tag === "input" || tag === "textarea") {
-        const start = target.selectionStart;
-        const end = target.selectionEnd;
-        if (
-          typeof start === "number" &&
-          start === end &&
-          start > 0 &&
-          typeof target.value === "string" &&
-          target.value.charAt(start - 1) === "j"
-        ) {
-          const next = target.value.slice(0, start - 1) + target.value.slice(start);
-          const proto =
-            tag === "textarea" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-          const desc = Object.getOwnPropertyDescriptor(proto, "value");
-          if (desc && desc.set) desc.set.call(target, next);
-          else target.value = next;
-          try {
-            target.setSelectionRange(start - 1, start - 1);
-          } catch (_e) {}
-          try {
-            target.dispatchEvent(
-              new InputEvent("input", {
-                bubbles: true,
-                inputType: "deleteContentBackward",
-                data: null,
-              })
-            );
-          } catch (_e2) {}
-        }
-        return;
-      }
-      if (target.isContentEditable) {
-        const sel = window.getSelection();
-        if (!sel || !sel.rangeCount) return;
-        const range = sel.getRangeAt(0);
-        if (
-          range.collapsed &&
-          range.startContainer &&
-          range.startContainer.nodeType === Node.TEXT_NODE &&
-          range.startOffset > 0 &&
-          range.startContainer.textContent &&
-          range.startContainer.textContent.charAt(range.startOffset - 1) === "j"
-        ) {
-          range.setStart(range.startContainer, range.startOffset - 1);
-          range.deleteContents();
-          sel.removeAllRanges();
-          sel.addRange(range);
-          try {
-            target.dispatchEvent(
-              new InputEvent("input", {
-                bubbles: true,
-                inputType: "deleteContentBackward",
-                data: null,
-              })
-            );
-          } catch (_e3) {}
-        } else {
-          try {
-            sel.modify("extend", "backward", "character");
-            if (!sel.isCollapsed) document.execCommand("delete");
-          } catch (_e4) {}
-        }
-      }
-    } catch (_e) {}
+      el.blur();
+    } catch (_e1) {}
+    updateMode();
+    openCommandBar("");
   }
 
+  const Modes = window.NixfoxModes || null;
+  const insertChord = Modes
+    ? Modes.createChord({ onJK: chordLeaveInsert, onJL: chordCommandBar, onKJ: bookmarkPage })
+    : null;
+
   function handleInsertKeydown(e, target) {
+    if (insertChord && insertChord.handle(e, target)) return;
     if (e.isComposing) return;
+    // Alt/Option+hjkl: the chrome moves focus; never treat it as text.
+    if (e.altKey && /^Key[HJKL]$/.test(e.code || "")) {
+      // The chrome moves focus; just make sure no dead-key glyph (˙¬∆˚) is typed.
+      e.preventDefault();
+      return;
+    }
     if (
       e.key === "Escape" ||
       (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key === "[")
     ) {
       consume(e);
-      jPendingAt = 0;
-      jPendingEl = null;
       saveEditableState(target);
       const overlay = getOverlay();
       if (overlay && overlay.handleMessage) {
@@ -1576,59 +1894,7 @@
         target.blur();
       } catch (_e) {}
       updateMode();
-      return;
     }
-    if (e.ctrlKey || e.metaKey || e.altKey) {
-      jPendingAt = 0;
-      jPendingEl = null;
-      return;
-    }
-    if (e.shiftKey || e.repeat) {
-      if (!(e.key === "j" && e.repeat)) {
-        jPendingAt = 0;
-        jPendingEl = null;
-      }
-      return;
-    }
-    if (e.key === "j") {
-      jPendingAt = performance.now();
-      jPendingEl = target;
-      return;
-    }
-    if (e.key === "k" || e.key === "l") {
-      const now = performance.now();
-      const dt = now - jPendingAt;
-      const prevEl = jPendingEl;
-      const hadJ = jPendingAt > 0 && dt <= CHORD_MS;
-      jPendingAt = 0;
-      jPendingEl = null;
-      if (!hadJ) return;
-      const currentEl = deepActiveElement();
-      consume(e);
-      const el = currentEl || prevEl || target;
-      removeTypedJ(el);
-      if (e.key === "k") {
-        // jk -> NORMAL mode with the field still focused and the caret live.
-        inputNormalEl = el;
-        lastEditable = el;
-        try {
-          el.focus({ preventScroll: true });
-        } catch (_e0) {}
-        saveEditableState(el);
-        updateMode();
-      } else {
-        // jl -> save the field, leave insert mode and open the ':' bar.
-        saveEditableState(el);
-        try {
-          el.blur();
-        } catch (_e1) {}
-        updateMode();
-        openCommandBar("");
-      }
-      return;
-    }
-    jPendingAt = 0;
-    jPendingEl = null;
   }
 
   // -----------------------------------------------------------------------
@@ -1887,15 +2153,172 @@
   }
 
   // -----------------------------------------------------------------------
+  // Passthrough mode (Shift+Escape; per-site list from nix + storage)
+  // -----------------------------------------------------------------------
+
+  function setPassthrough(on) {
+    on = !!on;
+    if (on === passthrough) return;
+    passthrough = on;
+    if (on) {
+      if (insertChord) insertChord.flush();
+      if (commandOpen) closeCommandBar();
+      if (hintState) cancelHints();
+      if (visualState) exitVisual(true);
+      clearPrefixes();
+      inputNormalEl = null;
+    }
+    updateMode();
+  }
+
+  function togglePassthroughSite() {
+    const host = location.hostname;
+    const next = !passthrough;
+    setPassthrough(next);
+    showToast(next ? "passthrough on" : "passthrough off", false, 1400);
+    if (host) sendBackground({ type: "passthroughSite", host, on: next });
+  }
+
+  // Storage shape: nixfoxPassthroughHosts = { "<hostname>": true|false }
+  // (explicit per-host override; wins over the baked nix globs).
+  // Legacy array form means every listed host is on.
+  function passthroughOverride(map, host) {
+    if (Array.isArray(map)) return map.indexOf(host) >= 0 ? true : undefined;
+    if (map && typeof map === "object" && typeof map[host] === "boolean") return map[host];
+    return undefined;
+  }
+
+  function initPassthrough() {
+    if (surface !== "page" || !Modes) return;
+    const host = location.hostname;
+    let baked = [];
+    sendBackground({ type: "getPassthrough" }).then((res) => {
+      if (!res || !res.ok) return;
+      baked = res.baked || [];
+      const ov = passthroughOverride(res.overrides, host);
+      setPassthrough(ov !== undefined ? ov : Modes.hostMatches(host, baked));
+    });
+    try {
+      browser.storage.onChanged.addListener((changes, area) => {
+        if (area !== "local" || !changes.nixfoxPassthroughHosts) return;
+        const oldV = passthroughOverride(changes.nixfoxPassthroughHosts.oldValue, host);
+        const newV = passthroughOverride(changes.nixfoxPassthroughHosts.newValue, host);
+        if (oldV === newV) return;
+        setPassthrough(newV !== undefined ? newV : Modes.hostMatches(host, baked));
+      });
+    } catch (_e) {}
+  }
+
+  // -----------------------------------------------------------------------
   // Normal-mode keys
   // -----------------------------------------------------------------------
 
-  let pendingSpaceAt = 0;
   let pendingGAt = 0;
+  let pendingPrefix = "";
+  let pendingPrefixAt = 0;
+  let leaderPending = false;
+  let leaderTimer = 0;
+  let whichKeyTimer = 0;
+  const WHICH_KEY_MS = 400;
+
+  const LEADER = [
+    { id: "sidebar", key: "e", desc: "toggle sidebar", run: () => toggleSidebar() },
+    { id: "focusSidebar", key: "h", desc: "focus sidebar", run: () => focusSidebar() },
+    { id: "paletteSpace", key: " ", desc: "command palette", run: () => openPalette() },
+    { id: "terminalTab", key: "T", desc: "terminal tab", run: () => openTerminalTab() },
+    { id: "terminal", key: "t", desc: "terminal (default)", run: () => sendBackground({ type: "runCommand", id: "terminal-default" }) },
+    { id: "palette", key: "p", desc: "command palette", run: () => openPalette() },
+    { id: "open", key: "o", desc: "open URL · O edits URL", run: () => addressPrompt() },
+    { id: "splitDown", key: "s", desc: "split below (pick)", run: () => openPicker("down") },
+    { id: "splitRight", key: "v", desc: "split right (pick)", run: () => openPicker("right") },
+    { id: "window", key: "w", desc: "window / pane keys", run: () => startCtrlW() },
+    { id: "settings", key: ",", desc: "settings", run: () => sendBackground({ type: "settingsOpen" }) },
+    { id: "help", key: "?", desc: "help (tiling, keys)", run: () => sendBackground({ type: "helpOpen", topic: "tiling" }) },
+  ];
+
+  // Ctrl-w (nvim style) pane keys; trusted normal-mode events only.
+  const CTRLW = [
+    { id: "splitRight", key: "v", desc: "split right (pick)", run: () => openPicker("right") },
+    { id: "splitDown", key: "s", desc: "split below (pick)", run: () => openPicker("down") },
+    { id: "close", key: "q", desc: "close pane", run: () => tileDo("close") },
+    { id: "zoom", key: "o", desc: "zoom pane toggle", run: () => tileDo("zoom") },
+    { id: "equalize", key: "=", desc: "equalize panes", run: () => tileDo("equalize") },
+    { id: "moveLeft", key: "H", desc: "move pane left", run: () => tileDo("move", ["left"]) },
+    { id: "moveDown", key: "J", desc: "move pane down", run: () => tileDo("move", ["down"]) },
+    { id: "moveUp", key: "K", desc: "move pane up", run: () => tileDo("move", ["up"]) },
+    { id: "moveRight", key: "L", desc: "move pane right", run: () => tileDo("move", ["right"]) },
+    { id: "focusLeft", key: "h", desc: "focus left", run: () => tileDo("focus", ["left"]) },
+    { id: "focusDown", key: "j", desc: "focus down", run: () => tileDo("focus", ["down"]) },
+    { id: "focusUp", key: "k", desc: "focus up", run: () => tileDo("focus", ["up"]) },
+    { id: "focusRight", key: "l", desc: "focus right", run: () => tileDo("focus", ["right"]) },
+    { id: "next", key: "w", desc: "next pane", run: () => cyclePane(1) },
+    { id: "prev", key: "W", desc: "previous pane", run: () => cyclePane(-1) },
+  ];
+  let ctrlWPending = false;
+
+  // Key overrides from the settings page ({leader:{id:key}, ctrlw:{id:key}}).
+  let keyOverrides = { leader: {}, ctrlw: {} };
+  function effectiveKeys(list, group) {
+    const ov = keyOverrides[group] || {};
+    return list.map((l) => (typeof ov[l.id] === "string" && ov[l.id].length === 1 ? Object.assign({}, l, { key: ov[l.id] }) : l));
+  }
+  function loadKeyOverrides() {
+    sendBackground({ type: "getKeyOverrides" }).then((res) => {
+      if (res && res.ok) keyOverrides = { leader: res.leader || {}, ctrlw: res.ctrlw || {} };
+    }).catch(() => {});
+  }
+  try {
+    browser.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.nixfoxSettings) loadKeyOverrides();
+    });
+  } catch (_e) {}
+
+  function cyclePane(step) {
+    tileDo("cycle", [step]);
+  }
+
+  function startCtrlW() {
+    clearPrefixes();
+    ctrlWPending = true;
+    clearTimeout(whichKeyTimer);
+    whichKeyTimer = setTimeout(() => showWhichKey(effectiveKeys(CTRLW, "ctrlw"), "<C-w>"), WHICH_KEY_MS);
+  }
+
+  function wkEsc(text) {
+    return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+
+  function showWhichKey(list, title) {
+    if (!leaderPending && !ctrlWPending) return;
+    ensureUi();
+    if (!whichKeyEl) return;
+    list = list || effectiveKeys(LEADER, "leader");
+    title = title || "<leader>";
+    whichKeyEl.innerHTML =
+      '<div class="nf-vim-wk-title">' + title.replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</div>" +
+      list.map(
+        (l) =>
+          '<div class="nf-vim-wk-row"><b>' +
+          wkEsc(l.key === " " ? "SPC" : l.key) +
+          '</b><span title="' + wkEsc(l.desc) + '">' +
+          l.desc +
+          "</span></div>"
+      ).join("");
+    whichKeyEl.classList.remove("nf-vim-hidden");
+  }
+
+  function hideWhichKey() {
+    clearTimeout(whichKeyTimer);
+    if (whichKeyEl) whichKeyEl.classList.add("nf-vim-hidden");
+  }
 
   function clearPrefixes() {
-    pendingSpaceAt = 0;
     pendingGAt = 0;
+    pendingPrefix = "";
+    leaderPending = false;
+    ctrlWPending = false;
+    clearTimeout(leaderTimer);
+    hideWhichKey();
   }
 
   function handleMruKey(e) {
@@ -1917,36 +2340,41 @@
     if (handled) consume(e);
   }
 
-  function isAltOnly(e) {
-    return e.altKey && !e.ctrlKey && !e.metaKey;
-  }
-
-  function isModOnly(e) {
-    return (e.ctrlKey || e.metaKey) && !e.altKey;
-  }
-
   function handleNormalKeydown(e) {
     const key = e.key;
-    const code = e.code || "";
     const now = performance.now();
 
-    if (isAltOnly(e)) {
-      if (code === "KeyH" || key === "h" || key === "H" || key === "ArrowLeft") {
-        consume(e);
-        focusSidebar();
-        return;
-      }
-      if (code === "KeyL" || key === "l" || key === "L" || key === "ArrowRight") {
-        consume(e);
-        focusContent();
-        return;
-      }
+    // Cmd (metaKey) is never ours; Alt/Option+hjkl belongs to the chrome.
+    if (e.metaKey || e.altKey) {
       clearPrefixes();
       return;
     }
 
-    if (isModOnly(e)) {
-      if (!e.altKey && key && key.toLowerCase() === "p") {
+    if (ctrlWPending) {
+      if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") return;
+      let k = key;
+      if (e.ctrlKey && key.toLowerCase() === "w") k = e.shiftKey ? "W" : "w"; // C-w C-w cycles
+      clearPrefixes();
+      if (key === "Escape") {
+        consume(e);
+        return;
+      }
+      const hit = effectiveKeys(CTRLW, "ctrlw").find((l) => l.key === k);
+      if (hit) {
+        consume(e);
+        hit.run();
+        return;
+      }
+      if (e.ctrlKey) return;
+    }
+
+    if (e.ctrlKey) {
+      if (!e.shiftKey && key && key.toLowerCase() === "w") {
+        consume(e);
+        startCtrlW();
+        return;
+      }
+      if (!e.shiftKey && key && key.toLowerCase() === "p") {
         consume(e);
         clearPrefixes();
         openPalette();
@@ -1956,16 +2384,34 @@
       return;
     }
 
-    if (e.ctrlKey || e.metaKey || e.altKey) {
+    if (key === "Tab") {
+      // MRU switcher only on a web page with nothing focused.
+      const act = deepActiveElement();
+      const nothingFocused = !act || act === document.body || act === document.documentElement;
       clearPrefixes();
+      if (surface === "page" && nothingFocused) {
+        consume(e);
+        sendBackground({ type: "mruStep", dir: e.shiftKey ? -1 : 1 });
+      }
       return;
     }
 
-    if (key === "Tab") {
-      consume(e);
+    if (leaderPending) {
+      if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") return;
       clearPrefixes();
-      sendBackground({ type: "mruStep", dir: e.shiftKey ? -1 : 1 });
-      return;
+      if (key === "Escape") {
+        consume(e);
+        return;
+      }
+      const leaderKeys = effectiveKeys(LEADER, "leader");
+      // exact key first, then the lowercase fallback, so remaps never make an entry unreachable
+      const hit = leaderKeys.find((l) => l.key === key) || (key.length === 1 ? leaderKeys.find((l) => l.key === key.toLowerCase()) : undefined);
+      if (hit) {
+        consume(e);
+        hit.run();
+        return;
+      }
+      // unmatched leader key: fall through and treat it normally.
     }
 
     if (pendingGAt && now - pendingGAt <= 800) {
@@ -1996,58 +2442,56 @@
         focusFirstInput();
         return;
       }
+      if (key === "f") {
+        consume(e);
+        startHints("inputs");
+        return;
+      }
+      if (key === "u") {
+        consume(e);
+        chromeHints();
+        return;
+      }
       // fall through: treat this key normally after an unmatched g prefix.
     }
+
+    if (pendingPrefix && now - pendingPrefixAt <= 800) {
+      const p = pendingPrefix;
+      pendingPrefix = "";
+      let mode = "";
+      if (p === "y" && key === "f") mode = "yank";
+      else if (p === ";" && key === "b") mode = "bg";
+      else if (p === ";" && key === "h") mode = "hover";
+      else if (p === ";" && key === "r") mode = "rclick";
+      if (mode) {
+        consume(e);
+        startHints(mode);
+        return;
+      }
+    }
+    pendingPrefix = "";
 
     if (key === "g" && !e.shiftKey) {
       consume(e);
       pendingGAt = now;
-      pendingSpaceAt = 0;
+      return;
+    }
+    if ((key === "y" || key === ";") && !e.shiftKey) {
+      consume(e);
+      pendingPrefix = key;
+      pendingPrefixAt = now;
       return;
     }
 
     if (key === " ") {
       consume(e);
       pendingGAt = 0;
-      if (pendingSpaceAt && now - pendingSpaceAt <= 700) {
-        pendingSpaceAt = 0;
-        openPalette();
-        return;
-      }
-      pendingSpaceAt = now;
+      leaderPending = true;
+      clearTimeout(leaderTimer);
+      clearTimeout(whichKeyTimer);
+      whichKeyTimer = setTimeout(() => showWhichKey(effectiveKeys(LEADER, "leader"), "<leader>"), WHICH_KEY_MS);
+      // no auto-hide: like nvim which-key, the state ends only on a key or a click
       return;
-    }
-
-    if (pendingSpaceAt && now - pendingSpaceAt <= 800) {
-      const k = key.toLowerCase();
-      pendingSpaceAt = 0;
-      if (k === "e" || k === "h") {
-        consume(e);
-        toggleSidebar();
-        return;
-      }
-      if (k === "t") {
-        consume(e);
-        openTerminalTab();
-        return;
-      }
-      if (k === "p") {
-        consume(e);
-        openPalette();
-        return;
-      }
-      if (k === "s") {
-        consume(e);
-        runCommandLine("split");
-        return;
-      }
-      if (k === "v") {
-        consume(e);
-        runCommandLine("vsplit");
-        return;
-      }
-    } else {
-      pendingSpaceAt = 0;
     }
 
     switch (key) {
@@ -2062,6 +2506,17 @@
           return;
         }
         break;
+      case "o":
+        if (!e.shiftKey) {
+          consume(e);
+          addressPrompt();
+          return;
+        }
+        break;
+      case "O":
+        consume(e);
+        addressPrompt(location.href);
+        return;
       case "f":
         consume(e);
         startHints(false);
@@ -2171,6 +2626,34 @@
   }
 
   function onKeydown(e) {
+    if (!e.isTrusted) return; // page-synthesized events never drive NIXFOX
+    // A held j/k must be written before ANY other key (Cmd, Alt, Shift+Esc,
+    // composition...) is looked at; chord partners are resolved here too.
+    if (insertChord && insertChord.isHeld()) {
+      const t = deepActiveElement();
+      if (!passthrough && isEditableElement(t) && !isVimUiNode(t)) {
+        if (insertChord.handle(e, t)) return;
+      } else {
+        insertChord.flush();
+      }
+    }
+    // Passthrough: Shift+Escape is the only key NIXFOX ever consumes.
+    if (
+      e.key === "Escape" &&
+      e.shiftKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      surface !== "terminal" &&
+      surface !== "sidebar"
+    ) {
+      consume(e);
+      setPassthrough(!passthrough);
+      return;
+    }
+    if (passthrough) return;
+    // Cmd is never ours (Cmd+P print, Cmd+L, ...).
+    if (e.metaKey) return;
     if (eventIsUiTarget(e)) return;
     const overlay = getOverlay();
     if (overlay) {
@@ -2190,13 +2673,32 @@
       }
     }
     if (surface === "terminal") {
-      handleTerminalCommandKey(e);
+      if (!termNormal) {
+        handleTerminalCommandKey(e);
+        return;
+      }
+      if (
+        !leaderPending &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.key === "i" || e.key === "a" || e.key === "Enter")
+      ) {
+        consume(e);
+        window.dispatchEvent(new CustomEvent("nixfox-terminal-enter"));
+        return;
+      }
+      handleNormalKeydown(e);
       return;
     }
     if (surface === "sidebar") return;
     if (commandOpen) return;
     if (hintState) {
       handleHintKey(e);
+      return;
+    }
+    if (chromeHintsOn) {
+      handleChromeHintKey(e);
       return;
     }
     if (e.isComposing) return;
@@ -2233,6 +2735,9 @@
         titleMo.observe(head, { childList: true, subtree: true, characterData: true });
       }
     } catch (_e) {}
+    window.addEventListener("scroll", scheduleScrollPct, { passive: true, capture: true });
+    window.addEventListener("resize", scheduleScrollPct, { passive: true });
+    window.addEventListener("load", scheduleScrollPct);
     window.addEventListener("popstate", renderStatusContext);
     window.addEventListener("hashchange", renderStatusContext);
     window.addEventListener("pageshow", renderStatusContext);
@@ -2242,6 +2747,8 @@
     document.addEventListener(
       "mousedown",
       (e) => {
+        if (!e.isTrusted) return;
+        if (leaderPending || ctrlWPending) clearPrefixes();
         if (visualState) exitVisual(false);
         if (inputNormalEl) {
           const t = e.target;
@@ -2265,6 +2772,16 @@
   // Boot
   // -----------------------------------------------------------------------
 
+  installUiGate();
+  if (surface === "page") {
+    window.addEventListener("keyup", (e) => {
+      if (e.isTrusted && consumedUp.delete(e.code)) consume(e);
+    }, true);
+    window.addEventListener("keypress", (e) => {
+      if (e.isTrusted && consumedUp.has(e.code)) consume(e);
+    }, true);
+    window.addEventListener("blur", () => consumedUp.clear());
+  }
   if (surface === "page" || surface === "start" || surface === "extension") {
     window.addEventListener("keydown", onKeydown, true);
   } else if (surface === "terminal") {
@@ -2320,6 +2837,8 @@
     updateMode();
   });
   connectState();
+  initPassthrough();
+  loadKeyOverrides();
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initPage, { once: true });
   } else {
@@ -2340,6 +2859,8 @@
     runCommandLine,
     focusFirstInput,
     startHints,
+    chromeHints,
+    HINT_MODES,
     setContext,
     updateMode,
     isCommandOpen: () => commandOpen,
@@ -2347,5 +2868,13 @@
     startVisual,
     exitVisual,
     getMode: computeMode,
+    setTerminalNormal(on) {
+      if (surface !== "terminal" || termNormal === !!on) return;
+      termNormal = !!on;
+      clearPrefixes();
+      updateMode();
+    },
+    togglePassthroughSite,
+    isPassthrough: () => passthrough,
   };
 })();

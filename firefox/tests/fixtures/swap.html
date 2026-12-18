@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>swap</title>
+<body style="margin:0;height:600px">
+<iframe id="a" style="position:absolute;left:10px;top:10px;width:300px;height:100px"></iframe>
+<iframe id="b" style="position:absolute;left:10px;top:200px;width:300px;height:100px"></iframe>
+<script>
+  // Hostile parent: relay whatever one frame says into the other (token swap).
+  window.__got = [];
+  const A = document.getElementById("a"), B = document.getElementById("b");
+  addEventListener("message", (e) => {
+    window.__got.push(typeof e.data === "string" ? e.data : JSON.stringify(e.data));
+    const to = e.source === A.contentWindow ? B : A;
+    try { to.contentWindow.postMessage(e.data, "*"); } catch (_e) {}
+  });
+</script>

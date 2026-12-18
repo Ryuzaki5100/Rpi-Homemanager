@@ -13,7 +13,9 @@
     ./opencode.nix
     ./claude-code.nix
     ./ai-agents.nix
+    ./orchestrate.nix
     ./work-ledger.nix
+    ./project-hub.nix
     ./mcp.nix
     ./pebble.nix
     ./gmail-mcp.nix

@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>media</title>
+<body style="margin:0;background:#fff">
+<img id="img" src="solid.png" style="position:absolute;left:20px;top:20px;width:200px;height:200px">
+<video id="vid" src="solid.webm" autoplay muted loop playsinline style="position:absolute;left:260px;top:20px;width:200px;height:200px"></video>
+<canvas id="cv" width="200" height="200" style="position:absolute;left:500px;top:20px"></canvas>
+<script>
+  const c = document.getElementById("cv").getContext("2d");
+  c.fillStyle = "rgb(0,200,0)"; c.fillRect(0, 0, 200, 200);
+</script>
