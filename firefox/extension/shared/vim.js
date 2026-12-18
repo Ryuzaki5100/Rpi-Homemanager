@@ -561,6 +561,7 @@
   // -----------------------------------------------------------------------
 
   const COMMANDS = [
+    { name: "settings", desc: "Open the NIXFOX settings page (also :set)" },
     { name: "terminal", desc: "Open embedded NIXFOX terminal tab" },
     { name: "terminalapp", desc: "Open Terminal.app (macOS) / default terminal (Linux)" },
     { name: "ghostty", desc: "Open external Ghostty (macOS/Linux)" },
@@ -2216,37 +2217,55 @@
   const WHICH_KEY_MS = 400;
 
   const LEADER = [
-    { key: "e", desc: "toggle sidebar", run: () => toggleSidebar() },
-    { key: "h", desc: "focus sidebar", run: () => focusSidebar() },
-    { key: " ", desc: "command palette", run: () => openPalette() },
-    { key: "T", desc: "terminal tab", run: () => openTerminalTab() },
-    { key: "t", desc: "terminal (default)", run: () => sendBackground({ type: "runCommand", id: "terminal-default" }) },
-    { key: "p", desc: "command palette", run: () => openPalette() },
-    { key: "o", desc: "open URL · O edits URL", run: () => addressPrompt() },
-    { key: "s", desc: "split below (pick)", run: () => openPicker("down") },
-    { key: "v", desc: "split right (pick)", run: () => openPicker("right") },
-    { key: "w", desc: "window / pane keys", run: () => startCtrlW() },
+    { id: "sidebar", key: "e", desc: "toggle sidebar", run: () => toggleSidebar() },
+    { id: "focusSidebar", key: "h", desc: "focus sidebar", run: () => focusSidebar() },
+    { id: "paletteSpace", key: " ", desc: "command palette", run: () => openPalette() },
+    { id: "terminalTab", key: "T", desc: "terminal tab", run: () => openTerminalTab() },
+    { id: "terminal", key: "t", desc: "terminal (default)", run: () => sendBackground({ type: "runCommand", id: "terminal-default" }) },
+    { id: "palette", key: "p", desc: "command palette", run: () => openPalette() },
+    { id: "open", key: "o", desc: "open URL · O edits URL", run: () => addressPrompt() },
+    { id: "splitDown", key: "s", desc: "split below (pick)", run: () => openPicker("down") },
+    { id: "splitRight", key: "v", desc: "split right (pick)", run: () => openPicker("right") },
+    { id: "window", key: "w", desc: "window / pane keys", run: () => startCtrlW() },
+    { id: "settings", key: ",", desc: "settings", run: () => sendBackground({ type: "settingsOpen" }) },
   ];
 
   // Ctrl-w (nvim style) pane keys; trusted normal-mode events only.
   const CTRLW = [
-    { key: "v", desc: "split right (pick)", run: () => openPicker("right") },
-    { key: "s", desc: "split below (pick)", run: () => openPicker("down") },
-    { key: "q", desc: "close pane", run: () => tileDo("close") },
-    { key: "o", desc: "zoom pane toggle", run: () => tileDo("zoom") },
-    { key: "=", desc: "equalize panes", run: () => tileDo("equalize") },
-    { key: "H", desc: "move pane left", run: () => tileDo("move", ["left"]) },
-    { key: "J", desc: "move pane down", run: () => tileDo("move", ["down"]) },
-    { key: "K", desc: "move pane up", run: () => tileDo("move", ["up"]) },
-    { key: "L", desc: "move pane right", run: () => tileDo("move", ["right"]) },
-    { key: "h", desc: "focus left", run: () => tileDo("focus", ["left"]) },
-    { key: "j", desc: "focus down", run: () => tileDo("focus", ["down"]) },
-    { key: "k", desc: "focus up", run: () => tileDo("focus", ["up"]) },
-    { key: "l", desc: "focus right", run: () => tileDo("focus", ["right"]) },
-    { key: "w", desc: "next pane", run: () => cyclePane(1) },
-    { key: "W", desc: "previous pane", run: () => cyclePane(-1) },
+    { id: "splitRight", key: "v", desc: "split right (pick)", run: () => openPicker("right") },
+    { id: "splitDown", key: "s", desc: "split below (pick)", run: () => openPicker("down") },
+    { id: "close", key: "q", desc: "close pane", run: () => tileDo("close") },
+    { id: "zoom", key: "o", desc: "zoom pane toggle", run: () => tileDo("zoom") },
+    { id: "equalize", key: "=", desc: "equalize panes", run: () => tileDo("equalize") },
+    { id: "moveLeft", key: "H", desc: "move pane left", run: () => tileDo("move", ["left"]) },
+    { id: "moveDown", key: "J", desc: "move pane down", run: () => tileDo("move", ["down"]) },
+    { id: "moveUp", key: "K", desc: "move pane up", run: () => tileDo("move", ["up"]) },
+    { id: "moveRight", key: "L", desc: "move pane right", run: () => tileDo("move", ["right"]) },
+    { id: "focusLeft", key: "h", desc: "focus left", run: () => tileDo("focus", ["left"]) },
+    { id: "focusDown", key: "j", desc: "focus down", run: () => tileDo("focus", ["down"]) },
+    { id: "focusUp", key: "k", desc: "focus up", run: () => tileDo("focus", ["up"]) },
+    { id: "focusRight", key: "l", desc: "focus right", run: () => tileDo("focus", ["right"]) },
+    { id: "next", key: "w", desc: "next pane", run: () => cyclePane(1) },
+    { id: "prev", key: "W", desc: "previous pane", run: () => cyclePane(-1) },
   ];
   let ctrlWPending = false;
+
+  // Key overrides from the settings page ({leader:{id:key}, ctrlw:{id:key}}).
+  let keyOverrides = { leader: {}, ctrlw: {} };
+  function effectiveKeys(list, group) {
+    const ov = keyOverrides[group] || {};
+    return list.map((l) => (typeof ov[l.id] === "string" && ov[l.id].length === 1 ? Object.assign({}, l, { key: ov[l.id] }) : l));
+  }
+  function loadKeyOverrides() {
+    sendBackground({ type: "getKeyOverrides" }).then((res) => {
+      if (res && res.ok) keyOverrides = { leader: res.leader || {}, ctrlw: res.ctrlw || {} };
+    }).catch(() => {});
+  }
+  try {
+    browser.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.nixfoxSettings) loadKeyOverrides();
+    });
+  } catch (_e) {}
 
   function cyclePane(step) {
     tileDo("cycle", [step]);
@@ -2256,22 +2275,26 @@
     clearPrefixes();
     ctrlWPending = true;
     clearTimeout(whichKeyTimer);
-    whichKeyTimer = setTimeout(() => showWhichKey(CTRLW, "<C-w>"), WHICH_KEY_MS);
+    whichKeyTimer = setTimeout(() => showWhichKey(effectiveKeys(CTRLW, "ctrlw"), "<C-w>"), WHICH_KEY_MS);
+  }
+
+  function wkEsc(text) {
+    return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   }
 
   function showWhichKey(list, title) {
     if (!leaderPending && !ctrlWPending) return;
     ensureUi();
     if (!whichKeyEl) return;
-    list = list || LEADER;
+    list = list || effectiveKeys(LEADER, "leader");
     title = title || "<leader>";
     whichKeyEl.innerHTML =
       '<div class="nf-vim-wk-title">' + title.replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</div>" +
       list.map(
         (l) =>
           '<div class="nf-vim-wk-row"><b>' +
-          (l.key === " " ? "SPC" : l.key) +
-          '</b><span title="' + l.desc + '">' +
+          wkEsc(l.key === " " ? "SPC" : l.key) +
+          '</b><span title="' + wkEsc(l.desc) + '">' +
           l.desc +
           "</span></div>"
       ).join("");
@@ -2330,7 +2353,7 @@
         consume(e);
         return;
       }
-      const hit = CTRLW.find((l) => l.key === k);
+      const hit = effectiveKeys(CTRLW, "ctrlw").find((l) => l.key === k);
       if (hit) {
         consume(e);
         hit.run();
@@ -2374,7 +2397,9 @@
         consume(e);
         return;
       }
-      const hit = LEADER.find((l) => l.key === key || (key.length === 1 && l.key === key.toLowerCase()));
+      const leaderKeys = effectiveKeys(LEADER, "leader");
+      // exact key first, then the lowercase fallback, so remaps never make an entry unreachable
+      const hit = leaderKeys.find((l) => l.key === key) || (key.length === 1 ? leaderKeys.find((l) => l.key === key.toLowerCase()) : undefined);
       if (hit) {
         consume(e);
         hit.run();
@@ -2458,7 +2483,7 @@
       leaderPending = true;
       clearTimeout(leaderTimer);
       clearTimeout(whichKeyTimer);
-      whichKeyTimer = setTimeout(() => showWhichKey(LEADER, "<leader>"), WHICH_KEY_MS);
+      whichKeyTimer = setTimeout(() => showWhichKey(effectiveKeys(LEADER, "leader"), "<leader>"), WHICH_KEY_MS);
       // no auto-hide: like nvim which-key, the state ends only on a key or a click
       return;
     }
@@ -2798,6 +2823,7 @@
   });
   connectState();
   initPassthrough();
+  loadKeyOverrides();
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initPage, { once: true });
   } else {

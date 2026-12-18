@@ -89,6 +89,13 @@
         "parameters": [{"name": "enabled", "type": "boolean"}]
       },
       {"name": "setAltPassthrough", "type": "function", "async": true, "description": "Leave plain Alt+hjkl to the page in this tab (nvim in the terminal).", "parameters": [{"name": "tabId", "type": "integer"}, {"name": "on", "type": "boolean"}]},
+      {"name": "prefGet", "type": "function", "async": true, "description": "Read an allowlisted Firefox pref (names are checked in parent.js).", "parameters": [{"name": "name", "type": "string"}]},
+      {"name": "prefSet", "type": "function", "async": true, "description": "Write an allowlisted Firefox pref (name, type and range checked in parent.js).", "parameters": [{"name": "name", "type": "string"}, {"name": "value", "type": "any"}]},
+      {"name": "tileLayouts", "type": "function", "async": true, "description": "Names of saved tile layouts.", "parameters": []},
+      {"name": "tileDeleteLayout", "type": "function", "async": true, "description": "Delete a saved tile layout by name.", "parameters": [{"name": "name", "type": "string"}]},
+      {"name": "prefClear", "type": "function", "async": true, "description": "Clear a user value of an allowlisted pref (settings page only).", "parameters": [{"name": "name", "type": "string"}]},
+      {"name": "searchEngines", "type": "function", "async": true, "description": "Visible search engines and the current default.", "parameters": []},
+      {"name": "setDefaultEngine", "type": "function", "async": true, "description": "Set the default search engine by name.", "parameters": [{"name": "name", "type": "string"}]},
       {"name": "tileSplit", "type": "function", "async": true, "description": "Split the active pane; the new pane is a new tab.", "parameters": [{"name": "dir", "type": "string", "optional": true}, {"name": "url", "type": "string", "optional": true}]},
       {"name": "tileClose", "type": "function", "async": true, "description": "Close the active pane (its tab).", "parameters": []},
       {"name": "tileFocus", "type": "function", "async": true, "description": "Focus the spatial neighbour.", "parameters": [{"name": "dir", "type": "string", "optional": false}]},

@@ -159,11 +159,25 @@
     }
   }
 
+  const FONT_FAMILY_RE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$/;
+  function readFontVars(flat) {
+    const out = {};
+    const f = flat && flat["nixfox.font.family"];
+    const w = flat && flat["nixfox.font.weight"];
+    if (typeof f === "string" && FONT_FAMILY_RE.test(f)) out["--nf-font-family"] = JSON.stringify(f) + ', "JetBrainsMono Nerd Font", ui-monospace, monospace';
+    if (Number.isInteger(w) && w >= 100 && w <= 900) out["--nf-font-weight"] = String(w);
+    return out;
+  }
+
   // Push the combined default+override theme CSS (and live preview CSS) into
   // every chrome window through the experiment API.
   async function pushChromeCss() {
     const res = await nativeCall({ cmd: "chromeCss" });
     if (!res || !res.ok) return;
+    const fv = readFontVars(await storedSettings().catch(() => ({})));
+    if (res.theme && Object.keys(fv).length) {
+      res.theme += "\n:root{" + Object.entries(fv).map(([k, v]) => k + ":" + v + ";").join("") + "}\n";
+    }
     for (const slot of ["theme", "preview"]) {
       const css = res[slot] || null;
       if (pushedCss[slot] === css) continue;
@@ -940,6 +954,8 @@
         return await runTerminalToggle("side");
       case "terminal-default":
         return await runTerminalToggle("default");
+      case "settings":
+        return await openSettings();
       case "terminal-tab": {
         const tab = await browser.tabs.create({
           url: browser.runtime.getURL("terminal/terminal.html"),
@@ -1088,6 +1104,10 @@
     const rest = match && match[2] ? match[2].trim() : "";
     const active = await getActiveTab();
     switch (cmd) {
+      case "settings":
+      case "set":
+      case "options":
+        return await openSettings();
       case "terminal":
       case "term":
         return await runCommand("terminal-tab");
@@ -1282,7 +1302,7 @@
         return {
           ok: true,
           notice:
-            "terminal · terminalapp · ghostty · palette · sidebar · glass · colorscheme (picker) · extensions · split [url|terminal|start] · vsplit [...] · only · layout save|load <name> · unsplit · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · back · forward · tabclose · mru · reset",
+            "settings · terminal · terminalapp · ghostty · palette · sidebar · glass · colorscheme (picker) · extensions · split [url|terminal|start] · vsplit [...] · only · layout save|load <name> · unsplit · theme <name> · crt preset|set|toggle|transparency|reset · open <url> · tabopen <url> · search <q> · reload · back · forward · tabclose · mru · reset",
         };
       default:
         return { ok: false, error: "unknown command: " + cmd + " (try :help)" };
@@ -1574,8 +1594,324 @@
     }
   }
 
+  // -----------------------------------------------------------------------
+  // Settings page (settings/settings.html): open modes + validated live apply.
+  // Writes (apply / reset / actions / close) are accepted ONLY from the
+  // settings page itself (sender.url under settings/); content scripts and other
+  // extension pages are refused. Prefs go through the allowlist in parent.js and
+  // the native host re-validates everything it persists.
+  // -----------------------------------------------------------------------
+
+  const SS = self.NixfoxSettingsSchema;
+  const SETTINGS_PRIV = new Set(["settingsLoad", "settingsApply", "settingsReset", "settingsPersist", "settingsAction", "settingsClose"]);
+  const settingsUi = { floatWinId: null };
+
+  function settingsUrl() {
+    return browser.runtime.getURL("settings/settings.html");
+  }
+
+  function fromSettingsPage(sender) {
+    return !!(sender && sender.id === browser.runtime.id && typeof sender.url === "string" &&
+      sender.url.startsWith(browser.runtime.getURL("settings/")));
+  }
+
+  async function storedSettings() {
+    const got = await browser.storage.local.get("nixfoxSettings");
+    return (got && got.nixfoxSettings && typeof got.nixfoxSettings === "object") ? got.nixfoxSettings : {};
+  }
+
+  function bakedSettings() {
+    return (self.NIXFOX_SETTINGS && self.NIXFOX_SETTINGS.baked) || {};
+  }
+
+  // True Nix defaults (option declarations, BEFORE firefox/settings.json) come from
+  // NIXFOX_SETTINGS.nixDefaults; baked/NIXFOX_DEFAULTS already include settings.json.
+  function schemaDefault(id) {
+    const s = SS.byId[id];
+    const nd = (self.NIXFOX_SETTINGS && self.NIXFOX_SETTINGS.nixDefaults) || {};
+    if (Object.prototype.hasOwnProperty.call(nd, id)) return nd[id];
+    return s ? s.default : undefined;
+  }
+
+  async function settingsMode() {
+    const stored = await storedSettings();
+    const baked = bakedSettings();
+    const m = stored["settings.openAs"] || baked["settings.openAs"] || "float";
+    return ["float", "side", "bottom", "tab"].includes(m) ? m : "float";
+  }
+
+  async function openSettings(modeOverride) {
+    const url = settingsUrl();
+    const tabs = await browser.tabs.query({});
+    const existing = tabs.find((t) => t.url && t.url.startsWith(url));
+    if (existing) {
+      await browser.tabs.update(existing.id, { active: true }).catch(() => {});
+      await browser.windows.update(existing.windowId, { focused: true }).catch(() => {});
+      return { ok: true, notice: "Settings focused", tabId: existing.id, mode: "existing" };
+    }
+    const mode = modeOverride || (await settingsMode());
+    if (mode === "tab") {
+      const tab = await browser.tabs.create({ url, active: true });
+      return { ok: true, notice: "Settings opened", tabId: tab.id, mode };
+    }
+    if (mode === "side" || mode === "bottom") {
+      const res = await runTile("split", [mode === "side" ? "right" : "down", url]);
+      return res.ok ? { ok: true, notice: "Settings opened", mode } : res;
+    }
+    const cur = await browser.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+    const w = cur && cur.width ? Math.round(cur.width * 0.8) : 1000;
+    const h = cur && cur.height ? Math.round(cur.height * 0.8) : 640;
+    const win = await browser.windows.create({
+      type: "popup",
+      url,
+      width: w,
+      height: h,
+      left: cur && cur.width ? Math.round((cur.left || 0) + (cur.width - w) / 2) : undefined,
+      top: cur && cur.height ? Math.round((cur.top || 0) + (cur.height - h) / 2) : undefined,
+    });
+    settingsUi.floatWinId = win.id;
+    return { ok: true, notice: "Settings opened", windowId: win.id, mode };
+  }
+
+  browser.windows.onRemoved.addListener((id) => {
+    if (settingsUi.floatWinId === id) settingsUi.floatWinId = null;
+  });
+
+  function setNested(obj, path, value) {
+    const root = Object.assign({}, obj);
+    const chain = [root];
+    let node = root;
+    for (let i = 0; i < path.length - 1; i++) {
+      node[path[i]] = Object.assign({}, node[path[i]] && typeof node[path[i]] === "object" ? node[path[i]] : {});
+      node = node[path[i]];
+      chain.push(node);
+    }
+    if (value === undefined) delete node[path[path.length - 1]];
+    else node[path[path.length - 1]] = value;
+    for (let i = chain.length - 1; i > 0; i--) {
+      if (!Object.keys(chain[i]).length) delete chain[i - 1][path[i - 1]];
+    }
+    return root;
+  }
+
+  // Live value of a storage-backed (Nix-only) option; undefined removes the override.
+  async function storeSetting(id, value) {
+    const got = await browser.storage.local.get(["nixfoxSettings", "nixfoxStart", "nixfoxTerminal"]);
+    const flat = Object.assign({}, got.nixfoxSettings || {});
+    if (value === undefined) delete flat[id];
+    else flat[id] = value;
+    const upd = { nixfoxSettings: flat };
+    if (id.startsWith("nixfox.start.")) upd.nixfoxStart = setNested(got.nixfoxStart || {}, id.slice("nixfox.start.".length).split("."), value);
+    if (id.startsWith("nixfox.terminal.")) upd.nixfoxTerminal = setNested(got.nixfoxTerminal || {}, [id.slice("nixfox.terminal.".length)], value);
+    await browser.storage.local.set(upd);
+    if (id.startsWith("nixfox.font.")) {
+      setTimeout(() => { if (cached) broadcastState(cached); }, 50);
+      pushChromeCss();
+    }
+  }
+
+  function keyConflict(id, value, flat) {
+    const s = SS.byId[id];
+    if (!s || s.type !== "key") return null;
+    for (const o of SS.settings) {
+      if (o.type !== "key" || o.group !== s.group || o.id === id) continue;
+      const cur = Object.prototype.hasOwnProperty.call(flat, o.id) ? flat[o.id] : (bakedSettings()[o.id] !== undefined ? bakedSettings()[o.id] : o.default);
+      if (cur === value) return o.label;
+    }
+    return null;
+  }
+
+  async function persistSetting(id, value, force) {
+    const s = SS.byId[id];
+    if (!s || s.apply === "action" || (s.apply === "engine" && !force)) return { saved: false, skipped: true };
+    const res = await nativeCall({ cmd: value === undefined ? "settingsReset" : "settingsSet", path: s.apply === "engine" ? "firefox.defaultEngine" : id, value });
+    if (res && res.ok) return { saved: true, path: res.path };
+    return { saved: false, saveError: (res && res.error) || "native host failed" };
+  }
+
+  async function applyLive(id, value) {
+    const s = SS.byId[id];
+    switch (s.apply) {
+      case "knob": {
+        const res = await mutate({ cmd: "setKnob", knob: s.knob, value });
+        return res && res.ok ? { ok: true } : { ok: false, error: (res && res.error) || "native host failed" };
+      }
+      case "preset": {
+        const res = await mutate({ cmd: "preset", preset: value });
+        return res && res.ok ? { ok: true } : { ok: false, error: (res && res.error) || "native host failed" };
+      }
+      case "theme": {
+        const res = await mutate({ cmd: "setTheme", theme: value });
+        return res && res.ok ? { ok: true } : { ok: false, error: (res && res.error) || "native host failed" };
+      }
+      case "storage":
+        await storeSetting(id, value);
+        return { ok: true };
+      default:
+        return { ok: false, error: "not editable" };
+    }
+  }
+
+  async function settingsApply(id, value) {
+    if (typeof id !== "string" || !SS.byId[id]) return { ok: false, error: "unknown setting" };
+    const kind = SS.byId[id].apply;
+    if (kind === "pref" || kind === "engine") return { ok: false, error: "applied by the settings page itself" };
+    const chk = SS.check(id, value);
+    if (!chk.ok) return { ok: false, error: chk.error };
+    if (SS.byId[id].type === "key") {
+      const clash = keyConflict(id, chk.value, await storedSettings());
+      if (clash) return { ok: false, error: "key '" + chk.value + "' already used by " + clash };
+    }
+    if (isPinned(id)) return { ok: false, error: "pinned in .nix: edit the .nix file" };
+    const live = await applyLive(id, chk.value);
+    if (!live.ok) return live;
+    const saved = await persistSetting(id, chk.value);
+    return Object.assign({ ok: true }, saved);
+  }
+
+  // Persist only (the page applied a pref / engine through browser.nixfox itself).
+  async function settingsPersist(id, value, clear) {
+    const s = typeof id === "string" && SS.byId[id];
+    if (!s || (s.apply !== "pref" && s.apply !== "engine")) return { ok: false, error: "unknown setting" };
+    if (clear) return Object.assign({ ok: true }, await persistSetting(id, undefined, true));
+    const chk = s.apply === "engine" ? { ok: typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9 ._+()-]{0,59}$/.test(value), value } : SS.check(id, value);
+    if (!chk.ok) return { ok: false, error: chk.error || "bad value" };
+    return Object.assign({ ok: true }, await persistSetting(id, chk.value, true));
+  }
+
+  function isPinned(id) {
+    const p = (self.NIXFOX_SETTINGS && self.NIXFOX_SETTINGS.pinned) || [];
+    return p.includes(id);
+  }
+
+  async function settingsReset(id) {
+    const s = typeof id === "string" && SS.byId[id];
+    if (!s) return { ok: false, error: "unknown setting" };
+    if (s.apply === "pref" || s.apply === "engine") return { ok: false, error: "reset by the settings page itself" };
+    if (isPinned(id)) return { ok: false, error: "pinned in .nix: edit the .nix file" };
+    const def = schemaDefault(id);
+    let live = { ok: true };
+    if (s.apply !== "action") {
+      live = await applyLive(id, def);
+    }
+    if (!live.ok) return live;
+    const saved = await persistSetting(id, undefined);
+    return Object.assign({ ok: true, value: def }, saved);
+  }
+
+  async function settingsLoad() {
+    const state = await getState(false);
+    const stored = await storedSettings();
+    const baked = bakedSettings();
+    const native = (await nativeCall({ cmd: "settingsGet" })) || { ok: false };
+    const values = {};
+    const defaults = {};
+    const prefs = {};
+    for (const s of SS.settings) {
+      defaults[s.id] = schemaDefault(s.id);
+      if (s.apply === "knob") values[s.id] = state && state.state && state.state.knobs ? state.state.knobs[s.knob] : undefined;
+      else if (s.apply === "preset") values[s.id] = state && state.state && state.state.knobs ? state.state.knobs.preset : undefined;
+      else if (s.apply === "theme") values[s.id] = state && state.state ? state.state.theme : undefined;
+      else if (s.apply === "pref") {
+        let r = null;
+        try { r = await browser.nixfox.prefGet(s.pref); } catch (_e) {}
+        prefs[s.id] = !!(r && r.ok);
+        values[s.id] = r && r.ok && r.set ? r.value : s.default;
+      } else if (s.apply === "storage") {
+        values[s.id] = Object.prototype.hasOwnProperty.call(stored, s.id) ? stored[s.id]
+          : (Object.prototype.hasOwnProperty.call(baked, s.id) ? baked[s.id] : schemaDefault(s.id));
+      }
+    }
+    let engines = { engines: [], current: "" };
+    try {
+      const r = await browser.nixfox.searchEngines();
+      if (r && r.ok) engines = r;
+    } catch (_e) {}
+    values["engine.default"] = engines.current || defaults["engine.default"];
+    let layouts = [];
+    try {
+      const r = await browser.nixfox.tileLayouts();
+      if (r && r.ok) layouts = r.layouts;
+    } catch (_e) {}
+    values["tiling.layouts"] = layouts;
+    const hm = (await browser.storage.local.get("nixfoxPassthroughHosts")).nixfoxPassthroughHosts || {};
+    values["runtime.passthroughHosts"] = Array.isArray(hm) ? hm.slice() : Object.keys(hm).filter((h) => hm[h] === true);
+    return {
+      ok: true,
+      values,
+      defaults,
+      saved: native && native.ok ? native.settings : {},
+      savedPath: native && native.ok ? native.path : "",
+      saveError: native && native.ok ? "" : (native && native.error) || "native host unavailable",
+      pinned: (self.NIXFOX_SETTINGS && self.NIXFOX_SETTINGS.pinned) || [],
+      themes: ((state && state.themes) || []).map((t) => ({ value: t.name, label: t.label || t.name })),
+      engines: engines.engines,
+      prefsOk: prefs,
+    };
+  }
+
+  async function settingsAction(message) {
+    switch (message.action) {
+      case "extensions": {
+        const active = await getActiveTab();
+        if (!active) return { ok: false, error: "no active tab" };
+        const delivered = await deliverOverlay(active.id, { type: "overlay", action: "extensions" });
+        return delivered ? { ok: true } : { ok: false, error: "no NIXFOX surface on that tab" };
+      }
+      case "hostRemove": {
+        const host = String(message.host || "");
+        const got = await browser.storage.local.get("nixfoxPassthroughHosts");
+        let map = got.nixfoxPassthroughHosts || {};
+        if (Array.isArray(map)) map = Object.fromEntries(map.map((h) => [h, true]));
+        delete map[host];
+        await browser.storage.local.set({ nixfoxPassthroughHosts: map });
+        return { ok: true };
+      }
+      default:
+        return { ok: false, error: "unknown action" };
+    }
+  }
+
+  async function handleSettingsMessage(message, sender) {
+    if (!fromSettingsPage(sender)) return { ok: false, error: "forbidden" };
+    try {
+      switch (message.type) {
+        case "settingsLoad":
+          return await settingsLoad();
+        case "settingsApply":
+          return await settingsApply(message.id, message.value);
+        case "settingsReset":
+          return await settingsReset(message.id);
+        case "settingsPersist":
+          return await settingsPersist(message.id, message.value, !!message.clear);
+        case "settingsAction":
+          return await settingsAction(message);
+        case "settingsClose":
+          if (sender.tab) await browser.tabs.remove(sender.tab.id);
+          return { ok: true };
+        default:
+          return { ok: false, error: "unknown" };
+      }
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err) };
+    }
+  }
+
+  async function keyOverrides() {
+    const stored = await storedSettings();
+    const baked = bakedSettings();
+    const out = { leader: {}, ctrlw: {} };
+    for (const s of SS.settings) {
+      if (s.type !== "key") continue;
+      const v = Object.prototype.hasOwnProperty.call(stored, s.id) ? stored[s.id] : baked[s.id];
+      if (typeof v === "string" && v.length === 1) out[s.group][s.id.split(".")[2]] = v;
+    }
+    return out;
+  }
+
   async function handleInternal(message, sender) {
     if (!message || typeof message !== "object") return undefined;
+    if (SETTINGS_PRIV.has(message.type)) return await handleSettingsMessage(message, sender);
     if (EXT_MESSAGES.has(message.type)) return await handleExtMessage(message, sender);
     switch (message.type) {
       case "getState":
@@ -1636,11 +1972,19 @@
           return { ok: false, error: String(err) };
         }
       }
+      case "settingsOpen": {
+        if (!sender || sender.id !== browser.runtime.id) return { ok: false, error: "forbidden" };
+        return await openSettings();
+      }
+      case "getKeyOverrides":
+        if (!sender || sender.id !== browser.runtime.id) return { ok: false, error: "forbidden" };
+        return Object.assign({ ok: true }, await keyOverrides());
       case "getPassthrough": {
         const got = await browser.storage.local.get("nixfoxPassthroughHosts");
+        const ovr = (await storedSettings())["nixfox.passthroughSites"];
         return {
           ok: true,
-          baked: self.NIXFOX_PASSTHROUGH || [],
+          baked: Array.isArray(ovr) ? ovr : (self.NIXFOX_PASSTHROUGH || []),
           overrides: got.nixfoxPassthroughHosts || {},
         };
       }
@@ -1903,6 +2247,18 @@
   // session state; `gB`/Space-e/palette toggles it afterwards.
   getState(true).catch(() => {});
   pushChromeCss();
+  // Re-apply the saved default search engine (settings.json firefox.defaultEngine);
+  // the profile's Nix search config is not driven by it.
+  (async () => {
+    for (let i = 0; i < 4; i++) {
+      await new Promise((r) => setTimeout(r, i ? 3000 : 1500));
+      const res = await nativeCall({ cmd: "settingsGet" });
+      const name = res && res.ok && res.settings && res.settings["firefox.defaultEngine"];
+      if (!name) return;
+      const r = await browser.nixfox.setDefaultEngine(String(name)).catch(() => null);
+      if (r && r.ok) return;
+    }
+  })();
   cleanupFirstRunTabs();
   fixStartupNewTab();
 })();

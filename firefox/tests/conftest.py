@@ -232,6 +232,11 @@ def driver(tmp_path_factory, ext_dotfiles):
     # Chrome-context scripts (privileged checks) need system access.
     # NIXFOX_STATE_DIR keeps the extension's native host off the real state.
     state = tmp_path_factory.mktemp("nixfox-state")
+    # Config dir for the native host (themes, base16 list): the throwaway HOME has
+    # none, which would make every theme/knob mutation fail ("unknown theme").
+    cfgdir = tmp_path_factory.mktemp("nixfox-config")
+    shutil.copytree(HERE.parent / "themes", cfgdir / "themes")
+    shutil.copy(HERE.parent / "base16-themes.json", cfgdir / "base16-themes.json")
     # Register the WORKING-TREE native host (not the installed, possibly older
     # one) under a throwaway HOME so extAdd/extList etc. exist in tests.
     import sys as _sys
@@ -254,7 +259,7 @@ def driver(tmp_path_factory, ext_dotfiles):
     FAKE_TILE["dir"] = fake_dir
     svc = Service(env={**os.environ, "HOME": str(home), "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1",
                        "NIXFOX_TILE_BIN": str(fake), "NIXFOX_FAKE_TILE_DIR": str(fake_dir),
-                       "NIXFOX_STATE_DIR": str(state),
+                       "NIXFOX_STATE_DIR": str(state), "NIXFOX_CONFIG_DIR": str(cfgdir),
                        "NIXFOX_DOTFILES": str(ext_dotfiles), "NIXFOX_EXT_TEST": "1"})
     d = webdriver.Firefox(options=opts, service=svc)
     d.set_window_size(1000, 700)

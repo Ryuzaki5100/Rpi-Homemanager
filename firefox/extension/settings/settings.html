@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en" class="nf-boot">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NIXFOX // settings</title>
+    <script src="../shared/themes.js"></script>
+    <script src="../shared/common.js"></script>
+    <script src="../shared/boot.js"></script>
+    <script src="../shared/modes.js"></script>
+    <script src="../shared/settings-schema.js"></script>
+    <link rel="icon" href="../icons/nixfox.svg" />
+    <link rel="stylesheet" href="../shared/font.css" />
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body data-nixfox-surface="settings">
+    <div id="app">
+      <header id="top">
+        <span class="brand">▚ NIXFOX <span class="dim">//</span> settings</span>
+        <label id="search-wrap"><span class="dim">/</span><input id="search" type="text" autocomplete="off" spellcheck="false" placeholder="search all settings" /></label>
+        <button id="btn-help" type="button" class="btn" title="help (?)">?</button>
+        <button id="btn-close" type="button" class="btn" title="close (q)">q</button>
+      </header>
+      <main id="main">
+        <nav id="cats" aria-label="categories"></nav>
+        <section id="rows" aria-label="settings"></section>
+      </main>
+      <div id="helpline"></div>
+      <footer id="status"></footer>
+    </div>
+    <div id="popup" class="hidden"></div>
+    <div id="help" class="hidden"></div>
+    <script src="settings.js"></script>
+  </body>
+</html>

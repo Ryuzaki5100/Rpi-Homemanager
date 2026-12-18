@@ -35,6 +35,7 @@
       "shared/themes.js",
       "shared/common.js",
       "shared/keymap.js",
+      "shared/settings-schema.js",
       "background.js",
       "shared/start-config.js",
       "background-saver.js"

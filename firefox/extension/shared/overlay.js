@@ -1421,6 +1421,16 @@
 
     items.push({
       cat: "COMMANDS",
+      title: "Settings",
+      subtitle: "customise NIXFOX and Firefox · float / side / bottom / tab",
+      badge: "GUI",
+      keyhint: ":settings · Space ,",
+      action: { type: "command", id: "settings" },
+      order: 5,
+    });
+
+    items.push({
+      cat: "COMMANDS",
       title: "Extensions: manage",
       subtitle: "search addons.mozilla.org · install · remove · enable/disable",
       badge: "GUI",

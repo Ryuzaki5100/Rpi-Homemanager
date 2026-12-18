@@ -1156,7 +1156,7 @@ def _github_fetch(user: str | None) -> dict:
     gh = _find_gh()
     if not gh:
         return {"ok": False, "error": "gh not found"}
-    if user is not None and not _GH_LOGIN_RE.match(user):
+    if user is not None and not _GH_LOGIN_RE.fullmatch(user):
         return {"ok": False, "error": "invalid github user name"}
     if not user:
         try:
@@ -1172,7 +1172,7 @@ def _github_fetch(user: str | None) -> dict:
         except (OSError, subprocess.SubprocessError) as exc:
             return {"ok": False, "error": f"gh: {exc}"}
         user = who.stdout.decode("utf-8", "replace").strip()
-        if who.returncode != 0 or not _GH_LOGIN_RE.match(user):
+        if who.returncode != 0 or not _GH_LOGIN_RE.fullmatch(user):
             return {"ok": False, "error": "gh not logged in (run: gh auth login)"}
     try:
         out = subprocess.run(
@@ -1582,7 +1582,7 @@ def tile_native(message: dict, with_pid: bool = True) -> dict:
         args = ["tile", "--app", app, "--side", side, "--ratio", f"{ratio:g}"]
         command = str(message.get("command") or "")
         if command:
-            if not _SAFE_COMMAND.match(command):
+            if not _SAFE_COMMAND.fullmatch(command):
                 raise ValueError("bad terminal command")
             args += ["--command", command]
         return tile_run(args, with_pid=with_pid)
@@ -1793,7 +1793,7 @@ def ext_sri(value: str) -> str:
 
 def ext_valid_id(value) -> str:
     value = str(value or "")
-    if not EXT_ID_RE.match(value):
+    if not EXT_ID_RE.fullmatch(value):
         raise ValueError("invalid add-on id")
     return value
 
@@ -1831,6 +1831,294 @@ def ext_remove(message: dict) -> dict:
 def ext_list(_message: dict | None = None) -> dict:
     path = extensions_path()
     return {"ok": True, "path": str(path), "extensions": ext_load(path)}
+
+
+# ---------------------------------------------------------------------------
+# persistent settings (~/dotfiles/firefox/settings.json, read by firefox.nix)
+# ---------------------------------------------------------------------------
+# The host validates EVERY write against this table (mirror of
+# firefox/extension/shared/settings-schema.js; the page is not trusted for types
+# or ranges), so the JSON can never break Nix evaluation.
+#
+#   {"nixfox": {<option paths>}, "knobs": {...}, "theme": "...",
+#    "firefoxPrefs": {...}, "keys": {"leader": {...}, "ctrlw": {...}},
+#    "settings": {"openAs": "..."}}
+
+SETTINGS_FILE = "settings.json"
+_SAFE_COMMAND_RE = re.compile(r"^[A-Za-z0-9_./ =:+-]{1,200}$")
+_FONT_FAMILY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$")
+_GH_USER_RE = re.compile(r"^[A-Za-z0-9-]{0,39}$")
+_HOST_GLOB_RE = re.compile(r"^[A-Za-z0-9*.-]{1,253}$")
+_LAYOUTS = ["split", "three-columns", "left-stack", "top-wide"]
+_PANES = ["fetch", "github", "matrix"]
+
+# id -> (kind, a, b); kinds: bool, int(min,max), float(min,max), enum(list),
+# str(regex), list-enum(list), list-str(regex)
+SETTINGS_SPEC: dict = {
+    "nixfox.terminal.backend": ("enum", ["ghostty", "xterm"], None),
+    "nixfox.terminal.position": ("enum", ["side", "bottom"], None),
+    "nixfox.terminal.ratio": ("float", 0.15, 0.8),
+    "nixfox.terminal.command": ("str", _SAFE_COMMAND_RE, None),
+    "nixfox.font.family": ("str", _FONT_FAMILY_RE, None),
+    "nixfox.font.weight": ("int", 100, 900),
+    "nixfox.start.boot.enabled": ("bool", None, None),
+    "nixfox.start.boot.minMs": ("int", 1, 60000),
+    "nixfox.start.layout": ("enum", _LAYOUTS, None),
+    "nixfox.start.panes": ("list-enum", _PANES, None),
+    "nixfox.start.github.enabled": ("bool", None, None),
+    "nixfox.start.github.user": ("str", _GH_USER_RE, None),
+    "nixfox.start.matrix.speed": ("float", 0.1, 5.0),
+    "nixfox.start.matrix.density": ("float", 0.1, 5.0),
+    "nixfox.start.matrix.charset": ("enum", ["katakana", "binary", "ascii"], None),
+    "nixfox.start.saver.enabled": ("bool", None, None),
+    "nixfox.start.saver.idleMinutes": ("float", 0.5, 240.0),
+    "nixfox.start.saver.scene": ("enum", ["random", "gothic-l", "drift", "level-0"], None),
+    "nixfox.passthroughSites": ("list-str", _HOST_GLOB_RE, None),
+    "theme": ("theme", None, None),
+    "firefox.defaultEngine": ("str", re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._+()-]{0,59}"), None),
+    "settings.openAs": ("enum", ["float", "side", "bottom", "tab"], None),
+}
+for _name, (_kind, _lo, _hi) in KNOBS.items():
+    SETTINGS_SPEC["knobs." + _name] = (_kind, _lo, _hi)
+SETTINGS_SPEC["knobs.preset"] = ("enum", ["dim", "standard", "overdrive"], None)
+
+FIREFOX_PREFS = {
+    "browser.search.suggest.enabled": ("bool", None, None),
+    "browser.urlbar.suggest.history": ("bool", None, None),
+    "browser.urlbar.suggest.bookmark": ("bool", None, None),
+    "browser.urlbar.suggest.openpage": ("bool", None, None),
+    "browser.urlbar.suggest.searches": ("bool", None, None),
+    "privacy.trackingprotection.enabled": ("bool", None, None),
+    "privacy.trackingprotection.socialtracking.enabled": ("bool", None, None),
+    "privacy.globalprivacycontrol.enabled": ("bool", None, None),
+    "privacy.donottrackheader.enabled": ("bool", None, None),
+    "network.cookie.cookieBehavior": ("enum-int", [0, 1, 2, 3, 4, 5], None),
+    "privacy.sanitize.sanitizeOnShutdown": ("bool", None, None),
+    "signon.rememberSignons": ("bool", None, None),
+    "browser.download.useDownloadDir": ("bool", None, None),
+    "browser.download.dir": ("dir", None, None),
+    "browser.download.always_ask_before_handling_new_types": ("bool", None, None),
+    "browser.startup.page": ("enum-int", [0, 1, 3], None),
+    "browser.startup.homepage": ("home", None, None),
+    "general.smoothScroll": ("bool", None, None),
+    "general.autoScroll": ("bool", None, None),
+    "mousewheel.default.delta_multiplier_y": ("int", 50, 400),
+    "media.autoplay.default": ("enum-int", [0, 1, 5], None),
+    "media.autoplay.blocking_policy": ("enum-int", [0, 1, 2], None),
+    "browser.tabs.loadInBackground": ("bool", None, None),
+}
+for _name, _spec in FIREFOX_PREFS.items():
+    SETTINGS_SPEC["firefoxPrefs." + _name] = _spec
+
+LEADER_KEYS = {
+    "sidebar": "e", "focusSidebar": "h", "paletteSpace": " ", "terminalTab": "T",
+    "terminal": "t", "palette": "p", "open": "o", "splitDown": "s",
+    "splitRight": "v", "window": "w", "settings": ",",
+}
+CTRLW_KEYS = {
+    "splitRight": "v", "splitDown": "s", "close": "q", "zoom": "o", "equalize": "=",
+    "moveLeft": "H", "moveDown": "J", "moveUp": "K", "moveRight": "L",
+    "focusLeft": "h", "focusDown": "j", "focusUp": "k", "focusRight": "l",
+    "next": "w", "prev": "W",
+}
+for _name in LEADER_KEYS:
+    SETTINGS_SPEC["keys.leader." + _name] = ("key", None, None)
+for _name in CTRLW_KEYS:
+    SETTINGS_SPEC["keys.ctrlw." + _name] = ("key", None, None)
+
+
+def settings_path() -> Path:
+    return dotfiles_dir() / "firefox" / SETTINGS_FILE
+
+
+def settings_load(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except ValueError as exc:
+        raise ValueError(f"{path}: invalid JSON ({exc})")
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: expected a JSON object")
+    return data
+
+
+def settings_save(path: Path, data: dict) -> bool:
+    text = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return False
+    except FileNotFoundError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".settings.", suffix=".json", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return True
+
+
+def _is_num(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value \
+        and value not in (float("inf"), float("-inf"))
+
+
+def _no_ctl(text: str) -> bool:
+    return not any(ord(c) < 32 or ord(c) == 127 for c in text)
+
+
+def settings_check(setting: str, value):
+    """Validate `value` for the settings id; return the normalised value."""
+    spec = SETTINGS_SPEC.get(setting) if isinstance(setting, str) else None
+    if spec is None:
+        raise ValueError(f"unknown setting: {str(setting)[:80]}")
+    kind, a, b = spec
+    if kind == "bool":
+        if not isinstance(value, bool):
+            raise ValueError(f"{setting} expects true/false")
+        return value
+    if kind == "int":
+        if not _is_num(value) or int(value) != value or not (a <= value <= b):
+            raise ValueError(f"{setting} expects an integer between {a} and {b}")
+        return int(value)
+    if kind == "float":
+        if not _is_num(value) or not (a <= value <= b):
+            raise ValueError(f"{setting} expects a number between {a} and {b}")
+        return round(float(value), 2) if setting.startswith("knobs.") else float(value)
+    if kind == "enum":
+        if not isinstance(value, str) or value not in a:
+            raise ValueError(f"{setting} expects one of {', '.join(a)}")
+        return value
+    if kind == "enum-int":
+        if not _is_num(value) or int(value) != value or int(value) not in a:
+            raise ValueError(f"{setting} expects one of {a}")
+        return int(value)
+    if kind == "str":
+        if not isinstance(value, str) or not a.fullmatch(value):
+            raise ValueError(f"{setting}: invalid text")
+        return value
+    if kind == "list-enum":
+        if not isinstance(value, list) or len(value) > len(a) or any(not isinstance(v, str) or v not in a for v in value) \
+                or len(set(value)) != len(value):
+            raise ValueError(f"{setting} expects a list of unique values from {', '.join(a)}")
+        return list(value)
+    if kind == "list-str":
+        if not isinstance(value, list) or len(value) > 100 or any(not isinstance(v, str) or not a.fullmatch(v) for v in value):
+            raise ValueError(f"{setting}: invalid list")
+        return list(value)
+    if kind == "theme":
+        if not isinstance(value, str) or value not in theme_names():
+            raise ValueError("unknown theme")
+        return value
+    if kind == "key":
+        if not isinstance(value, str) or len(value) != 1 or not (33 <= ord(value) <= 126):
+            raise ValueError("a key must be one printable character")
+        return value
+    if kind == "dir":
+        if not isinstance(value, str) or len(value) > 1024 or not _no_ctl(value) \
+                or not value.startswith("/") or ".." in value.split("/") or not os.path.isdir(value):
+            raise ValueError("download dir must be an absolute path to an existing directory")
+        return value
+    if kind == "home":
+        if not isinstance(value, str) or len(value) > 1024 or not _no_ctl(value) or " " in value or "|" in value \
+                or not (re.fullmatch(r"https?://[^\s|]+", value, re.I) or re.fullmatch(r"about:[a-z-]+", value, re.I)):
+            raise ValueError("homepage must be http(s) or about:")
+        return value
+    raise ValueError("bad setting spec")
+
+
+def _settings_parts(setting: str):
+    """Location inside settings.json for a validated id: list of keys."""
+    head, _, rest = setting.partition(".")
+    if setting == "theme":
+        return ["theme"]
+    if head == "nixfox":
+        return ["nixfox"] + rest.split(".")
+    if head in ("knobs", "settings", "firefox"):
+        return [head, rest]
+    if head == "firefoxPrefs":
+        return [head, rest]  # pref names contain dots; stored flat
+    if head == "keys":
+        group, _, name = rest.partition(".")
+        return ["keys", group, name]
+    raise ValueError("bad setting")
+
+
+def settings_flatten(data: dict) -> dict:
+    flat = {}
+    for setting in SETTINGS_SPEC:
+        node = data
+        for part in _settings_parts(setting):
+            if not isinstance(node, dict) or part not in node:
+                node = None
+                break
+            node = node[part]
+        else:
+            flat[setting] = node
+    return flat
+
+
+def settings_get(_message: dict | None = None) -> dict:
+    path = settings_path()
+    data = settings_load(path)
+    return {"ok": True, "path": str(path), "settings": settings_flatten(data)}
+
+
+def _settings_prune(data: dict, parts: list) -> None:
+    node = data
+    chain = []
+    for part in parts[:-1]:
+        if not isinstance(node, dict) or part not in node:
+            return
+        chain.append((node, part))
+        node = node[part]
+    if isinstance(node, dict):
+        node.pop(parts[-1], None)
+    for parent, key in reversed(chain):
+        if isinstance(parent.get(key), dict) and not parent[key]:
+            del parent[key]
+
+
+def settings_set(message: dict) -> dict:
+    setting = message.get("path")
+    value = settings_check(setting, message.get("value"))
+    path = settings_path()
+    flat = settings_flatten(settings_load(path))
+    if setting.startswith("keys."):
+        group = setting.split(".")[1]
+        table = LEADER_KEYS if group == "leader" else CTRLW_KEYS
+        eff = {name: flat.get(f"keys.{group}.{name}", default) for name, default in table.items()}
+        name = setting.split(".")[2]
+        for other, key in eff.items():
+            if other != name and key == value:
+                raise ValueError(f"key '{value}' is already used by {group}.{other}")
+    data = settings_load(path)
+    parts = _settings_parts(setting)
+    node = data
+    for part in parts[:-1]:
+        child = node.get(part)
+        if not isinstance(child, dict):
+            child = node[part] = {}
+        node = child
+    node[parts[-1]] = value
+    return {"ok": True, "path": str(path), "changed": settings_save(path, data)}
+
+
+def settings_reset(message: dict) -> dict:
+    setting = message.get("path")
+    if not isinstance(setting, str) or setting not in SETTINGS_SPEC:
+        raise ValueError(f"unknown setting: {str(setting)[:80]}")
+    path = settings_path()
+    data = settings_load(path)
+    _settings_prune(data, _settings_parts(setting))
+    return {"ok": True, "path": str(path), "changed": settings_save(path, data)}
 
 
 # ---------------------------------------------------------------------------
@@ -1901,6 +2189,12 @@ def native_handle(message: dict) -> dict:
             return ext_remove(message)
         if cmd == "extList":
             return ext_list(message)
+        if cmd == "settingsGet":
+            return settings_get(message)
+        if cmd == "settingsSet":
+            return settings_set(message)
+        if cmd == "settingsReset":
+            return settings_reset(message)
         return {"ok": False, "error": f"unknown command: {cmd}"}
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}

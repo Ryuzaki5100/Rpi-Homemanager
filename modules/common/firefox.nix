@@ -1,5 +1,6 @@
 {
   config,
+  options,
   lib,
   pkgs,
   ...
@@ -39,6 +40,21 @@ let
     ;
 
   cfg = config.nixfox;
+
+  # firefox/settings.json is written by the NIXFOX settings page through the
+  # native host (validated there). Values become lib.mkDefault, so explicit
+  # `nixfox.*` config still wins; `{}` (or no file) changes nothing.
+  settingsFile = ../../firefox/settings.json;
+  userSettings = if builtins.pathExists settingsFile then builtins.fromJSON (builtins.readFile settingsFile) else { };
+  userKnobs = lib.filterAttrs (n: _: n != "preset") (userSettings.knobs or { });
+  userPrefs = userSettings.firefoxPrefs or { };
+  userThemeOk = userSettings ? theme && builtins.elem userSettings.theme themeNames;
+  userPresetOk = userSettings ? knobs && userSettings.knobs ? preset
+    && builtins.elem userSettings.knobs.preset [ "dim" "standard" "overdrive" ];
+  platformBackend = if pkgs.stdenv.hostPlatform.isDarwin then "ghostty" else "xterm";
+  flattenAttrs = prefix: set:
+    lib.concatMapAttrs (n: v:
+      if lib.isAttrs v then flattenAttrs "${prefix}${n}." v else { "${prefix}${n}" = v; }) set;
 
   homeDir = config.home.homeDirectory;
   configDir = "${config.xdg.configHome}/nixfox";
@@ -105,7 +121,7 @@ let
     };
   };
 
-  defaultKnobs = presetValues.${cfg.defaultPreset} // {
+  knobsFor = preset: fontSize: presetValues.${preset} // {
     bezel = true;
     power_on = true;
     overlay = true;
@@ -113,9 +129,22 @@ let
     curvature = false;
     transparency = true;
     transparency_level = 30;
-    ui_font_size = cfg.font.size;
-    preset = cfg.defaultPreset;
+    text_tint = 0.6;
+    ui_font_size = fontSize;
+    preset = preset;
   };
+  defaultKnobs = knobsFor cfg.defaultPreset cfg.font.size // userKnobs;
+
+  # True Nix defaults (the option declarations, BEFORE firefox/settings.json) and
+  # the options pinned by explicit .nix config (priority below mkDefault).
+  optionLeaves = f: lib.mapAttrsRecursiveCond (v: !lib.isOption v) (_: f) options.nixfox;
+  nixDefaults =
+    flattenAttrs "nixfox." (optionLeaves (o: o.default))
+    // lib.mapAttrs' (n: v: lib.nameValuePair "knobs.${n}" v)
+      (knobsFor options.nixfox.defaultPreset.default options.nixfox.font.size.default)
+    // { theme = options.nixfox.defaultTheme.default; };
+  pinnedIds = map (n: { "nixfox.defaultTheme" = "theme"; "nixfox.defaultPreset" = "knobs.preset"; }.${n} or n)
+    (lib.attrNames (lib.filterAttrs (_: v: v) (flattenAttrs "nixfox." (optionLeaves (o: o.highestPrio < 1000)))));
 
   clamp = value: low: high: if value < low then low else if value > high then high else value;
   glassBase =
@@ -355,7 +384,23 @@ pageAlphaStrong = if defaultKnobs.transparency then clamp (pageAlpha + 20) 0 100
     :root { --nf-font-family: ${fontStack}; --nf-font-weight: ${toString cfg.font.weight}; --nf-ui-font-size: ${toString cfg.font.size}px; }
   '';
 
+  # Built-time values of the settings-page options (flat ids; see
+  # firefox/extension/shared/settings-schema.js) plus platform-dependent defaults.
+  settingsBaked = flattenAttrs "nixfox." {
+    terminal = cfg.terminal;
+    font = { inherit (cfg.font) family weight; };
+    start = cfg.start;
+    passthroughSites = cfg.passthroughSites;
+  } // flattenAttrs "keys." (userSettings.keys or { })
+    // flattenAttrs "settings." (userSettings.settings or { });
+
   keymapJs = pkgs.writeText "nixfox-keymap.js" ''
+    window.NIXFOX_SETTINGS = ${builtins.toJSON {
+      baked = settingsBaked;
+      defaults = { "nixfox.terminal.backend" = platformBackend; };
+      inherit nixDefaults;
+      pinned = pinnedIds;
+    }};
     window.NIXFOX_KEYMAP = ${builtins.toJSON keymap};
     window.NIXFOX_PASSTHROUGH = ${builtins.toJSON cfg.passthroughSites};
     window.NIXFOX_TERMINAL = ${builtins.toJSON cfg.terminal};
@@ -465,7 +510,7 @@ in
       backend = mkOption {
         type = types.enum [ "ghostty" "xterm" ];
         # Ghostty tiling needs the macOS Accessibility helper; elsewhere use xterm.
-        default = if pkgs.stdenv.hostPlatform.isDarwin then "ghostty" else "xterm";
+        default = platformBackend;
         defaultText = lib.literalExpression ''if isDarwin then "ghostty" else "xterm"'';
         description = "Default terminal: Ghostty running `command`, tiled by NIXFOX through macOS Accessibility, or the faster in-browser xterm.js terminal.";
       };
@@ -577,6 +622,10 @@ in
   };
 
   config = {
+    nixfox = lib.mapAttrsRecursive (_: lib.mkDefault) (userSettings.nixfox or { })
+      // optionalAttrs userThemeOk { defaultTheme = lib.mkDefault userSettings.theme; }
+      // optionalAttrs userPresetOk { defaultPreset = lib.mkDefault userSettings.knobs.preset; };
+
     programs.firefox = {
       enable = true;
 
@@ -705,7 +754,7 @@ in
           "browser.newtabpage.activity-stream.section.highlights.includePocket" = false;
           "browser.newtabpage.activity-stream.feeds.topsites" = false;
           "browser.newtabpage.activity-stream.default.sites" = "";
-        };
+        } // userPrefs;
 
         extensions.packages = [ nixfoxExtension ] ++ addons;
       };

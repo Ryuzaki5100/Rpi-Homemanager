@@ -934,6 +934,98 @@ function tileNewTab(win, url) {
   return win.gBrowser.addTab(uri.spec, { triggeringPrincipal: principal });
 }
 
+// --- Firefox preference allowlist (settings page) -----------------------------
+// ONLY these names can be read or written through browser.nixfox.prefGet/prefSet;
+// the list and the expected types live here, never in the caller.
+// kind: bool | int (min..max) | enum (allowed ints) | str (validated below)
+const PREF_ALLOW = {
+  "browser.search.suggest.enabled": { kind: "bool" },
+  "browser.urlbar.suggest.history": { kind: "bool" },
+  "browser.urlbar.suggest.bookmark": { kind: "bool" },
+  "browser.urlbar.suggest.openpage": { kind: "bool" },
+  "browser.urlbar.suggest.searches": { kind: "bool" },
+  "privacy.trackingprotection.enabled": { kind: "bool" },
+  "privacy.trackingprotection.socialtracking.enabled": { kind: "bool" },
+  "privacy.globalprivacycontrol.enabled": { kind: "bool" },
+  "privacy.donottrackheader.enabled": { kind: "bool" },
+  "network.cookie.cookieBehavior": { kind: "enum", values: [0, 1, 2, 3, 4, 5] },
+  "privacy.sanitize.sanitizeOnShutdown": { kind: "bool" },
+  "signon.rememberSignons": { kind: "bool" },
+  "browser.download.useDownloadDir": { kind: "bool" },
+  "browser.download.dir": { kind: "str", check: "dir" },
+  "browser.download.always_ask_before_handling_new_types": { kind: "bool" },
+  "browser.startup.page": { kind: "enum", values: [0, 1, 3] },
+  "browser.startup.homepage": { kind: "str", check: "home" },
+  "general.smoothScroll": { kind: "bool" },
+  "general.autoScroll": { kind: "bool" },
+  "mousewheel.default.delta_multiplier_y": { kind: "int", min: 50, max: 400 },
+  "media.autoplay.default": { kind: "enum", values: [0, 1, 5] },
+  "media.autoplay.blocking_policy": { kind: "enum", values: [0, 1, 2] },
+  "browser.tabs.loadInBackground": { kind: "bool" },
+};
+
+function prefSpec(name) {
+  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(PREF_ALLOW, name)) {
+    throw new Error("pref not allowed: " + String(name).slice(0, 80));
+  }
+  return PREF_ALLOW[name];
+}
+
+function prefStrOk(check, v) {
+  if (typeof v !== "string" || v.length > 1024 || /[\u0000-\u001f\u007f]/.test(v)) return false;
+  if (check === "dir") return v[0] === "/" && !/(^|\/)\.\.(\/|$)/.test(v);
+  // "|" separates multiple homepages in Firefox: never allowed (would smuggle other schemes).
+  if (check === "home") return /^https?:\/\/[^\s|]+$/i.test(v) || /^about:[a-z-]+$/i.test(v);
+  return false;
+}
+
+function prefRead(name) {
+  const spec = prefSpec(name);
+  const P = Services.prefs;
+  if (P.getPrefType(name) === P.PREF_INVALID) return { value: null, set: false };
+  if (spec.kind === "bool") return { value: P.getBoolPref(name), set: true };
+  if (spec.kind === "str") return { value: P.getStringPref(name), set: true };
+  return { value: P.getIntPref(name), set: true };
+}
+
+async function prefWrite(name, value) {
+  const spec = prefSpec(name);
+  const P = Services.prefs;
+  if (spec.kind === "bool") {
+    if (typeof value !== "boolean") throw new Error("expected boolean");
+    P.setBoolPref(name, value);
+  } else if (spec.kind === "int") {
+    if (!Number.isInteger(value) || value < spec.min || value > spec.max) throw new Error("integer out of range");
+    P.setIntPref(name, value);
+  } else if (spec.kind === "enum") {
+    if (!Number.isInteger(value) || !spec.values.includes(value)) throw new Error("value not allowed");
+    P.setIntPref(name, value);
+  } else {
+    if (!prefStrOk(spec.check, value)) throw new Error("invalid " + spec.check);
+    if (spec.check === "dir") {
+      const info = await IOUtils.stat(value).catch(() => null);
+      if (!info || info.type !== "directory") throw new Error("not an existing directory");
+    }
+    P.setStringPref(name, value);
+  }
+}
+
+async function searchEngineList() {
+  await Services.search.init();
+  const engines = await Services.search.getVisibleEngines();
+  const def = await Services.search.getDefault();
+  return { ok: true, engines: engines.map(e => e.name), current: def ? def.name : "" };
+}
+
+async function searchEngineSet(name) {
+  await Services.search.init();
+  const engines = await Services.search.getVisibleEngines();
+  const hit = engines.find(e => e.name === String(name));
+  if (!hit) return { ok: false, error: "unknown search engine" };
+  await Services.search.setDefault(hit, Ci.nsISearchService.CHANGE_REASON_USER);
+  return { ok: true, current: hit.name };
+}
+
 const TILE_DIRS = new Set(["left", "right", "up", "down"]);
 function tileDir(dir) {
   if (!TILE_DIRS.has(dir)) throw new Error("bad direction");
@@ -1454,6 +1546,15 @@ this.nixfox = class extends ExtensionAPI {
       if (!win) return { ok: false, error: "no browser window" };
       return await fn(win, ...args);
     });
+    // Mutating calls only work from the NIXFOX settings page (allowBackground: also
+    // the background page, used once at startup to re-apply the saved search engine).
+    const fromSettingsPage = allowBackground => {
+      const url = String((context.uri && context.uri.spec) || context.url || "");
+      const base = context.extension.baseURL;
+      if (url.startsWith(base + "settings/")) return;
+      if (allowBackground && url.startsWith(base + "_generated_background_page")) return;
+      throw new Error("only the NIXFOX settings page may change this");
+    };
     return {
       nixfox: {
         sidebar: withWin((win, action, focus) => sidebarAction(win, action, !!focus)),
@@ -1511,6 +1612,36 @@ this.nixfox = class extends ExtensionAPI {
           return { ok: true };
         }),
         testMode: guard(async () => testMode()),
+        prefGet: guard(async name => {
+          const r = prefRead(name);
+          return { ok: true, value: r.value, set: r.set };
+        }),
+        prefSet: guard(async (name, value) => {
+          fromSettingsPage();
+          await prefWrite(name, value);
+          return { ok: true, value: prefRead(name).value };
+        }),
+        prefClear: guard(async name => {
+          fromSettingsPage();
+          prefSpec(name);
+          Services.prefs.clearUserPref(name);
+          return { ok: true };
+        }),
+        tileLayouts: guard(async () => {
+          const names = Services.prefs.getChildList("nixfox.tile.layout.").map(n => n.slice("nixfox.tile.layout.".length));
+          return { ok: true, layouts: names.sort() };
+        }),
+        tileDeleteLayout: guard(async name => {
+          fromSettingsPage();
+          if (!/^[\w.-]{1,40}$/.test(String(name))) return { ok: false, error: "bad layout name" };
+          Services.prefs.clearUserPref("nixfox.tile.layout." + name);
+          return { ok: true };
+        }),
+        searchEngines: guard(async () => searchEngineList()),
+        setDefaultEngine: guard(async name => {
+          fromSettingsPage(true);
+          return searchEngineSet(name);
+        }),
         confirm: withWin(async (win, title, message) => {
           // Chrome-side prompt a web page cannot script. Tests auto-accept
           // only when BOTH test prefs are set (never in a real profile).
