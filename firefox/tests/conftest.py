@@ -4,14 +4,17 @@ Env (set by scripts/nixfox-dev.sh test):
   NIXFOX_FIREFOX_BIN  built Firefox ESR binary
   NIXFOX_PROFILE      assembled, writable copy of the nixfox profile
 """
+import atexit
 import functools
 import hashlib
 import http.server
 import io
 import json
 import os
+import pwd
 import shutil
 import subprocess
+import tempfile
 import threading
 import zipfile
 from pathlib import Path
@@ -22,6 +25,69 @@ from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
 HERE = Path(__file__).parent
+
+# ---------------------------------------------------------------------------
+# Safety net: the suite must NEVER touch the user's real NIXFOX settings.
+# Isolation env is set at import time (before anything imports nixfox_ctl) so
+# in-process calls and subprocesses default to throwaway dirs; a snapshot/
+# restore guard backs that up and names any test that leaks anyway.
+# ---------------------------------------------------------------------------
+_REAL_HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
+_GUARDED = [
+    _REAL_HOME / ".local/state/firefox/settings.json",
+    _REAL_HOME / ".local/state/firefox/override.css",
+    _REAL_HOME / "dotfiles/firefox/settings.json",
+    _REAL_HOME / "dotfiles/firefox/extensions.json",
+]
+
+
+def _snap(path):
+    try:
+        st = path.stat()
+        return (path.read_bytes(), st.st_mode & 0o7777, st.st_mtime_ns)
+    except FileNotFoundError:
+        return None
+
+
+_SNAPSHOT = {p: _snap(p) for p in _GUARDED}
+
+
+def _changed_since_snapshot():
+    """Detect-only: report real files that changed and re-snapshot them. Never
+    restore — the user may change settings in their own Nixfox while tests run,
+    and a restore would silently undo that."""
+    changed = []
+    for p in _GUARDED:
+        now = _snap(p)
+        if now != _SNAPSHOT[p]:
+            changed.append(p)
+            _SNAPSHOT[p] = now
+    return changed
+
+_ISO = Path(tempfile.mkdtemp(prefix="nixfox-iso."))
+atexit.register(shutil.rmtree, _ISO, True)
+(_ISO / "state").mkdir()
+(_ISO / "dotfiles/firefox").mkdir(parents=True)
+(_ISO / "dotfiles/flake.nix").write_text("{}\n")
+for _f in ("settings.json", "extensions.json"):
+    _src = Path(__file__).resolve().parent.parent / _f
+    if _src.exists():
+        shutil.copy(_src, _ISO / "dotfiles/firefox" / _f)
+shutil.copytree(Path(__file__).resolve().parent.parent / "themes", _ISO / "config/themes")
+shutil.copy(Path(__file__).resolve().parent.parent / "base16-themes.json", _ISO / "config/base16-themes.json")
+os.environ["NIXFOX_STATE_DIR"] = str(_ISO / "state")
+os.environ["NIXFOX_DOTFILES"] = str(_ISO / "dotfiles")
+os.environ["NIXFOX_CONFIG_DIR"] = str(_ISO / "config")
+
+
+@pytest.fixture(autouse=True)
+def _real_settings_test_guard():
+    yield
+    changed = _changed_since_snapshot()
+    if changed:
+        pytest.fail("test touched real NIXFOX settings: " + ", ".join(map(str, changed)), pytrace=False)
+
+
 SOLID = (0, 200, 0)  # known colour of img/video/canvas on media.html
 
 
