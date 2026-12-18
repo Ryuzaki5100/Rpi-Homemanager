@@ -113,6 +113,23 @@ def test_three_panes_visible_distinct(tiled, site):
               x.strokeRect(r.x - tp.x + 0.5, r.y - tp.y + 0.5, r.width - 1, r.height - 1); }
             done(c.toDataURL('image/png').split(',')[1]); })();""")
     open(SHOT, "wb").write(base64.b64decode(png))
+    # Real compositor check: Firefox hides every tabpanels child that lacks the
+    # .deck-selected CLASS (an attribute is not enough), so unselected panes
+    # used to be laid out but never painted.
+    classes = chrome(d, "return [...gBrowser.tabs].filter(t => t.hasAttribute('nixfox-tiled')).map(t => gBrowser.getPanel(t.linkedBrowser).matches('tabpanels > .deck-selected'))")
+    assert classes and all(classes), classes
+    green = chrome(d, """
+      const t = [...gBrowser.tabs].find(t => t.hasAttribute('nixfox-tiled') && t.linkedBrowser.currentURI.spec.endsWith('green.html'));
+      if (t === gBrowser.selectedTab) gBrowser.selectedTab = [...gBrowser.tabs].find(o => o !== t && o.hasAttribute('nixfox-tiled'));
+      const r = t.linkedBrowser.getBoundingClientRect();
+      return [r.x + r.width / 2, r.y + r.height / 2, devicePixelRatio];""")
+    time.sleep(1.0)
+    with d.context(d.CONTEXT_CHROME):
+        from PIL import Image
+        import io
+        img = Image.open(io.BytesIO(d.get_screenshot_as_png())).convert("RGB")
+    px = img.getpixel((int(green[0] * green[2]), int(green[1] * green[2])))
+    assert px[1] > 150 and px[0] < 80 and px[2] < 80, ("unselected green pane is not painted", px)
 
 
 def test_selecting_keeps_all_visible_and_typing_goes_to_selected(tiled, site):
