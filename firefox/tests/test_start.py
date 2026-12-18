@@ -121,6 +121,23 @@ def test_boot_finishes_on_its_own(driver, uuid):
     set_cfg(d, None)
 
 
+def test_hidden_start_page_does_not_claim_boot(driver, uuid):
+    """Firefox preloads about:newtab hidden; it must not use up the session's boot."""
+    d = driver
+    d.get(f"moz-extension://{uuid}/start/start.html")
+    set_cfg(d, None)
+    ext_async(d, "browser.storage.session.remove('nixfoxBooted').then(() => done(true));")
+    ext_async(d, f"browser.tabs.create({{url: 'moz-extension://{uuid}/start/start.html', active: false}}).then(t => done(t.id));")
+    time.sleep(1.5)
+    claimed = ext_async(d, "browser.storage.session.get('nixfoxBooted').then(r => done(!!r.nixfoxBooted));")
+    assert not claimed, "a hidden start page claimed the boot"
+    d.get(f"moz-extension://{uuid}/start/start.html")
+    assert wait(lambda: d.execute_script("return !!document.getElementById('boot-post') && document.getElementById('boot-post').children.length >= 1"), 4), \
+        "visible start page did not boot"
+    ActionChains(d).send_keys(Keys.SPACE).perform()
+    ext_async(d, "browser.tabs.query({active: false}).then(ts => browser.tabs.remove(ts.filter(t => t.url && t.url.includes('/start/start.html')).map(t => t.id))).then(() => done(true), () => done(true));")
+
+
 def matrix_sig(d):
     return d.execute_script("""
       const c = document.getElementById('matrix');

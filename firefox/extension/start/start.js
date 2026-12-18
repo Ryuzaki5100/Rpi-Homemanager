@@ -556,6 +556,18 @@
 
   async function shouldBoot() {
     if (!cfg.boot.enabled || reducedMotion()) return false;
+    // Firefox preloads about:newtab hidden; a page nobody can see must not
+    // claim the once-per-session boot, so wait until this one is shown.
+    if (document.visibilityState !== "visible") {
+      await new Promise((resolve) => {
+        const on = () => {
+          if (document.visibilityState !== "visible") return;
+          document.removeEventListener("visibilitychange", on);
+          resolve();
+        };
+        document.addEventListener("visibilitychange", on);
+      });
+    }
     try {
       if (browser.storage.session) {
         const res = await browser.storage.session.get("nixfoxBooted");
