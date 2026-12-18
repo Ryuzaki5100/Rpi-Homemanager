@@ -1,6 +1,7 @@
 {
   "knobs": {
     "transparency": false,
-    "ui_font_size": 15
-  }
+    "ui_font_size": 16
+  },
+  "theme": "base16-boo-shnickle"
 }
