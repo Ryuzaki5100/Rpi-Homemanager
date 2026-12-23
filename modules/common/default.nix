@@ -23,6 +23,7 @@
     ./glow.nix
     ./epub.nix
     ./retrocrt.nix
+    ./video-editor.nix
     ./firefox.nix
     ./immich.nix
     ./filebrowser.nix

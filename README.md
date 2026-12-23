@@ -33,6 +33,7 @@ Personal Home Manager configuration for a terminal-centric workflow, shared acro
   - [glow.nix](#glownix)
   - [epub.nix](#epubnix)
   - [retrocrt.nix](#retrocrtnix)
+  - [video-editor.nix](#video-editornix)
   - [learnharness.nix](#learnharnessnix)
 - [Skills](#skills)
 - [Pro-dev mode](#pro-dev-mode)
@@ -172,6 +173,8 @@ dotfiles/
 │   │   ├── rtk-opencode.ts    # Vendored RTK token-compression plugin (synced, do not edit)
 │   │   ├── pebble.nix         # Pebble SDK/tool/QEMU wiring and SDK activation
 │   │   ├── retrocrt.nix       # retrocrt CLI (CRT/VHS video styliser)
+│   │   ├── video-editor.nix   # Local tooling for agent-driven video editing
+│   │   ├── video-editor/      # vedit, transcription, review player, Remotion/physics kit
 │   │   └── packages.nix       # Cross-platform package set
 │   ├── linux/              # x86_64-linux + aarch64-linux
 │   │   ├── filebrowser.nix    # systemd user unit
@@ -728,6 +731,22 @@ Declares the tooling used by [`scripts/build-epubs.sh`](scripts/build-epubs.sh) 
 | `python3` | Runs the [`epub-preprocess.py`](scripts/epub-preprocess.py) sanitizer |
 
 `pandoc` (the actual converter) already lives in [`packages.nix`](#packagesnix).
+
+### video-editor.nix
+
+Offline tooling an agent needs to turn raw footage into an edited video. `ffmpeg` comes from `packages.nix`.
+
+| Command | Purpose |
+|---|---|
+| `video-transcribe clip.mp4 [-o dir] [-l en] [-t 1] [--prompt "names"]` | Local Whisper: writes `clip.words.json` (per-word times), `clip.srt` and `clip.transcript.txt`. `-t` picks the audio track when the mic is recorded separately |
+| `video-python` | Python with OpenCV, PySceneDetect, librosa, NumPy, Pillow and soundfile |
+| `auto-editor` | Cuts silence; `--export resolve` writes a timeline for DaVinci Resolve |
+| `whisper-cli`, `sox`, `mediainfo` | Raw building blocks |
+| `vedit` | Edit-plan engine: scan, sync, animation clips, cached renders, review sheets, a notes player, `profile`/`learn`/`taste` (separate taste profiles in `video-style/`, each learning from its own approved edits; logs and media there are git-ignored) and `selftest` (run before accepting a tool update) |
+
+The Whisper model is pinned in the Nix store: large-v3-turbo (1.6 GB) on macOS, small (490 MB) on Linux. `VIDEO_WHISPER_MODEL`, `VIDEO_VAD_MODEL` and `VIDEO_FONTS_DIR` (Montserrat, for captions) are exported.
+
+The editing judgement (stages, and which animation engine a moment deserves, if any) is in [`skills/video-editor`](skills/video-editor/SKILL.md). Animation sources are pinned in the module: [pixelfx](https://github.com/patch-gg/pixelfx), [video-shotcraft](https://github.com/Vincentwei1021/video-shotcraft), [lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar) and [remocn](https://github.com/Remocn/remocn) by commit, Manim and librosa from nixpkgs, and Remotion, react-three-fiber and react-three-rapier through `video-editor/motion/package-lock.json` (installed into `~/.cache/video-editor` on first use).
 
 ### retrocrt.nix
 

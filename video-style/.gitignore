@@ -1,0 +1,9 @@
+# This repository is public: raw logs quote the user's notes, and media may not be ours to publish.
+*
+!*/
+!.gitignore
+!*.md
+!*.json
+!*.tsx
+!*.ts
+!*.py
