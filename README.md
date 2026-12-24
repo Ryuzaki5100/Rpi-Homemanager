@@ -28,6 +28,7 @@ Personal Home Manager configuration for a terminal-centric workflow, shared acro
   - [obsidian.nix](#obsidiannix)
   - [ghostty.nix](#ghosttynix)
   - [firefox.nix](#firefoxnix)
+  - [ipad-display.nix](#ipad-displaynix)
   - [opencode-lmstudio.nix](#opencode-lmstudionix)
   - [roblox.nix](#robloxnix)
   - [glow.nix](#glownix)
@@ -187,6 +188,8 @@ dotfiles/
 │   └── darwin/             # aarch64-darwin
 │       ├── filebrowser.nix    # launchd user agent
 │       ├── ghostty.nix        # Ghostty terminal, Nerd Font & ghostty-set-theme picker
+│       ├── ipad-display.nix   # iPad as the only screen of a headless Mac (Sidecar)
+│       ├── ipad-display/      # ipad-display CLI + virtual monitor helper
 │       ├── opencode-lmstudio.nix # `opl`: opencode against loadable LM Studio models
 │       ├── opl.py             # RAM-aware model/context selection + LM Studio lifecycle
 │       ├── roblox.nix         # Roblox/Luau toolchain, Studio MCP wiring, luau-lsp wrapper
@@ -669,6 +672,40 @@ make nixfox-test  # fresh temp profile + headless geckodriver/selenium/pytest in
 ```
 
 Tests for known-broken behaviour are `xfail(strict=True)` with a `phase N` reason, so the suite passes now and goes red (XPASS) when a phase fixes it.
+
+### ipad-display.nix
+
+Uses an iPad as the screen of a Mac with no monitor attached, over Sidecar (macOS layer).
+
+Sidecar closes itself about 30 ms after connecting when it would be the only display. Two launchd agents work around that:
+
+- **`ipad-vdisplay`** creates a virtual monitor whenever no physical one is attached and mirrors it to the iPad. If Sidecar still drops right after connecting, it makes the iPad the main screen instead. The virtual monitor goes away when a real one is plugged in.
+- **`ipad-display`** connects the iPad at login and retries every 20 seconds.
+
+**1. Set up** (installs the helper, SidecarLauncher, the command and both agents; needs a flake checkout in `~/dotfiles`):
+
+```bash
+make ipad-display-setup
+```
+
+It stays inactive until it is turned on, so other Macs using this repository are unaffected.
+
+**2. Turn it on or off** (survives restarts):
+
+| Command | Make target | Effect |
+|---|---|---|
+| `ipad-display on` | `make ipad-display-on` | Turn the setup on and connect the iPad |
+| `ipad-display off` | `make ipad-display-off` | Turn the setup off and disconnect |
+| `ipad-display toggle` | `make ipad-display-toggle` | Switch between the two |
+| `ipad-display status` | `make ipad-display-status` | Show the current state |
+
+`ipad-display session` only connects or disconnects the iPad and leaves the setup on (a disconnect lasts until the next restart). Bind it to a key by running `~/.nix-profile/bin/ipad-display session` from a Shortcuts "Run Shell Script" action.
+
+Turning the iPad off is refused while it is the only screen; add `--force` to the `ipad-display` command to do it anyway.
+
+**Options** (`services.ipadDisplay.*`): `enable` (default `true`; `false` uninstalls it) and `deviceName` (default `null`: the first reachable iPad).
+
+**Headless start:** with FileVault on, nothing runs until the password is typed, so keep a USB keyboard attached. Wi-Fi and Bluetooth must be on, but no network is needed. The helper uses the private `CGVirtualDisplay` classes, which a macOS update can break; an HDMI dummy plug is the fallback. Log: `~/Library/Logs/ipad-vdisplay.log`.
 
 ### opencode-lmstudio.nix
 
