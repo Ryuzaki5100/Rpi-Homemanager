@@ -29,6 +29,7 @@ Personal Home Manager configuration for a terminal-centric workflow, shared acro
   - [ghostty.nix](#ghosttynix)
   - [firefox.nix](#firefoxnix)
   - [ipad-display.nix](#ipad-displaynix)
+  - [claude-remote.nix](#claude-remotenix)
   - [opencode-lmstudio.nix](#opencode-lmstudionix)
   - [roblox.nix](#robloxnix)
   - [glow.nix](#glownix)
@@ -188,6 +189,8 @@ dotfiles/
 │   └── darwin/             # aarch64-darwin
 │       ├── filebrowser.nix    # launchd user agent
 │       ├── ghostty.nix        # Ghostty terminal, Nerd Font & ghostty-set-theme picker
+│       ├── claude-remote.nix  # Claude Remote Control at login + hotspot fallback
+│       ├── claude-remote/     # claude-remote CLI
 │       ├── ipad-display.nix   # iPad as the only screen of a headless Mac (Sidecar)
 │       ├── ipad-display/      # ipad-display CLI + virtual monitor helper
 │       ├── opencode-lmstudio.nix # `opl`: opencode against loadable LM Studio models
@@ -706,6 +709,27 @@ Turning the iPad off is refused while it is the only screen; add `--force` to th
 **Options** (`services.ipadDisplay.*`): `enable` (default `true`; `false` uninstalls it) and `deviceName` (default `null`: the first reachable iPad).
 
 **Headless start:** with FileVault on, nothing runs until the password is typed, so keep a USB keyboard attached. Wi-Fi and Bluetooth must be on, but no network is needed. The helper uses the private `CGVirtualDisplay` classes, which a macOS update can break; an HDMI dummy plug is the fallback. Log: `~/Library/Logs/ipad-vdisplay.log`.
+
+### claude-remote.nix
+
+Starts a Claude Code [Remote Control](https://code.claude.com/docs/en/remote-control) server at login, so a headless Mac can be helped from the Claude mobile app (macOS layer). Installed by every switch, inactive until turned on.
+
+**1. Set up** (installs it, asks for the hotspot name and Claude's one-time permission, then turns it on):
+
+```bash
+make claude-remote-setup
+```
+
+**2. Turn it on or off** (survives restarts):
+
+```bash
+make claude-remote-on      # also -off, -toggle, -status
+claude-remote hotspot NAME # change the fallback hotspot; it must already be saved on the Mac
+```
+
+- The session works in `~/dotfiles` (`services.claudeRemote.directory`) and asks on the phone before it changes anything.
+- Every minute, if there is no network at all, the Mac joins the hotspot. The name is kept in `~/.local/state/claude-remote/`, not in this repository.
+- Like everything else, it only runs once the FileVault password has been typed. Log: `~/Library/Logs/claude-remote.log`.
 
 ### opencode-lmstudio.nix
 

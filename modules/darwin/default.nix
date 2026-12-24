@@ -11,6 +11,7 @@
     ./roblox.nix
     ./roblox-agents.nix
     ./ipad-display.nix
+    ./claude-remote.nix
   ];
 
   # The App Management pre-check touches every managed .app bundle, which
