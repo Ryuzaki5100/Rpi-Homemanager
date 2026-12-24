@@ -637,7 +637,10 @@ in
 
       # Firefox ESR is deliberate: Release refuses unsigned addons, and the
       # NIXFOX WebExtension is our own Nix-built XPI (unsigned local code).
-      package = pkgs.firefox-esr.override {
+      # macOS uses Mozilla's prebuilt ESR, so a flake update never compiles it.
+      package = (if pkgs.stdenv.hostPlatform.isDarwin then
+        import ../../pkgs/firefox-esr-bin.nix { inherit (pkgs) lib firefox-esr firefox-bin-unwrapped wrapFirefox fetchurl; }
+      else pkgs.firefox-esr).override {
         extraPrefs = liveChromeJs;
         extraAutoConfig = ''pref("general.config.sandbox_enabled", false);'';
       };

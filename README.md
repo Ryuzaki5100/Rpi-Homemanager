@@ -28,11 +28,14 @@ Personal Home Manager configuration for a terminal-centric workflow, shared acro
   - [obsidian.nix](#obsidiannix)
   - [ghostty.nix](#ghosttynix)
   - [firefox.nix](#firefoxnix)
+  - [ipad-display.nix](#ipad-displaynix)
+  - [claude-remote.nix](#claude-remotenix)
   - [opencode-lmstudio.nix](#opencode-lmstudionix)
   - [roblox.nix](#robloxnix)
   - [glow.nix](#glownix)
   - [epub.nix](#epubnix)
   - [retrocrt.nix](#retrocrtnix)
+  - [video-editor.nix](#video-editornix)
   - [learnharness.nix](#learnharnessnix)
 - [Skills](#skills)
 - [Pro-dev mode](#pro-dev-mode)
@@ -172,6 +175,8 @@ dotfiles/
 │   │   ├── rtk-opencode.ts    # Vendored RTK token-compression plugin (synced, do not edit)
 │   │   ├── pebble.nix         # Pebble SDK/tool/QEMU wiring and SDK activation
 │   │   ├── retrocrt.nix       # retrocrt CLI (CRT/VHS video styliser)
+│   │   ├── video-editor.nix   # Local tooling for agent-driven video editing
+│   │   ├── video-editor/      # vedit, transcription, review player, Remotion/physics kit
 │   │   └── packages.nix       # Cross-platform package set
 │   ├── linux/              # x86_64-linux + aarch64-linux
 │   │   ├── filebrowser.nix    # systemd user unit
@@ -184,6 +189,10 @@ dotfiles/
 │   └── darwin/             # aarch64-darwin
 │       ├── filebrowser.nix    # launchd user agent
 │       ├── ghostty.nix        # Ghostty terminal, Nerd Font & ghostty-set-theme picker
+│       ├── claude-remote.nix  # Claude Remote Control at login + hotspot fallback
+│       ├── claude-remote/     # claude-remote CLI
+│       ├── ipad-display.nix   # iPad as the only screen of a headless Mac (Sidecar)
+│       ├── ipad-display/      # ipad-display CLI + virtual monitor helper
 │       ├── opencode-lmstudio.nix # `opl`: opencode against loadable LM Studio models
 │       ├── opl.py             # RAM-aware model/context selection + LM Studio lifecycle
 │       ├── roblox.nix         # Roblox/Luau toolchain, Studio MCP wiring, luau-lsp wrapper
@@ -636,7 +645,7 @@ ghostty-set-theme --reset             # back to Catppuccin Mocha
     - **Normal navigation**: smooth `j/k/h/l` scrolling (220 ms rAF easing, mouse-aware scrollable containers), `d/u` half-page, `gg/G` top/bottom, **`H`/`L`** history back/forward, `f`/`F` hint links/controls (current/new tab), `i`/`gi` focus first input, `r` reload, `<Tab>`/`<Shift+Tab>` MRU HUD with `Enter`/`Esc`.
     - **Leader keys**: `Space Space` palette · `Space t` terminal tab · `Space e`/`Space h`/`gB` smart sidebar focus/toggle · `gC` GLASS panel · `gT` terminal · `Alt+h` focus sidebar, `Alt+l` focus page content.
     - **`:` command bar** on web pages, start page, sidebar and terminal page (terminal: `Ctrl+Shift+;` or `[ : ]` button; page/sidebar/start just `:`). Commands with fuzzy completion: `:terminal`, `:terminalapp`, `:ghostty`, `:palette`, `:sidebar`, `:glass`, `:split [url|terminal|start]`, `:vsplit [...]`, `:unsplit`, `:colorscheme` (alias `:theme-picker`), `:theme <name>`, `:crt preset|set|toggle|transparency|reset`, `:open <url>`, `:tabopen <url>`, `:search <q>`, `:reload`, `:back`, `:forward`, `:tabclose`, `:mru`, `:reset`, `:help`.
-    - **Split view** (native Firefox Split View): **`Space s`** splits current + next tab side by side (horizontal); **`Space v`** splits top/bottom (vertical); `:split [url|terminal|start]` / `:vsplit [terminal|start|<url>]` opens the target page/terminal and splits it against the current tab; `:unsplit` dissolves the split leaving both tabs open. The palette **SPLIT** group also offers horizontal, vertical, split-with-terminal (both orientations) and unsplit. Two webpages, webpage + terminal, or terminal + terminal all work as independent native tabs in the same view (each keeps its own CRT/glass/Vim/status bar and terminal panes resize/fit). The AutoConfig chrome bridge handles split creation/unsplit and sets `data-nixfox-split`, with `chrome.css` providing the top/bottom layout and splitter.
+    - **Splits** go through the tiling engine (docs/nixfox-tiling.md): `:split [url|terminal|start]` stacks and `:vsplit` puts the new pane beside the ACTIVE page; `:unsplit`/`:only` return to one pane; the palette SPLIT group and the terminal toggles (xterm fallback) use the same code.
     - **No flicker on load**: web pages rely on the active runtime `override.css` variables from first paint and `page-effects.css/js` build the CRT layers at `document_start` (no build-time orange fallback); extension pages hydrate the last theme synchronously from the background's localStorage cache (`shared/boot.js`) and stay masked until the real state arrives, so no retro-orange or normal-view flash before CRT.
   - **Sidebar focus & shortcuts**: **`Space e` / `Space h` / `gB`** focus the tab-tree sidebar when content is focused (showing it if hidden) or hide it and return focus to the page when the sidebar is focused; **`Alt+h`** focuses the sidebar, **`Alt+l`** returns to page content; `Esc` in the sidebar returns to the page. The sidebar handles `j/k/g/G/Enter/x/p/h/l/z///t/:` itself; `:` opens the command bar in the sidebar, `Space Space` opens the palette on the active page, `Space t` opens the terminal. Sidebar focus is real: AutoConfig focuses the inner `webext-panels-browser` wrapper browser before the tree receives `focus-tree`; `Enter` on a tab activates it and hands keyboard control back to the page.
   - **Recent-tab FLIFO cycling on `Tab`**: `<Tab>`/`<Shift+Tab>` open a retro MRU HUD overlay and walk the recent-tab stack; `Enter` commits, `Esc` cancels, clicking a row jumps to it. Works in normal mode and leaves Tab untouched in inputs.
@@ -666,6 +675,61 @@ make nixfox-test  # fresh temp profile + headless geckodriver/selenium/pytest in
 ```
 
 Tests for known-broken behaviour are `xfail(strict=True)` with a `phase N` reason, so the suite passes now and goes red (XPASS) when a phase fixes it.
+
+### ipad-display.nix
+
+Uses an iPad as the screen of a Mac with no monitor attached, over Sidecar (macOS layer).
+
+Sidecar closes itself about 30 ms after connecting when it would be the only display. Two launchd agents work around that:
+
+- **`ipad-vdisplay`** creates a virtual monitor whenever no physical one is attached and mirrors it to the iPad. If Sidecar still drops right after connecting, it makes the iPad the main screen instead. The virtual monitor goes away when a real one is plugged in.
+- **`ipad-display`** connects the iPad at login and retries every 20 seconds.
+
+**1. Set up** (installs the helper, SidecarLauncher, the command and both agents; needs a flake checkout in `~/dotfiles`):
+
+```bash
+make ipad-display-setup
+```
+
+It stays inactive until it is turned on, so other Macs using this repository are unaffected.
+
+**2. Turn it on or off** (survives restarts):
+
+| Command | Make target | Effect |
+|---|---|---|
+| `ipad-display on` | `make ipad-display-on` | Turn the setup on and connect the iPad |
+| `ipad-display off` | `make ipad-display-off` | Turn the setup off and disconnect |
+| `ipad-display toggle` | `make ipad-display-toggle` | Switch between the two |
+| `ipad-display status` | `make ipad-display-status` | Show the current state |
+
+`ipad-display session` only connects or disconnects the iPad and leaves the setup on (a disconnect lasts until the next restart). Bind it to a key by running `~/.nix-profile/bin/ipad-display session` from a Shortcuts "Run Shell Script" action.
+
+Turning the iPad off is refused while it is the only screen; add `--force` to the `ipad-display` command to do it anyway.
+
+**Options** (`services.ipadDisplay.*`): `enable` (default `true`; `false` uninstalls it) and `deviceName` (default `null`: the first reachable iPad).
+
+**Headless start:** with FileVault on, nothing runs until the password is typed, so keep a USB keyboard attached. Wi-Fi and Bluetooth must be on, but no network is needed. The helper uses the private `CGVirtualDisplay` classes, which a macOS update can break; an HDMI dummy plug is the fallback. Log: `~/Library/Logs/ipad-vdisplay.log`.
+
+### claude-remote.nix
+
+Starts a Claude Code [Remote Control](https://code.claude.com/docs/en/remote-control) server at login, so a headless Mac can be helped from the Claude mobile app (macOS layer). Installed by every switch, inactive until turned on.
+
+**1. Set up** (installs it, asks for the hotspot name and Claude's one-time permission, then turns it on):
+
+```bash
+make claude-remote-setup
+```
+
+**2. Turn it on or off** (survives restarts):
+
+```bash
+make claude-remote-on      # also -off, -toggle, -status
+claude-remote hotspot NAME # change the fallback hotspot; it must already be saved on the Mac
+```
+
+- The session works in `~/dotfiles` (`services.claudeRemote.directory`) and asks on the phone before it changes anything.
+- Every minute, if there is no network at all, the Mac joins the hotspot. The name is kept in `~/.local/state/claude-remote/`, not in this repository.
+- Like everything else, it only runs once the FileVault password has been typed. Log: `~/Library/Logs/claude-remote.log`.
 
 ### opencode-lmstudio.nix
 
@@ -728,6 +792,22 @@ Declares the tooling used by [`scripts/build-epubs.sh`](scripts/build-epubs.sh) 
 | `python3` | Runs the [`epub-preprocess.py`](scripts/epub-preprocess.py) sanitizer |
 
 `pandoc` (the actual converter) already lives in [`packages.nix`](#packagesnix).
+
+### video-editor.nix
+
+Offline tooling an agent needs to turn raw footage into an edited video. `ffmpeg` comes from `packages.nix`.
+
+| Command | Purpose |
+|---|---|
+| `video-transcribe clip.mp4 [-o dir] [-l en] [-t 1] [--prompt "names"]` | Local Whisper: writes `clip.words.json` (per-word times), `clip.srt` and `clip.transcript.txt`. `-t` picks the audio track when the mic is recorded separately |
+| `video-python` | Python with OpenCV, PySceneDetect, librosa, NumPy, Pillow and soundfile |
+| `auto-editor` | Cuts silence; `--export resolve` writes a timeline for DaVinci Resolve |
+| `whisper-cli`, `sox`, `mediainfo` | Raw building blocks |
+| `vedit` | Edit-plan engine: scan, sync, animation clips, cached renders, review sheets, a notes player, `profile`/`learn`/`taste` (separate taste profiles in `video-style/`, each learning from its own approved edits; logs and media there are git-ignored) and `selftest` (run before accepting a tool update) |
+
+The Whisper model is pinned in the Nix store: large-v3-turbo (1.6 GB) on macOS, small (490 MB) on Linux. `VIDEO_WHISPER_MODEL`, `VIDEO_VAD_MODEL` and `VIDEO_FONTS_DIR` (Montserrat, for captions) are exported.
+
+The editing judgement (stages, and which animation engine a moment deserves, if any) is in [`skills/video-editor`](skills/video-editor/SKILL.md). Animation sources are pinned in the module: [pixelfx](https://github.com/patch-gg/pixelfx), [video-shotcraft](https://github.com/Vincentwei1021/video-shotcraft), [lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar) and [remocn](https://github.com/Remocn/remocn) by commit, Manim and librosa from nixpkgs, and Remotion, react-three-fiber and react-three-rapier through `video-editor/motion/package-lock.json` (installed into `~/.cache/video-editor` on first use).
 
 ### retrocrt.nix
 

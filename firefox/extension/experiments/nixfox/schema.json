@@ -23,16 +23,6 @@
         ]
       },
       {
-        "name": "splitView", "type": "function", "async": true,
-        "parameters": [
-          {"name": "indexA", "type": "integer"},
-          {"name": "indexB", "type": "integer"},
-          {"name": "orientation", "type": "string", "optional": true},
-          {"name": "focus", "type": "string", "optional": true}
-        ]
-      },
-      {"name": "unsplitView", "type": "function", "async": true, "parameters": []},
-      {
         "name": "setSplitOrientation", "type": "function", "async": true,
         "parameters": [{"name": "orientation", "type": "string", "optional": true}]
       },

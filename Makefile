@@ -19,7 +19,7 @@ DAEMON_STOP := sudo systemctl stop docker
 IP_CMD := hostname -I | awk '{print $$1}'
 endif
 
-.PHONY: nixfox-dev nixfox-test nixfox-dev-stop help require-linux require-darwin mac-server mac-server-status tailscale pi-subnet-router rpi-usb-gadget rpi-usb-gadget-legacy rpi-usb-gadget-status rpi-usb-gadget-verify rpi-usb-gadget-dry-run rpi-usb-gadget-diagnose rpi-usb-gadget-restore wifitui-sudo immich-setup immich-teardown immich-start immich-stop immich-shutdown immich-restart immich-pull immich-update immich-logs immich-logs-server immich-logs-ml immich-logs-postgres immich-logs-redis immich-status immich-exec immich-db-shell immich-sync immich-backup immich-restore immich-clean immich-prune immich-ip immich-check-hdd immich-hdd-mount immich-hdd-unmount immich-hdd-status immich-link-library immich-hdd-undo immich-ssd-undo immich-hdd-backup immich-ssd-backup
+.PHONY: nixfox-dev nixfox-test nixfox-dev-stop help require-linux require-darwin mac-server mac-server-status ipad-display-setup ipad-display-on ipad-display-off ipad-display-toggle ipad-display-status claude-remote-setup claude-remote-on claude-remote-off claude-remote-toggle claude-remote-status tailscale pi-subnet-router rpi-usb-gadget rpi-usb-gadget-legacy rpi-usb-gadget-status rpi-usb-gadget-verify rpi-usb-gadget-dry-run rpi-usb-gadget-diagnose rpi-usb-gadget-restore wifitui-sudo immich-setup immich-teardown immich-start immich-stop immich-shutdown immich-restart immich-pull immich-update immich-logs immich-logs-server immich-logs-ml immich-logs-postgres immich-logs-redis immich-status immich-exec immich-db-shell immich-sync immich-backup immich-restore immich-clean immich-prune immich-ip immich-check-hdd immich-hdd-mount immich-hdd-unmount immich-hdd-status immich-link-library immich-hdd-undo immich-ssd-undo immich-hdd-backup immich-ssd-backup
 
 # Fail fast on targets that only make sense on Linux (HDD/Samba/backups).
 require-linux:
@@ -62,6 +62,23 @@ mac-server: require-darwin
 mac-server-status: require-darwin
 	bash $(HOME)/dotfiles/scripts/setup-mac-server.sh --status
 
+# --- iPad as the screen of a headless Mac (modules/darwin/ipad-display.nix) ---
+# setup installs it; on/off/toggle decide whether it is active (kept over restarts).
+ipad-display-setup: require-darwin
+	home-manager switch --impure --flake $(HOME)/dotfiles#$(shell whoami)
+	@echo "Installed. Turn it on with: make ipad-display-on"
+
+ipad-display-on ipad-display-off ipad-display-toggle ipad-display-status: ipad-display-%: require-darwin
+	@$(HOME)/.nix-profile/bin/ipad-display $*
+
+# --- Claude Code session reachable from the phone (modules/darwin/claude-remote.nix) ---
+claude-remote-setup: require-darwin
+	home-manager switch --impure --flake $(HOME)/dotfiles#$(shell whoami)
+	@$(HOME)/.nix-profile/bin/claude-remote setup
+
+claude-remote-on claude-remote-off claude-remote-toggle claude-remote-status: claude-remote-%: require-darwin
+	@$(HOME)/.nix-profile/bin/claude-remote $*
+
 # --- Tailscale (systemd on Linux, launchd system daemon on macOS) ---
 tailscale:
 	bash $(HOME)/dotfiles/scripts/setup-tailscale.sh
@@ -92,6 +109,10 @@ help:
 	@echo "Home server:"
 	@echo "  mac-server              - macOS: stays off after outage, no sleep, fixed IP, SSH only, Tailscale daemon"
 	@echo "  mac-server-status       - macOS: report those settings (changes nothing)"
+	@echo "  ipad-display-setup      - macOS: install the iPad-as-screen setup (Home Manager switch)"
+	@echo "  ipad-display-on/-off    - macOS: turn it on or off (also -toggle, -status)"
+	@echo "  claude-remote-setup     - macOS: install Claude Remote Control at login + hotspot fallback"
+	@echo "  claude-remote-on/-off   - macOS: Claude Remote Control at login (also -toggle, -status)"
 	@echo "  tailscale               - Install/connect Tailscale (systemd / launchd daemon)"
 	@echo "  pi-subnet-router        - Linux: Tailscale + advertise this LAN (auto-detected)"
 	@echo ""
