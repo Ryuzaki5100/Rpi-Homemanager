@@ -305,11 +305,11 @@
         "nixpkgs": "nixpkgs_4"
       },
       "locked": {
-        "lastModified": 1798786346,
-        "narHash": "sha256-3tmA9CdfPThD828W2MMCu4XXDT/nMIkRtM3Y4y2Zun0=",
+        "lastModified": 1798844316,
+        "narHash": "sha256-FQMQGx+6ARy3z1XqCm7xtdSuuqlRR11IrZfkMl6JKBA=",
         "owner": "Ryuzaki5100",
         "repo": "PaperDesk",
-        "rev": "d46d2ab2413a785986d343658a81cc19f164d137",
+        "rev": "4109790564b4dfd47ee22141fe5cfba8d5ea2d4a",
         "type": "github"
       },
       "original": {
