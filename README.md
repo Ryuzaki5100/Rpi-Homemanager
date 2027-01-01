@@ -31,6 +31,7 @@ Personal Home Manager configuration for a terminal-centric workflow, shared acro
   - [opencode-lmstudio.nix](#opencode-lmstudionix)
   - [roblox.nix](#robloxnix)
   - [glow.nix](#glownix)
+  - [paperdesk.nix](#paperdesknix)
   - [epub.nix](#epubnix)
   - [retrocrt.nix](#retrocrtnix)
   - [learnharness.nix](#learnharnessnix)
@@ -715,6 +716,14 @@ glow-set-theme --reset    # back to retro-orange
 ```
 
 Bundled themes: `retro-orange`, `gruvbox`, `nord`, `tokyo-night`, `catppuccin-mocha`, `dracula`, `blood-red`.
+
+### paperdesk.nix
+
+[PaperDesk](https://github.com/Ryuzaki5100/PaperDesk), the desktop that lives in a terminal: `desk` starts it, also
+through SSH (`ssh -t ryuzakipi.local paperdesk/bin/desk`). The program comes ready built from the project's own cache on GitHub.
+
+1. Once on every machine, asks for the password: `make paperdesk-cache`
+2. For every newer version: `update-paperdesk`. It moves on only when GitHub has finished building it.
 
 ### epub.nix
 

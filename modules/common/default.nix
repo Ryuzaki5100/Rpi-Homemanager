@@ -29,5 +29,6 @@
     ./mangal.nix
     ./learnharness.nix
     ./job-autopilot.nix
+    ./paperdesk.nix
   ];
 }
