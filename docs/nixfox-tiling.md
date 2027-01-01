@@ -48,7 +48,7 @@ Keys for the `<leader>` and `Ctrl-w` tables can be remapped in `:settings`.
 | --- | --- |
 | `:vsplit [url\|terminal\|start]` | split side by side |
 | `:split [url\|terminal\|start]` | split stacked |
-| `:unsplit` | undo a Firefox split view |
+| `:unsplit` | collapse back to one pane (same as :only) |
 | `:only` | close all tiling (the tabs stay open) |
 | `:layout save <name>` | save the current tree |
 | `:layout load <name>` | load a saved tree |

@@ -445,3 +445,140 @@ def test_zoom_then_only_deactivates_every_non_selected_pane_and_drops_listeners(
     assert act and not any(act), act
     assert layout(d)["tiled"] is False
     assert chrome(d, "return document.querySelectorAll('#tabbrowser-tabpanels .nf-tile').length") == 0
+
+
+# ---- every split path goes through the tiling engine ----------------------------
+
+def ext_set(d, uuid, site, js):
+    d.get(f"moz-extension://{uuid}/start/start.html")
+    d.set_script_timeout(15)
+    d.execute_async_script("const done = arguments[arguments.length-1];" + js)
+    d.get(f"{site}/green.html")
+
+
+def assert_beside_green(d, new_pat):
+    """Layout has the ORIGINAL green tab plus the new pane, no native split view,
+    both panels selected and the green one actually composited."""
+    assert wait(lambda: npanes(d) == 2, 10), (layout(d), chrome(d, "return [...gBrowser.tabs].map(t => t.linkedBrowser.currentURI.spec)"))
+    assert wait(lambda: any(new_pat in r["url"] for r in layout(d)["rects"]), 10), layout(d)["rects"]
+    urls = [r["url"] for r in layout(d)["rects"]]
+    assert any(u.endswith("green.html") for u in urls), urls
+    assert chrome(d, "return gBrowser.activeSplitView || null") is None
+    assert chrome(d, "return gBrowser.tabs.filter(t => t.splitview).length") == 0
+    time.sleep(0.8)
+    classes = chrome(d, "return [...gBrowser.tabs].filter(t => t.hasAttribute('nixfox-tiled')).map(t => gBrowser.getPanel(t.linkedBrowser).matches('tabpanels > .deck-selected'))")
+    assert len(classes) == 2 and all(classes), classes
+    green = chrome(d, """
+      const t = [...gBrowser.tabs].find(t => t.hasAttribute('nixfox-tiled') && t.linkedBrowser.currentURI.spec.endsWith('green.html'));
+      if (t === gBrowser.selectedTab) gBrowser.selectedTab = [...gBrowser.tabs].find(o => o !== t && o.hasAttribute('nixfox-tiled'));
+      const r = t.linkedBrowser.getBoundingClientRect();
+      return [r.x + r.width / 2, r.y + r.height / 2, devicePixelRatio];""")
+    time.sleep(1.0)
+    from PIL import Image
+    import io
+    with d.context(d.CONTEXT_CHROME):
+        img = Image.open(io.BytesIO(d.get_screenshot_as_png())).convert("RGB")
+    px = img.getpixel((int(green[0] * green[2]), int(green[1] * green[2])))
+    assert px[1] > 150 and px[0] < 80 and px[2] < 80, ("original page not painted", px)
+
+
+def ex(d, text):
+    mine_focus(d)
+    vkeys(d, ":")
+    assert wait(lambda: cmd_open(d))
+    vkeys(d, text, Keys.ENTER)
+
+
+def only(d):
+    ex(d, "only")
+    assert wait(lambda: layout(d)["tiled"] is False)
+
+
+@pytest.fixture
+def green_keyed(tiled, site):
+    d = tiled
+    assert wait(lambda: d.execute_script("return !!document.getElementById('nixfox-vim-root')"))
+    mine_focus(d)
+    return d
+
+
+@pytest.mark.parametrize("cmd,pat", [
+    ("split terminal", "terminal/terminal.html"),
+    ("vsplit terminal", "terminal/terminal.html"),
+    ("split start", "start/start.html"),
+    ("vsplit {site}/blank.html", "blank.html"),
+])
+def test_ex_splits_use_tiling_beside_the_active_page(green_keyed, site, cmd, pat):
+    d = green_keyed
+    ex(d, cmd.format(site=site))
+    assert_beside_green(d, pat)
+    only(d)
+
+
+@pytest.mark.parametrize("code,key,cfg", [
+    ("KeyB", "∫", "{backend: 'xterm'}"),
+    ("KeyS", "ß", "{backend: 'xterm'}"),
+    ("KeyS", "ß", "{backend: 'ghostty'}"),
+])
+def test_terminal_toggles_fallback_split_into_tiling(green_keyed, site, uuid, code, key, cfg):
+    d = green_keyed
+    ext_set(d, uuid, site, f"""browser.storage.local.set({{nixfoxTerminal: {cfg}, nixfoxTileFake: 'accessibility'}}).then(() => done(1));""")
+    assert wait(lambda: d.execute_script("return !!document.getElementById('nixfox-vim-root')"))
+    mine_focus(d)
+    chrome(d, "window.dispatchEvent(new KeyboardEvent('keydown', {key: arguments[1], code: arguments[0], altKey: true, bubbles: true, cancelable: true}))", code, key)
+    try:
+        assert_beside_green(d, "terminal/terminal.html")
+        # toggling again closes the terminal pane
+        mine_focus(d)
+        chrome(d, "window.dispatchEvent(new KeyboardEvent('keydown', {key: arguments[1], code: arguments[0], altKey: true, bubbles: true, cancelable: true}))", code, key)
+        assert wait(lambda: layout(d)["tiled"] is False or npanes(d) < 2)
+    finally:
+        ext_set(d, uuid, site, "browser.storage.local.remove(['nixfoxTerminal','nixfoxTileFake']).then(() => done(1));")
+
+
+def test_picker_split_beside_active_page(green_keyed):
+    d = green_keyed
+    ctrl_w(d, "v")
+    assert wait(lambda: cmd_open(d))
+    vkeys(d, Keys.ENTER)
+    assert_beside_green(d, "start/start.html")
+    only(d)
+
+
+def test_leader_s_nests_inside_existing_tree_keeping_terminal(green_keyed, site, uuid):
+    d = green_keyed
+    ext_set(d, uuid, site, "browser.storage.local.set({nixfoxTerminal: {backend: 'xterm'}}).then(() => done(1));")
+    try:
+        assert wait(lambda: d.execute_script("return !!document.getElementById('nixfox-vim-root')"))
+        ex(d, "vsplit terminal")
+        assert wait(lambda: npanes(d) == 2, 10)
+        chrome(d, "gBrowser.selectedTab = window.__tlMine")
+        mine_focus(d)
+        ctrl_w(d, "s")
+        assert wait(lambda: cmd_open(d))
+        vkeys(d, f"{site}/blank.html", Keys.ENTER)
+        assert wait(lambda: npanes(d) == 3, 10), layout(d)
+        assert wait(lambda: any("blank.html" in r["url"] for r in layout(d)["rects"]), 10)
+        rects_ = layout(d)["rects"]
+        green = [r for r in rects_ if r["url"].endswith("green.html")][0]
+        term = [r for r in rects_ if "terminal.html" in r["url"]][0]
+        new = [r for r in rects_ if "blank.html" in r["url"]][0]
+        assert term["x"] > green["x"] and term["h"] > 0.9 * 1.0 - 0.1, rects_   # terminal keeps the full-height right column
+        assert abs(green["x"] - new["x"]) < 0.01 and new["y"] > green["y"], rects_  # green over new
+        assert chrome(d, "return gBrowser.activeSplitView || null") is None
+        classes = chrome(d, "return [...gBrowser.tabs].filter(t => t.hasAttribute('nixfox-tiled')).map(t => gBrowser.getPanel(t.linkedBrowser).matches('tabpanels > .deck-selected'))")
+        assert len(classes) == 3 and all(classes), classes
+        gp = chrome(d, """
+          const t = [...gBrowser.tabs].find(t => t.hasAttribute('nixfox-tiled') && t.linkedBrowser.currentURI.spec.endsWith('green.html'));
+          if (t === gBrowser.selectedTab) gBrowser.selectedTab = [...gBrowser.tabs].find(o => o !== t && o.hasAttribute('nixfox-tiled'));
+          const r = t.linkedBrowser.getBoundingClientRect();
+          return [r.x + r.width / 2, r.y + r.height / 2, devicePixelRatio];""")
+        time.sleep(1.0)
+        from PIL import Image
+        import io
+        with d.context(d.CONTEXT_CHROME):
+            img = Image.open(io.BytesIO(d.get_screenshot_as_png())).convert("RGB")
+        px = img.getpixel((int(gp[0] * gp[2]), int(gp[1] * gp[2])))
+        assert px[1] > 150 and px[0] < 80 and px[2] < 80, px
+    finally:
+        ext_set(d, uuid, site, "browser.storage.local.remove('nixfoxTerminal').then(() => done(1));")

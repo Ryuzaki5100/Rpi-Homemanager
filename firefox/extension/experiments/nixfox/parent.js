@@ -262,39 +262,6 @@ function setSplitOrientation(win, orientation) {
   }
 }
 
-function doSplitView(win, indexA, indexB, orientationIn, focus) {
-  const gb = win.gBrowser;
-  const tabs = Array.from(gb.tabs || []);
-  const tabA = tabs[indexA] || gb.selectedTab;
-  const tabB = tabs[indexB] || null;
-  if (!tabA || !tabB || tabA === tabB) return { ok: false, error: "need two distinct tabs" };
-  if (tabA.pinned || tabB.pinned) return { ok: false, error: "pinned tabs cannot be split" };
-  const views = new Set();
-  for (const t of [tabA, tabB]) {
-    try { if (t.splitview) views.add(t.splitview); } catch (_e) {}
-  }
-  for (const sv of views) {
-    try { sv.unsplitTabs("menu_separate"); } catch (_e) {}
-  }
-  const sv = gb.addTabSplitView([tabA, tabB], { trigger: "menu_add" });
-  if (!sv) return { ok: false, error: "addTabSplitView failed" };
-  const orientation = orientationIn === "vertical" ? "vertical" : "horizontal";
-  setSplitOrientation(win, orientation);
-  try { gb.selectedTab = focus === "b" ? tabB : tabA; } catch (_e) {}
-  return { ok: true };
-}
-
-function doUnsplit(win) {
-  const gb = win.gBrowser;
-  const tab = gb.selectedTab;
-  const sv = gb.activeSplitView || (tab && tab.splitview);
-  if (sv) {
-    try { sv.unsplitTabs("menu_separate"); } catch (_e) {}
-  }
-  setSplitOrientation(win, null);
-  return { ok: true };
-}
-
 function getLayout(win) {
   const gb = win.gBrowser;
   const SC = win.SidebarController;
@@ -1042,8 +1009,24 @@ function tileSplit(win, dir, url) {
   const axis = d === "left" || d === "right" ? "row" : "col";
   tileSafeUri(url); // refuse before any state changes
   if (gb.selectedTab.pinned) throw new Error("pinned tabs cannot be tiled");
+  // Legacy native split view: adopt both of its tabs into the tree, then end it.
+  let legacy = null;
+  try {
+    const sv = gb.selectedTab.splitview;
+    if (sv && sv.tabs && sv.tabs.length === 2) {
+      const vert = win.gBrowser.tabpanels.getAttribute("data-nixfox-split") === "vertical";
+      legacy = { dir: vert ? "col" : "row", tabs: Array.from(sv.tabs) };
+    }
+  } catch (_e) {}
   tileUnsplitFx(gb.selectedTab);
   const st = tileEnsure(win);
+  if (legacy && !treeLeaves(st.root).some(l => l.tab === gb.selectedTab && st.root.tab !== gb.selectedTab)) {
+    const inTree = t => treeLeaves(st.root).some(l => l.tab === t);
+    if (!legacy.tabs.some(inTree) || st.root.tab) {
+      st.root = { dir: legacy.dir, ratio: 0.5, a: { tab: legacy.tabs[0] }, b: { tab: legacy.tabs[1] } };
+      st.zoom = null;
+    }
+  }
   let leaf = treeLeaves(st.root).find(l => l.tab === gb.selectedTab);
   if (!leaf) { // selected tab is outside the layout: start over from it
     st.root = { tab: gb.selectedTab }; st.zoom = null;
@@ -1058,7 +1041,7 @@ function tileSplit(win, dir, url) {
   st.zoom = null;
   gb.selectedTab = tab;
   tileRender(win);
-  return { ok: true, panes: treeLeaves(st.root).length };
+  return { ok: true, panes: treeLeaves(st.root).length, tabId: tabIdOf(tab) };
 }
 
 function tileActiveLeaf(win) {
@@ -1574,9 +1557,6 @@ this.nixfox = class extends ExtensionAPI {
           return { ok: true, target: "content" };
         }),
         focusDirection: withWin(async (win, dir) => moveFocus(win, dir)),
-        splitView: withWin(async (win, a, b, orientation, focus) =>
-          doSplitView(win, a, b, orientation, focus)),
-        unsplitView: withWin(async win => doUnsplit(win)),
         setSplitOrientation: withWin(async (win, o) => {
           setSplitOrientation(win, o);
           return { ok: true };
