@@ -1414,6 +1414,8 @@ The same script puts `wifi.txt` on the boot partition (`bootfs`, readable by any
 
 The script also keeps the Wi-Fi radio awake (`wifi.powersave=2`) and uses BBR without a slow start after pauses, so that shells and desktops feel quick over a phone hotspot too. `--restore` removes both.
 
+`pi-name-keep.timer` gives the Pi its own name back on the network when a mix-up has made it `<name>-2`.
+
 #### Lifecycle
 
 The iPad receives an address in `10.12.194.0/28` with the Pi at `10.12.194.1`. `config.txt`/`cmdline.txt` are backed up to `*.rpi-usb-gadget.bak` before anything is changed — if the board does not come back, mount the boot partition elsewhere and copy them back.

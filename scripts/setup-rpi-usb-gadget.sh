@@ -117,6 +117,9 @@ WIFI_KEEP_UNIT=/etc/systemd/system/pi-wifi-keep.service
 WIFI_AWAKE_CONF=/etc/NetworkManager/conf.d/90-wifi-awake.conf
 FAST_LINK_CONF=/etc/sysctl.d/90-fast-link.conf
 FAST_LINK_MODULE=/etc/modules-load.d/90-fast-link.conf
+NAME_BIN=/usr/local/sbin/pi-name-keep
+NAME_UNIT=/etc/systemd/system/pi-name-keep.service
+NAME_TIMER=/etc/systemd/system/pi-name-keep.timer
 WAIT_ONLINE_CONF=/etc/systemd/system/NetworkManager-wait-online.service.d/pi-wifi.conf
 UDC_ROOT=/sys/class/udc
 
@@ -1091,7 +1094,57 @@ EOF
     x $SUDO modprobe tcp_bbr || true
     x $SUDO sysctl -q -p "$FAST_LINK_CONF" || true
 
+    # A program that announces itself under the Pi's name makes avahi call the Pi
+    # <name>-2. Once a minute it gets its own name back, if no other machine has it.
+    put 0755 "$NAME_BIN" <<'KEEP'
+#!/bin/bash
+# The Pi's own name (/etc/hostname) is what it should be called on the network. After a mix-up avahi calls it <name>-2.
+# With --look it only says what it would do.
+ask() { busctl --timeout=8 call org.freedesktop.Avahi / org.freedesktop.Avahi.Server "$@" 2>/dev/null; }
+want=$(tr -d '[:space:]' < /etc/hostname)
+now=$(ask GetHostName | cut -d'"' -f2)
+[ -n "$want" ] && [ -n "$now" ] || exit 0
+n=${now#"$want"-}
+if [ "$now" = "$want" ] || [ "$n" = "$now" ] || [[ ! $n =~ ^[0-9]+$ ]]; then
+  [ "${1:-}" = --look ] && echo "The name is $now: nothing to do."
+  exit 0
+fi
+# does another machine really have that name? then it may keep it
+at=$(ask ResolveHostName iisiu -- -1 -1 "$want.local" 0 0 | cut -d'"' -f4)
+if [ -n "$at" ] && ! ip -o addr | grep -qwF "$at"; then
+  echo "$want.local belongs to $at, so this one stays $now."
+  exit 0
+fi
+if [ "${1:-}" = --look ]; then
+  echo "The name is $now: it would become $want again."
+  exit 0
+fi
+ask SetHostName s "$want" > /dev/null && echo "$now is called $want again."
+KEEP
+    put 0644 "$NAME_UNIT" <<'EOF'
+[Unit]
+Description=Put the Pi's name on the network back after a mix-up
+After=avahi-daemon.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pi-name-keep
+EOF
+    put 0644 "$NAME_TIMER" <<'EOF'
+[Unit]
+Description=Look after the Pi's name on the network
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
+EOF
+
     x $SUDO systemctl daemon-reload
+    x $SUDO systemctl enable --now pi-name-keep.timer >/dev/null 2>&1 || true
     x $SUDO systemctl enable pi-wifi-card.service pi-wifi-keep.service >/dev/null 2>&1 || true
     # "card" only takes over what is written in wifi.txt; it makes the file if it is not there.
     x $SUDO "$WIFI_BIN" card || true
@@ -1107,12 +1160,13 @@ restore() {
     fi
 
     x $SUDO systemctl disable --now usb-gadget-selfheal.service >/dev/null 2>&1 || true
-    x $SUDO systemctl disable --now usb0-shared.service usb0-monitor.service pi-wifi-card.service pi-wifi-keep.service >/dev/null 2>&1 || true
+    x $SUDO systemctl disable --now usb0-shared.service usb0-monitor.service pi-wifi-card.service pi-wifi-keep.service pi-name-keep.timer >/dev/null 2>&1 || true
     x $SUDO systemctl unmask "$ICS_UNIT" >/dev/null 2>&1 || true
     for f in "$SELFHEAL_UNIT" "$SELFHEAL_SCRIPT" "$MAC_CONF" "$DNSMASQ_SNIPPET" "$OLD_RENOTIFY_UNIT" "$OLD_RENOTIFY_SCRIPT" \
              "$BRINGUP_UNIT" "$BRINGUP_SCRIPT" "$MONITOR_UNIT" "$MONITOR_SCRIPT" "$DNSMASQ_NOGW" "$DNSMASQ_LOGDHCP" \
              "$WIFI_BIN" "$WIFI_CARD_UNIT" "$WIFI_KEEP_UNIT" "$WAIT_ONLINE_CONF" \
-             "$WIFI_AWAKE_CONF" "$FAST_LINK_CONF" "$FAST_LINK_MODULE"; do
+             "$WIFI_AWAKE_CONF" "$FAST_LINK_CONF" "$FAST_LINK_MODULE" \
+             "$NAME_BIN" "$NAME_UNIT" "$NAME_TIMER"; do
         if [ -f "$f" ]; then
             x $SUDO rm -f "$f"
             echo "    removed $f"
