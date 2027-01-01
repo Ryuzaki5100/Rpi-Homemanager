@@ -114,6 +114,9 @@ WIFI_PRIORITY=-10
 WIFI_BIN=/usr/local/sbin/pi-wifi
 WIFI_CARD_UNIT=/etc/systemd/system/pi-wifi-card.service
 WIFI_KEEP_UNIT=/etc/systemd/system/pi-wifi-keep.service
+WIFI_AWAKE_CONF=/etc/NetworkManager/conf.d/90-wifi-awake.conf
+FAST_LINK_CONF=/etc/sysctl.d/90-fast-link.conf
+FAST_LINK_MODULE=/etc/modules-load.d/90-fast-link.conf
 WAIT_ONLINE_CONF=/etc/systemd/system/NetworkManager-wait-online.service.d/pi-wifi.conf
 UDC_ROOT=/sys/class/udc
 
@@ -1063,6 +1066,31 @@ EOF
 Environment=NM_ONLINE_TIMEOUT=15
 EOF
 
+    # Desktops and shells over Wi-Fi: with power saving the radio sleeps between
+    # packets and every keystroke waits for it.
+    x $SUDO mkdir -p "$(dirname "$WIFI_AWAKE_CONF")"
+    put 0644 "$WIFI_AWAKE_CONF" <<'EOF'
+[connection]
+wifi.powersave=2
+EOF
+    for nic in /sys/class/net/wl*; do
+        [ -e "$nic" ] && x $SUDO iw dev "${nic##*/}" set power_save off || true
+    done
+    x $SUDO nmcli general reload conf >/dev/null 2>&1 || true
+
+    # A phone hotspot loses and delays packets. BBR goes by the speed it measures
+    # instead of slowing down at every loss, and a pause does not start it from zero.
+    put 0644 "$FAST_LINK_MODULE" <<'EOF'
+tcp_bbr
+EOF
+    put 0644 "$FAST_LINK_CONF" <<'EOF'
+net.core.default_qdisc = fq_codel
+net.ipv4.tcp_congestion_control = bbr
+net.ipv4.tcp_slow_start_after_idle = 0
+EOF
+    x $SUDO modprobe tcp_bbr || true
+    x $SUDO sysctl -q -p "$FAST_LINK_CONF" || true
+
     x $SUDO systemctl daemon-reload
     x $SUDO systemctl enable pi-wifi-card.service pi-wifi-keep.service >/dev/null 2>&1 || true
     # "card" only takes over what is written in wifi.txt; it makes the file if it is not there.
@@ -1083,7 +1111,8 @@ restore() {
     x $SUDO systemctl unmask "$ICS_UNIT" >/dev/null 2>&1 || true
     for f in "$SELFHEAL_UNIT" "$SELFHEAL_SCRIPT" "$MAC_CONF" "$DNSMASQ_SNIPPET" "$OLD_RENOTIFY_UNIT" "$OLD_RENOTIFY_SCRIPT" \
              "$BRINGUP_UNIT" "$BRINGUP_SCRIPT" "$MONITOR_UNIT" "$MONITOR_SCRIPT" "$DNSMASQ_NOGW" "$DNSMASQ_LOGDHCP" \
-             "$WIFI_BIN" "$WIFI_CARD_UNIT" "$WIFI_KEEP_UNIT" "$WAIT_ONLINE_CONF"; do
+             "$WIFI_BIN" "$WIFI_CARD_UNIT" "$WIFI_KEEP_UNIT" "$WAIT_ONLINE_CONF" \
+             "$WIFI_AWAKE_CONF" "$FAST_LINK_CONF" "$FAST_LINK_MODULE"; do
         if [ -f "$f" ]; then
             x $SUDO rm -f "$f"
             echo "    removed $f"
