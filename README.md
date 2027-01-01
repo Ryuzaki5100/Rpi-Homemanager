@@ -233,7 +233,8 @@ dotfiles/
 │   ├── setup-gmail-mcp.sh     # Interactive Gmail MCP setup wizard
 │   ├── setup-firecrawl.sh     # Save a Firecrawl API key for the MCP server
 │   ├── setup-immich.sh        # Bootstrap Docker daemon and start Immich
-│   ├── setup-rpi-usb-gadget.sh # One-command USB-C ethernet gadget (iPad/laptop)
+│   ├── setup-rpi-usb-gadget.sh # One-command USB-C ethernet gadget (iPad/laptop) and Wi-Fi recovery
+│   ├── pi-wifi.py            # wifi.txt on the card, brings a lost Wi-Fi back (installed by the above)
 │   ├── setup-tailscale.sh     # Tailscale auth, status check, and systemd enable
 │   ├── setup-wayvnc.sh        # Set up WayVNC VNC server for iPad access
 │   ├── sync-learnharness-skill.sh # Re-vendor both LearnHarness skills from the built derivation
@@ -1390,7 +1391,17 @@ The script refuses to enable gadget mode on a Pi 5 without it; pass `--psu-max-c
 
 #### Self-heal, and why it is conservative
 
-A dwc2 peripheral OUT endpoint can wedge ([`rpi-usb-gadget#27`](https://github.com/raspberrypi/rpi-usb-gadget/issues/27)): host→device packets stop arriving while device→host keeps working, and the host falls back to `169.254.x.x`. `usb-gadget-selfheal.service` only reloads `g_ether` when the link is unhealthy on **every** axis — no IPv4 address on `usb0`, no neighbour entry, no `rx_packets` movement for 6 consecutive polls — and never while an SSH session is riding on `usb0`. It reloads at most once per host attach. (The previous version keyed off the DHCP lease file, which only exists in shared mode, so it `rmmod`'d the gadget every 45 s in client/ICS mode.) Stable MAC pinning is opt-in via `--pin-macs`.
+An iPad that powers the Pi sees the cable long before `usb0` is ready. Its first packets get no answer, and Apple's driver then stops sending until the next replug ([`rpi-usb-gadget#27`](https://github.com/raspberrypi/rpi-usb-gadget/issues/27)): `rx_packets` stands still and the iPad falls back to `169.254.x.x`. `usb0-shared.service` therefore replugs the cable in software (`soft_connect`, the power stays on) once `usb0` is ready, and again whenever nothing arrives for about 20 seconds and nobody answers, with growing pauses. It does not wait for Wi-Fi. `journalctl -u usb0-shared -b` shows every replug. The older `usb-gadget-selfheal.service` belongs to `--legacy` only; the normal setup removes it, because it reloaded `g_ether` while the address was still on its way. Stable MAC pinning is opt-in via `--pin-macs`.
+
+#### Wi-Fi from the card, and a Wi-Fi that comes back
+
+The same script puts `wifi.txt` on the boot partition (`bootfs`, readable by any iPad, phone or computer with a card reader). When the Pi cannot be reached at all:
+
+1. Put the card into the iPad, open `wifi.txt` with a text editor, fill in `name=` and `password=`, save.
+2. Put the card back and start the Pi. It takes the network over before the Wi-Fi starts, tries it before all others, and empties both lines again.
+3. `wifi-status.txt` beside it says whether it connected, or which networks it can see.
+
+`pi-wifi-keep.service` watches the Wi-Fi: 45 seconds after it is lost it tries every known network in reach, again and again, and restarts the radio every third round. Without any Wi-Fi the login is ready after about 15 seconds instead of 60. Both are `scripts/pi-wifi.py`, installed as `/usr/local/sbin/pi-wifi`.
 
 #### Lifecycle
 
@@ -1406,7 +1417,7 @@ The iPad receives an address in `10.12.194.0/28` with the Pi at `10.12.194.1`. `
 | `make rpi-usb-gadget-legacy` | Old known-good stack: bare `dtoverlay=dwc2`, `ethernet-usb0` at `10.42.0.1/24` |
 | `make rpi-usb-gadget-restore` | Undo everything and restore the boot files from backup |
 
-`journalctl -u usb-gadget-selfheal -f` shows watchdog decisions and `sudo tcpdump -i usb0 -n -e port 67 or port 68` verifies the DHCP exchange.
+`journalctl -u usb0-shared -f` shows every replug and `sudo tcpdump -i usb0 -n -e port 67 or port 68` verifies the DHCP exchange.
 
 #### Working state (reference)
 
@@ -1422,13 +1433,13 @@ $ make rpi-usb-gadget-status
 usb0             UP             10.12.194.1/28
   NM profile:   USB Gadget (shared)
   ics watcher:  enabled=yes active=yes
-  self-heal:    enabled=yes active=yes
+  Wi-Fi keeper: enabled/active
 
 $ ip neigh show dev usb0
 10.12.194.14 lladdr ... REACHABLE
 ```
 
-There is **no DHCP lease file** in this setup even though DHCP works (this NetworkManager version keeps leases elsewhere). Do not chase the missing file — `ip neigh` and the `usb0` IPv4 address are the real health signals, and `usb-gadget-selfheal` uses those, not the lease file.
+There is **no DHCP lease file** in this setup even though DHCP works (this NetworkManager version keeps leases elsewhere). Do not chase the missing file — `ip neigh` and the `usb0` IPv4 address are the real health signals.
 
 #### Troubleshooting
 
@@ -1441,7 +1452,7 @@ There is **no DHCP lease file** in this setup even though DHCP works (this Netwo
 | `usb0` up, iPad has no Ethernet adapter | `vcgencmd get_throttled`, `dmesg \| grep dwc2` | Apple host refused enumeration (M-series PD quirk) or under-voltage — insert a PD-powered hub |
 | `throttled` shows `0x10000`/`0x1` | `vcgencmd get_throttled` | iPad cannot supply enough current — power via PoE+/GPIO and keep USB-C for data (data-only cable), or use a powered hub |
 | Gadget re-enumerates on every boot | compare `ip link show usb0` MAC each boot | Random gadget MACs; run setup with `--pin-macs` |
-| iPad link dies under load | `journalctl -u usb-gadget-selfheal -f` | Watchdog reloads `g_ether` at most once per attach; repeat wedges point at power first |
+| iPad shows `169.254.x.x` | `journalctl -u usb0-shared -b` | The helper replugs in software within a minute; if it stays, set Configure IP to Manual and back to Automatic |
 
 `make rpi-usb-gadget-diagnose` prints everything above in one block — paste that when asking for help.
 
