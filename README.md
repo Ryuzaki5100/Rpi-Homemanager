@@ -720,7 +720,7 @@ Bundled themes: `retro-orange`, `gruvbox`, `nord`, `tokyo-night`, `catppuccin-mo
 ### paperdesk.nix
 
 [PaperDesk](https://github.com/Ryuzaki5100/PaperDesk), the desktop that lives in a terminal: `desk` starts it, also
-through SSH (`ssh -t ryuzakipi.local desk`). The program comes ready built from the project's own cache on GitHub.
+through SSH (`ssh -t ryuzakipi.local paperdesk/bin/desk`). The program comes ready built from the project's own cache on GitHub.
 
 1. Once on every machine, asks for the password: `make paperdesk-cache`
 2. For every newer version: `update-paperdesk`. It moves on only when GitHub has finished building it.
