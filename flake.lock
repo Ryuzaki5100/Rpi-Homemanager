@@ -284,6 +284,40 @@
         "type": "github"
       }
     },
+    "nixpkgs_4": {
+      "locked": {
+        "lastModified": 1798585937,
+        "narHash": "sha256-cFFBlN1oB3vUYCTO5xXnLITRXejvLt/Nu7qx63hJFRs=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "0a961f2ba865a8881a7689536f72d7a37a9b0c9b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "paperdesk": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_4"
+      },
+      "locked": {
+        "lastModified": 1798786346,
+        "narHash": "sha256-3tmA9CdfPThD828W2MMCu4XXDT/nMIkRtM3Y4y2Zun0=",
+        "owner": "Ryuzaki5100",
+        "repo": "PaperDesk",
+        "rev": "d46d2ab2413a785986d343658a81cc19f164d137",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Ryuzaki5100",
+        "repo": "PaperDesk",
+        "type": "github"
+      }
+    },
     "pebble": {
       "inputs": {
         "commit-hooks": "commit-hooks",
@@ -340,6 +374,7 @@
         "learnharness-tui": "learnharness-tui",
         "nix-openclaw": "nix-openclaw",
         "nixpkgs": "nixpkgs_3",
+        "paperdesk": "paperdesk",
         "pebble": "pebble"
       }
     },

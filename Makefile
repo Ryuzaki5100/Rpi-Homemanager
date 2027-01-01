@@ -62,6 +62,11 @@ mac-server: require-darwin
 mac-server-status: require-darwin
 	bash $(HOME)/dotfiles/scripts/setup-mac-server.sh --status
 
+# --- PaperDesk: download it from its cache instead of compiling (once per machine) ---
+.PHONY: paperdesk-cache
+paperdesk-cache:
+	bash $(HOME)/dotfiles/scripts/setup-paperdesk-cache.sh
+
 # --- Tailscale (systemd on Linux, launchd system daemon on macOS) ---
 tailscale:
 	bash $(HOME)/dotfiles/scripts/setup-tailscale.sh

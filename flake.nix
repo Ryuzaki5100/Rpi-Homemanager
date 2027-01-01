@@ -24,6 +24,9 @@
       url = "git+ssh://git@github.com/Ryuzaki5100/job-autopilot";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Desktop in the terminal. Deliberately does NOT follow our nixpkgs: only
+    # then is it the very program that lies finished in the project's cache.
+    paperdesk.url = "github:Ryuzaki5100/PaperDesk";
     # First-party declarative OpenClaw (gateway + plugins + systemd unit).
     # Deliberately does NOT follow our nixpkgs: its prebuilt Node fallback only
     # covers x86_64-linux and aarch64-darwin, so on the Pi we borrow its newer
@@ -39,6 +42,7 @@
       pebble,
       learnharness-tui,
       job-autopilot,
+      paperdesk,
       nix-openclaw,
       ...
     }:
@@ -207,7 +211,7 @@
             # `imports` evaluation (module args from _module.args would recurse).
             pkgs = pkgs';
             inherit (pkgs') obsitui nixvim-editor;
-            inherit pebble nix-openclaw job-autopilot;
+            inherit pebble nix-openclaw job-autopilot paperdesk;
           };
         };
 

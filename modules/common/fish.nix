@@ -23,6 +23,7 @@
       nixvim = "nix run github:Ryuzaki5100/nixvim --refresh";
       rebuild-home-manager = "~/dotfiles/scripts/sync-rtk-plugin.sh && home-manager switch --impure --flake ~/dotfiles#(whoami) && exec fish";
       update-home-manager = "cd ~/dotfiles && nix flake update && ./scripts/sync-rtk-plugin.sh && cd -";
+      update-paperdesk = "~/dotfiles/scripts/update-paperdesk.sh";
       search = "nix search nixpkgs";
       display = "chafa -f kitty --fit-width";
       clock = "clock-rs -c bright-black -B -b";
